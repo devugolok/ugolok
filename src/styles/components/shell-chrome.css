@@ -1,0 +1,362 @@
+/* NAY-107: шапка, лента, нижняя панель, колонка десктопа. */
+
+/* Шапка и лента уезжают вверх вместе с плашкой раздела.
+   Высота — измеренная --shell-open, не max-block-size и не ряд 0fr:
+   у flex-элемента минимум по содержимому больше максимума, и место
+   не отдаётся. В свёрнутом виде block-size: 0. Клип не сжимается,
+   иначе замер записал бы ноль и шапка не вернулась бы. */
+.shell-mobile {
+	display: flex;
+	flex-direction: column;
+	flex: 0 0 auto;
+	block-size: var(--shell-open, auto);
+	min-block-size: 0;
+	overflow: hidden;
+	background-color: var(--bg);
+	border-block-end: var(--border-width) solid var(--hairline);
+	transition:
+		block-size var(--transition-speed) var(--transition-ease),
+		border-block-end-width var(--transition-speed) var(--transition-ease);
+	z-index: var(--z-sticky);
+}
+.shell-mobile__clip {
+	display: flex;
+	flex-direction: column;
+	flex: none;
+	min-block-size: max-content;
+	transition: transform var(--transition-speed) var(--transition-ease);
+}
+.shell-chrome--tuck {
+	flex-basis: 0;
+	block-size: 0;
+	border-block-end-width: 0;
+	pointer-events: none;
+}
+.shell-chrome--tuck .shell-mobile__clip {
+	transform: translateY(-100%);
+}
+
+.shell-head,
+.search-sheet,
+.shell-desk-top {
+	display: flex;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: var(--space-s);
+	min-block-size: var(--tap);
+	padding: var(--space-2xs) var(--gutter);
+}
+.shell-head,
+.search-sheet {
+	padding-block-start: calc(var(--space-2xs) + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+}
+.shell-desk-top {
+	flex: none;
+	border-block-end: var(--border-width) solid var(--hairline);
+	background-color: var(--bg);
+}
+/* На десктопе кнопка профиля не делит ширину с поиском: поиск в .grow,
+   профиль прижат вправо. Общее flex:1 у .shell-head__me растягивало
+   кнопку и аватар на всю оставшуюся строку. */
+.shell-desk-top .shell-head__me {
+	flex: none;
+	max-inline-size: 12rem;
+}
+.shell-desk-top .avatar {
+	flex: none;
+	inline-size: var(--avatar-s);
+	block-size: var(--avatar-s);
+	max-inline-size: var(--avatar-s);
+}
+
+.shell-head__me {
+	flex: 1 1 auto;
+	display: flex;
+	align-items: center;
+	gap: var(--space-s);
+	min-inline-size: 0;
+	padding: 0;
+	border: 0;
+	border-radius: var(--radius-pill);
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+.shell-head__id {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+	line-height: var(--leading-tight);
+}
+.shell-head__name,
+.shell-head__bio {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.shell-head__name {
+	font-size: var(--step--1);
+	font-weight: var(--weight-semibold);
+}
+.shell-head__bio {
+	font-size: var(--step--2);
+	color: var(--muted);
+}
+.shell-head .icon-btn,
+.shell-desk-top .icon-btn,
+.bottom-nav__item {
+	position: relative;
+}
+.shell-head > .icon-btn {
+	flex: none;
+}
+.shell-head__badge,
+.bottom-nav__badge {
+	position: absolute;
+	inset-block-start: 0;
+	inset-inline-end: 0;
+	transform: translate(30%, -30%);
+}
+
+.shell-reel {
+	padding-block: var(--space-2xs);
+	padding-inline: var(--gutter);
+}
+.shell-reel__item {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2xs);
+	min-block-size: var(--control-h);
+	padding-inline: var(--space-s);
+	border: 0;
+	border-radius: var(--radius-pill);
+	background-color: var(--surface-raised);
+	color: var(--fg);
+	font: inherit;
+	white-space: nowrap;
+}
+.shell-reel__item[aria-current="page"] {
+	background-color: color-mix(in oklch, var(--accent), transparent 86%);
+	color: var(--accent-ink);
+}
+.shell-reel__item .icon {
+	inline-size: 1.25rem;
+	block-size: 1.25rem;
+}
+
+.bottom-nav {
+	flex: none;
+	display: flex;
+	justify-content: space-around;
+	gap: var(--space-3xs);
+	padding-block-start: var(--space-3xs);
+	/* В обычной вкладке Chrome панель браузера уже сидит над системными
+	   кнопками. Тот же env() вторым слоем оставлял пустоту под панелью.
+	   Настоящая зона — PWA и iOS (индикатор Home), см. ниже. */
+	padding-block-end: 0;
+	border-block-start: var(--border-width) solid var(--hairline);
+	background-color: var(--bg);
+	z-index: var(--z-sticky);
+}
+@media (display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui) {
+	.bottom-nav {
+		padding-block-end: env(safe-area-inset-bottom, 0px);
+	}
+}
+@supports (-webkit-touch-callout: none) {
+	.bottom-nav {
+		padding-block-end: env(safe-area-inset-bottom, 0px);
+	}
+}
+.bottom-nav__item {
+	position: relative;
+	flex: 1 1 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: var(--space-3xs);
+	min-block-size: var(--tap);
+	padding: var(--space-3xs);
+	border: 0;
+	border-radius: var(--radius-control);
+	background: none;
+	color: var(--muted);
+	font-size: var(--step--2);
+	font-weight: var(--weight-medium);
+}
+.bottom-nav__item .icon {
+	inline-size: 1.5rem;
+	block-size: 1.5rem;
+}
+.bottom-nav__item[aria-current="page"] {
+	color: var(--accent);
+}
+
+.shell-desk {
+	flex: none;
+	flex-direction: column;
+	display: flex;
+	width: 16rem;
+	padding: var(--space-s) var(--space-2xs);
+	overflow: clip;
+	background-color: var(--bg);
+	border-inline-end: var(--border-width) solid var(--hairline);
+}
+@media (min-width: 80em) {
+	.shell {
+		--split-list-size: 30rem;
+	}
+	.shell-desk {
+		width: 14rem;
+	}
+}
+.shell-desk__mark {
+	margin-block-start: auto;
+	display: flex;
+	align-items: center;
+	gap: 0.35rem;
+	padding: var(--space-s) var(--space-xs) var(--space-2xs);
+	color: color-mix(in oklch, var(--muted), transparent 40%);
+	font-size: var(--step--2);
+	font-weight: var(--weight-normal);
+	line-height: 1;
+	letter-spacing: 0.01em;
+}
+.shell-desk__mark-logo {
+	inline-size: 0.85rem;
+	block-size: 0.85rem;
+	flex: none;
+}
+.shell-desk__contacts {
+	position: relative;
+}
+.shell-desk__req {
+	position: absolute;
+	inset-block-start: 50%;
+	inset-inline-end: var(--space-xs);
+	transform: translateY(-50%);
+	border: 0;
+	cursor: pointer;
+}
+
+.account-sheet {
+	position: relative;
+	max-inline-size: 22rem;
+}
+/* modal.css подключается позже и с тем же весом возвращает поля и зазор.
+   Два класса перебивают .modal-card: аватар должен встать в край карточки. */
+.modal-card.account-sheet {
+	gap: 0;
+	padding: 0;
+}
+.account-sheet__close {
+	position: absolute;
+	inset-block-start: var(--space-xs);
+	inset-inline-end: var(--space-xs);
+	z-index: var(--z-raised);
+	border-radius: 50%;
+	background-color: color-mix(in oklch, var(--bg), transparent 15%);
+}
+.account-sheet__hero .avatar {
+	--_size: 100%;
+	display: grid;
+	inline-size: 100%;
+	block-size: auto;
+	aspect-ratio: 1;
+	max-inline-size: none;
+	height: auto;
+	border-radius: 0;
+	object-fit: cover;
+	font-size: 4rem;
+}
+.account-sheet__body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-s);
+	padding: var(--space-m);
+}
+.account-sheet__card {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--space-2xs);
+}
+.account-sheet__name {
+	display: flex;
+	align-items: baseline;
+	align-self: stretch;
+	gap: 0.35em;
+	max-inline-size: 100%;
+	min-inline-size: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	font-weight: var(--weight-semibold);
+	text-align: start;
+	cursor: pointer;
+}
+.account-sheet__login {
+	min-inline-size: 0;
+	overflow: hidden;
+	color: var(--accent-ink);
+	text-overflow: ellipsis;
+	text-decoration: underline;
+	text-underline-offset: 0.15em;
+	text-decoration-color: color-mix(in oklch, currentColor 55%, transparent);
+	white-space: nowrap;
+}
+.account-sheet__edit {
+	flex: none;
+	color: var(--muted);
+	font-weight: var(--weight-normal);
+	white-space: nowrap;
+}
+
+.split-pane {
+	display: flex;
+	height: 100%;
+	min-block-size: 0;
+}
+.split-pane__list,
+.split-pane__main {
+	min-block-size: 0;
+	min-inline-size: 0;
+	height: 100%;
+	overflow: clip;
+}
+.split-pane__list {
+	flex: 0 0 var(--split-list-size, 22rem);
+	border-inline-end: var(--border-width) solid var(--hairline);
+}
+.split-pane__main {
+	flex: 1 1 auto;
+}
+.split-pane__empty {
+	display: grid;
+	place-items: center;
+	height: 100%;
+	color: var(--muted);
+	padding: var(--space-m);
+}
+
+/* Мобильная оболочка: безопасная зона снизу у панели, не у всего окна.
+   Когда шапка уехала, плашка раздела получает верхний отступ сама:
+   иначе на PWA она лезет под статус-бар. */
+.shell:has(.bottom-nav) {
+	padding-block-end: 0;
+}
+.shell--tuck .screen-head {
+	padding-block-start: calc(var(--space-xs) + env(safe-area-inset-top, 0px));
+}
+
+/* Открытый разговор на узкой оболочке занимает весь экран. */
+.app-layout--nested .shell-mobile,
+.app-layout--nested .bottom-nav {
+	display: none;
+}

@@ -2,10 +2,12 @@ import { defineConfig } from "vite";
 import preact from "@preact/preset-vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
 import { readFileSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { resolve, join } from "node:path";
+import { injectCspMeta } from "./scripts/csp-meta.mjs";
 import { execSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { buildHelpPages } from "./scripts/help-pages.mjs";
+import { rewriteIndexHtml } from "./scripts/seo-early-intro.mjs";
 
 // Э1.5/§4.3 — platform.info().appVersion (экран «Диагностика»): версия из
 // package.json, отдельно от BUILD_HASH (тот — git-идентификатор сборки, этот —
@@ -216,6 +218,62 @@ function buildDefaultIceServers() {
 // CONTRACTS.md §DISCOVERY, T9 — пустая строка по умолчанию: self-hosted
 // инстанс без назначенного админа не должен показывать нерабочую кнопку
 // "Пожаловаться" (VisibilitySection/discovery.jsx проверяет непустоту).
+// К1 — адрес сайта в ссылках-приглашениях нативных сборок (src/config.js).
+function buildSiteUrl() {
+    return process.env.BUILD_SITE_URL || "https://ugolok.tech/";
+}
+
+// Подписанный config (docs/config.md, «Подписанный конфиг»): публичные ключи, зеркала и режим
+// вшиваются в бандл. Источник — deploy/config-keys.json; BUILD_CONFIG_KEYS (JSON-массив) переопределяет
+// ключи (для e2e с тестовыми ключами). Записи placeholder:true клиент игнорирует.
+function readConfigKeysFile() {
+    try {
+        return JSON.parse(readFileSync("deploy/config-keys.json", "utf8"));
+    } catch {
+        return {};
+    }
+}
+
+function buildConfigKeys() {
+    if (process.env.BUILD_CONFIG_KEYS) {
+        const parsed = JSON.parse(process.env.BUILD_CONFIG_KEYS);
+        if (!Array.isArray(parsed)) throw new Error("BUILD_CONFIG_KEYS: ожидался JSON-массив");
+        return parsed;
+    }
+    const keys = readConfigKeysFile().keys;
+    return Array.isArray(keys) ? keys : [];
+}
+
+function buildConfigMirrors(target) {
+    if (process.env.BUILD_CONFIG_MIRRORS) {
+        return process.env.BUILD_CONFIG_MIRRORS.split(",").map((s) => s.trim()).filter(Boolean);
+    }
+    const file = readConfigKeysFile();
+    const list = target === "web" ? file.mirrors : file.nativeMirrors;
+    return Array.isArray(list) ? list : [];
+}
+
+function buildConfigMode() {
+    return process.env.CONFIG_SIGNED_MODE === "strict" ? "strict" : "transitional";
+}
+
+function emitContentSecurityPolicy() {
+    let outDir = "dist";
+    return {
+        name: "ugolok:csp",
+        apply: "build",
+        enforce: "post",
+        configResolved(config) {
+            outDir = config.build.outDir;
+        },
+        closeBundle() {
+            const file = join(outDir, "index.html");
+            if (!existsSync(file)) return;
+            writeFileSync(file, injectCspMeta(readFileSync(file, "utf8")));
+        },
+    };
+}
+
 function buildAdminPubkey() {
     return process.env.BUILD_ADMIN_PUBKEY ?? "";
 }
@@ -360,6 +418,50 @@ function copyNativeConfigJson(target) {
                 fileName: "config.json",
                 source: readFileSync(src, "utf8"),
             });
+            // Вшитое подписанное «семя» (TTL ~365 дней, абсолютные зеркала): клиент берёт его на холодном старте
+            // без сети. Нет файла — нативная сборка работает на плоском config.json, как раньше.
+            const signed =
+                process.env.NATIVE_CONFIG_SIGNED_JSON ??
+                "deploy/config.native-prod.signed.json";
+            if (existsSync(signed)) {
+                this.emitFile({
+                    type: "asset",
+                    fileName: "config.signed.json",
+                    source: readFileSync(signed, "utf8"),
+                });
+            }
+        },
+    };
+}
+
+
+// NAY-47 — после singlefile H1 оказывается в конце 3,9 МБ HTML. Переносим
+// инлайн-модуль и большой CSS сразу после boot-intro (#app), не отказываясь
+// от singlefile (нужен SW INDEX_BYTES / Capacitor / деплой).
+function seoEarlyIntroPlugin(target) {
+    let outDir = "dist";
+    let root = process.cwd();
+    return {
+        name: "ugolok:seo-early-intro",
+        apply: "build",
+        configResolved(config) {
+            outDir = config.build.outDir;
+            root = config.root;
+        },
+        closeBundle() {
+            if (target !== "web") return;
+            try {
+                const indexPath = resolve(root, outDir, "index.html");
+                const result = rewriteIndexHtml(indexPath);
+                if (!result.ok) {
+                    throw new Error(
+                        `seo-early-intro: <h1> на байте ${result.h1Offset}, нужен ≤ ${result.maxH1Offset}`,
+                    );
+                }
+            } catch (err) {
+                // Пусть сборка падает явно: молча оставить H1 в конце хуже.
+                throw err;
+            }
         },
     };
 }
@@ -400,6 +502,8 @@ export default defineConfig(({ command, mode }) => {
             copyNativeConfigJson(target),
             emitHelpPages(target),
             viteSingleFile(),
+            seoEarlyIntroPlugin(target),
+            emitContentSecurityPolicy(),
             ...(command === "serve"
                 ? [
                       devRelayPlugin(),
@@ -422,10 +526,17 @@ export default defineConfig(({ command, mode }) => {
                 buildDefaultIceServers(),
             ),
             __BUILD_ADMIN_PUBKEY__: JSON.stringify(buildAdminPubkey()),
+            __BUILD_SITE_URL__: JSON.stringify(buildSiteUrl()),
+            __BUILD_CONFIG_KEYS__: JSON.stringify(buildConfigKeys()),
+            __BUILD_CONFIG_MIRRORS__: JSON.stringify(buildConfigMirrors(target)),
+            __BUILD_CONFIG_AUDIENCE__: JSON.stringify(process.env.BUILD_CONFIG_AUDIENCE || ""),
+            __BUILD_CONFIG_MODE__: JSON.stringify(buildConfigMode()),
         },
         build: {
             outDir,
-            target: ["chrome100", "firefox100", "safari15.4"], // = твои min-браузеры
+            // Тот же уровень, что порог WebView (src/platform/webview-gate.js):
+            // CSS опирается на light-dark() — Chromium 123, Safari 17.5, Firefox 120.
+            target: ["chrome123", "firefox120", "safari17.5"],
         },
     };
 });

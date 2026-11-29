@@ -1,0 +1,63 @@
+/* Текстовые роли: размер, строка, вес и цвет текста одним классом.
+   Значения — токены ролей (minimal.css, слой tokens): поменять роль
+   везде — поменять токен, а не искать классы по экранам.
+
+   .t-display  — крупный заголовок экрана-витрины
+   .t-title    — заголовок блока, карточки
+   .t-body     — основной текст
+   .t-label    — подпись поля, имя в строке
+   .t-hint     — пояснение под полем или блоком, приглушённое
+   .t-meta     — мелкая мета: время, счётчик, размер файла
+   .t-overline — надпись капителью над блоком
+
+   Свойства — полными именами, не шорткатом font: шорткат сбросил бы
+   font-variant-numeric и font-family, а цифры в таблицах и моноширинный
+   ключ должны доходить до роли от родителя. Отступов у роли нет:
+   отступ задаёт раскладка. */
+.t-display {
+	font-size: var(--text-display-size);
+	line-height: var(--text-display-leading);
+	font-weight: var(--text-display-weight);
+	color: var(--text-display-color);
+	letter-spacing: var(--text-display-tracking);
+	font-family: var(--font-display);
+}
+.t-title {
+	font-size: var(--text-title-size);
+	line-height: var(--text-title-leading);
+	font-weight: var(--text-title-weight);
+	color: var(--text-title-color);
+	letter-spacing: var(--text-title-tracking);
+}
+.t-body {
+	font-size: var(--text-body-size);
+	line-height: var(--text-body-leading);
+	font-weight: var(--text-body-weight);
+	color: var(--text-body-color);
+}
+.t-label {
+	font-size: var(--text-label-size);
+	line-height: var(--text-label-leading);
+	font-weight: var(--text-label-weight);
+	color: var(--text-label-color);
+}
+.t-hint {
+	font-size: var(--text-hint-size);
+	line-height: var(--text-hint-leading);
+	font-weight: var(--text-hint-weight);
+	color: var(--text-hint-color);
+}
+.t-meta {
+	font-size: var(--text-meta-size);
+	line-height: var(--text-meta-leading);
+	font-weight: var(--text-meta-weight);
+	color: var(--text-meta-color);
+}
+.t-overline {
+	font-size: var(--text-overline-size);
+	line-height: var(--text-overline-leading);
+	font-weight: var(--text-overline-weight);
+	color: var(--text-overline-color);
+	letter-spacing: var(--text-overline-tracking);
+	text-transform: uppercase;
+}

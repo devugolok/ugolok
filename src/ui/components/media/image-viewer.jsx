@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { acquireMediaUrl } from "../../../domain/media/adapters/media-url.js";
+import { acquireMediaUrl } from "../../media-gone.js";
 import { t, errorMessage } from "../../signals/i18n.js";
 import { uploadTarget } from "../../../domain/files/servers.js";
 import MediaProgress from "./media-progress.jsx";
@@ -63,7 +63,7 @@ export default function ImageViewer({ mediaRef, onMeta, imgRef }) {
 		return (
 			<p role="alert" class="stack" style={{ "--gap": "var(--space-2xs)", color: "#fff" }}>
 				<span>{t("attachment.imageLoadError", { error })}</span>
-				<button type="button" class="btn--ghost" onClick={() => setRetryTick((n) => n + 1)}>
+				<button type="button" class="btn btn--secondary" onClick={() => setRetryTick((n) => n + 1)}>
 					{t("attachment.retry")}
 				</button>
 			</p>

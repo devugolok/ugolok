@@ -1,4 +1,5 @@
 import { useEffect } from "preact/hooks";
+import IconCross from "../icons/cross.jsx";
 import { t } from "../signals/i18n.js";
 
 // CONTRACTS.md, этап 29 — решение против lightbox-библиотеки: требование buквально
@@ -38,22 +39,12 @@ export default function ImageModal({ src, alt, onClose }) {
 			/>
 			<button
 				type="button"
+				class="icon-btn"
 				onClick={onClose}
 				aria-label={t("common.close")}
-				style={{
-					position: "fixed",
-					top: "var(--space-m)",
-					right: "var(--space-m)",
-					fontSize: "1.5rem",
-					lineHeight: 1,
-					padding: "var(--space-2xs) var(--space-s)",
-					// minimal.css даёт button background-color:var(--accent) по
-					// умолчанию — просвечивал акцентный прямоугольник за крестиком.
-					background: "none",
-					border: "none",
-				}}
+				style={{ position: "fixed", top: "var(--space-m)", insetInlineEnd: "var(--space-m)" }}
 			>
-				✕
+				<IconCross class="icon" aria-hidden="true" />
 			</button>
 		</div>
 	);

@@ -455,6 +455,60 @@ db.version(40).stores({
   chatTombstones: "[ownerPubkey+contactPubkey], [ownerPubkey+groupId], ownerPubkey",
 });
 
+// Черновики постов (новый пост в канале и правка поста) — как черновики чата: текст и
+// заголовок шифруются dbKey, открыты только ownerPubkey и ключ ("new:<channelId>" /
+// "edit:<postId>" — те же id, что и так открыты в posts). Только локально, без relay.
+db.version(41).stores({
+  postDrafts: "[ownerPubkey+key], ownerPubkey",
+});
+
+// Отзыв общей папки. Грант (kind 30075) остаётся на relay навсегда, и без этой
+// отметки следующий заход снова монтирует уже отозванную долю. Не секрет:
+// публичные ключи и номер версии, тот же прецедент, что chatTombstones.
+// ownerPubkey — получатель (чья это база), shareOwner — кто выдал доступ.
+db.version(42).stores({
+  files_shareRevocations: "[ownerPubkey+shareOwner+rootId], ownerPubkey",
+});
+
+// Отзыв видимости канала. Слух (kind 3007 внутри gift wrap) остаётся на relay,
+// а дедуп событий в памяти сбрасывается при перезапуске — без отметки старый
+// отзыв снова стирает канал, который уже выдали заново более новым ключом.
+// Не секрет: публичные ключи и номер версии, тот же прецедент, что chatTombstones.
+// ownerPubkey — получатель, creatorPubkey — владелец канала.
+// Номер 43, не 42: NAY-63 уже занял 42 таблицей files_shareRevocations.
+db.version(43).stores({
+  channelViewRevocations: "[ownerPubkey+creatorPubkey+channelId], ownerPubkey",
+});
+
+// Разблокировка браузера между заходами. Ключ в открытом виде: пароль уже
+// введён, а закрытие вкладки не должно снова спрашивать его, пока не вышли
+// 24 часа бездействия или явная блокировка. Не в keystore — тот ряд остаётся
+// только шифротекстом. Строка стирается при выходе, по истечении срока и
+// при удалении аккаунта. На Android не пишется: там сессия и так живёт в
+// процессе WebView, отдельный след на диске не нужен.
+// Номер 44, не 42: 42 и 43 заняты NAY-63 и NAY-64. Номера идут по порядку задач.
+db.version(44).stores({
+  unlockSession: "id",
+});
+
+// Прочитанность журнала между устройствами (NAY-71). Одна строка на аккаунт:
+// курсор «прочитано до» и короткий набор исключений, не список id событий.
+// Номер 45: 42–44 заняты NAY-63, NAY-64 и разблокировкой браузера.
+db.version(45).stores({
+  journalReadCursor: "ownerPubkey",
+});
+
+// NAY-87. Надгробие поста, если kind 5 пришёл раньше строки. Курсор постраничной
+// истории (зеркало, чаты, каналы): until и флаг «хвост дочитан», чтобы следующий
+// вход продолжал, а не начинал сначала. Маркер срока черновика (kind 30082) —
+// отдельная строка, пока самого черновика на этом устройстве ещё нет.
+// Новые таблицы, старые версии не трогаем.
+db.version(46).stores({
+  postTombstones: "[ownerPubkey+postId], ownerPubkey",
+  historyCursor: "[ownerPubkey+stream], ownerPubkey",
+  postMarkers: "[ownerPubkey+postId], ownerPubkey",
+});
+
 // AUDIT-EGOROD E3: вкладка с НОВЫМ кодом хочет поднять версию базы и ждёт, пока
 // старые вкладки отпустят соединение. Штатное поведение Dexie — тихо закрыть
 // соединение, после чего любая операция этой вкладки падает DatabaseClosedError,
@@ -470,7 +524,7 @@ db.on("versionchange", () => {
 });
 
 db.on("ready", () => {
-  logInfo(`база данных открыта, схема ${db.verno}`);
+  logInfo(`база данных открыта, схема ${db.verno}`, { key: "bootLog.dbOpen", params: { schema: db.verno } });
 });
 
 export async function resetLocalDatabase() {

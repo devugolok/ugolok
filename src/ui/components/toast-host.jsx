@@ -1,4 +1,5 @@
 import { toasts, dismissToast } from "../signals/toasts.js";
+import IconCross from "../icons/cross.jsx";
 import { t } from "../signals/i18n.js";
 
 // Этап 47-довесок — рендер очереди тостов. Монтируется один раз в корне
@@ -23,14 +24,14 @@ export default function ToastHost() {
 				>
 					<button
 						type="button"
-						class="toast-close"
+						class="icon-btn toast-close"
 						aria-label={t("toast.closeAria")}
 						onClick={(e) => {
 							e.stopPropagation();
 							dismissToast(toast.id);
 						}}
 					>
-						×
+						<IconCross class="icon" aria-hidden="true" />
 					</button>
 					<p class="toast-title">{toast.title}</p>
 					{toast.body && <p class="toast-body">{toast.body}</p>}

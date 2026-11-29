@@ -11,5 +11,9 @@ const WORKER_PATH = fileURLToPath(new URL("./crypto-worker-node.mjs", import.met
 // без второго аргумента — в браузере это работает "из коробки" на настоящем
 // Worker, здесь роль browser-адаптера берёт на себя nodeEndpoint()).
 export default function CryptoWorker() {
-	return nodeEndpoint(new Worker(WORKER_PATH));
+	const worker = new Worker(WORKER_PATH);
+	const endpoint = nodeEndpoint(worker);
+	// transport.js teardown зовёт terminate() как у браузерного Worker.
+	endpoint.terminate = () => worker.terminate();
+	return endpoint;
 }

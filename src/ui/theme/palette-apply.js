@@ -1,4 +1,5 @@
 import { generatePalette } from "./palette-generator.js";
+import { COFFEE_PALETTE } from "./palette-presets.js";
 
 export const BUILD_LBG_LIGHT = 0.98;
 export const BUILD_LBG_DARK = 0.17;
@@ -13,16 +14,20 @@ export const BUILD_LBG_DARK = 0.17;
 // рекомендация дизайн-систем), но не плоский серый — лёгкий подтон
 // остаётся. Диапазон слайдера (0-0.035, settings.jsx) не сужен — кто хочет
 // более насыщенные нейтрали, может выкрутить сам.
-// accentHue 45, не 42: 42 внутри запретной зоны --bad (25±20, diff < 20).
-// 45 — тёплый край зоны, тот же кирпич, что макеты, и generatePalette его
-// принимает. cNeutral 0.016 чуть теплее прежних 0.01: на тёплом hue глаз
-// читает ту же хрому серее; слайдер по-прежнему до 0.035.
-export const DEFAULT_CUSTOM_PALETTE = { cNeutral: 0.016, accentHue: 45 };
+// По умолчанию — палитра «Тёплый свет и кофе» (palette-presets.js): готовая таблица
+// токенов, не вывод генератора. Любое другое сочетание оттенка и насыщенности считает
+// generatePalette (прежний путь, слайдеры и пресеты «Вида» работают как раньше).
+export const DEFAULT_CUSTOM_PALETTE = { cNeutral: COFFEE_PALETTE.cNeutral, accentHue: COFFEE_PALETTE.accentHue };
+
+export function isCoffeePalette({ cNeutral, accentHue }) {
+	return accentHue === COFFEE_PALETTE.accentHue && cNeutral === COFFEE_PALETTE.cNeutral;
+}
 
 export function applyCustomPalette(customPalette) {
 	const { cNeutral, accentHue } = customPalette ?? DEFAULT_CUSTOM_PALETTE;
-	const light = generatePalette({ dir: -1, lBg: BUILD_LBG_LIGHT, cNeutral, accentHue });
-	const dark = generatePalette({ dir: 1, lBg: BUILD_LBG_DARK, cNeutral, accentHue });
+	const coffee = isCoffeePalette({ cNeutral, accentHue });
+	const light = coffee ? COFFEE_PALETTE.light : generatePalette({ dir: -1, lBg: BUILD_LBG_LIGHT, cNeutral, accentHue });
+	const dark = coffee ? COFFEE_PALETTE.dark : generatePalette({ dir: 1, lBg: BUILD_LBG_DARK, cNeutral, accentHue });
 	const root = document.documentElement.style;
 	for (const [name, value] of Object.entries(light)) {
 		if (name.endsWith("-hue")) {

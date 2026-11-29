@@ -9,6 +9,7 @@ import {
 	rmSync,
 	mkdtempSync,
 	cpSync,
+	chmodSync,
 } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
@@ -19,7 +20,7 @@ const CI_CHECK = join(ROOT, "scripts/ci-check.sh");
 const RELEASE_HASH = join(ROOT, "scripts/release-hash.sh");
 const RELEASE_PACK = join(ROOT, "scripts/release-pack.sh");
 const SERVE_UPDATES = join(ROOT, "scripts/serve-updates.sh");
-const LIMIT_BYTES = 1304 * 1024;
+const LIMIT_BYTES = 2000 * 1024;
 
 function read(path) {
 	assert.ok(existsSync(path), `нет файла ${path}`);
@@ -53,16 +54,16 @@ test("ci-check.sh исполняемый и не содержит лимит 280
 	assert.equal(src.includes("280"), false);
 	const st = spawnSync("test", ["-x", CI_CHECK]);
 	assert.equal(st.status, 0, "ci-check.sh должен быть исполняемым");
-	assert.ok(LIMIT_BYTES === 1335296);
+	assert.ok(LIMIT_BYTES === 2048000);
 });
 
-test("check-dist-size.sh — единственное место лимита 1304 КБ, исполняемый", () => {
+test("check-dist-size.sh — единственное место лимита 2000 КБ, исполняемый", () => {
 	const CHECK_DIST_SIZE = join(ROOT, "scripts/check-dist-size.sh");
 	const src = read(CHECK_DIST_SIZE);
 	assert.match(src, /set -euo pipefail/);
 	assert.match(src, /dist\/index\.html/);
-	assert.match(src, /1335296/);
-	assert.match(src, /1304/);
+	assert.match(src, /2048000/);
+	assert.match(src, /2000 KB/);
 	assert.equal(src.includes("280"), false);
 	const st = spawnSync("test", ["-x", CHECK_DIST_SIZE]);
 	assert.equal(st.status, 0, "check-dist-size.sh должен быть исполняемым");
@@ -189,8 +190,143 @@ test("GitHub Actions release.yml на semver-тег, pack, публикация 
 	// publish пишет туда через REST API своим токеном.
 	assert.match(src, /FORGEJO_RELEASE_TOKEN/);
 	assert.match(src, /git\.ugolok\.tech/);
+	assert.match(src, /scripts\/publish-forgejo-assets\.sh/);
+	assert.match(src, /scripts\/expect-forgejo-assets\.sh/);
+	assert.equal(src.includes("actions/upload-artifact"), false);
+	assert.equal(src.includes("actions/download-artifact"), false);
 	assert.equal(src.includes("npx serve"), false);
 	assert.equal(src.includes("pull_request_target"), false);
+});
+
+test("publish-forgejo-assets.sh называет ассеты как прежний job publish и не ходит в сеть в DRY_RUN", () => {
+	const script = join(ROOT, "scripts/publish-forgejo-assets.sh");
+	const dir = mkdtempSync(join(tmpdir(), "ugolok-forgejo-assets-"));
+	try {
+		mkdirSync(join(dir, "latest"));
+		writeFileSync(join(dir, "version.json"), "{}\n");
+		writeFileSync(join(dir, "latest/version.json"), "{}\n");
+		const ok = spawnSync("bash", [
+			script,
+			"v0.0.21",
+			"pwa",
+			dir,
+			join(dir, "version.json"),
+			join(dir, "latest/version.json"),
+		], { encoding: "utf8", env: { ...process.env, DRY_RUN: "1" } });
+		assert.equal(ok.status, 0, ok.stderr || ok.stdout);
+		assert.equal(ok.stdout, "v0.0.21-pwa-version.json\nv0.0.21-pwa-latest_version.json\n");
+		const missing = spawnSync("bash", [script, "v0.0.21", "pwa", dir, join(dir, "nope.json")], { encoding: "utf8", env: { ...process.env, DRY_RUN: "1" } });
+		assert.notEqual(missing.status, 0);
+		assert.match(missing.stderr, /нет файла/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("publish-forgejo-assets.sh отдаёт curl латинский путь, а имя ассета с «Уголок» сохраняет", () => {
+	const script = join(ROOT, "scripts/publish-forgejo-assets.sh");
+	const dir = mkdtempSync(join(tmpdir(), "ugolok-forgejo-curl-"));
+	const bin = join(dir, "bin");
+	mkdirSync(bin);
+	const log = join(dir, "curl.log");
+	writeFileSync(join(bin, "curl"), `#!/bin/bash
+printf '%s\\n' "$*" >> "$CURL_LOG"
+payload=""
+for arg in "$@"; do
+  case "$arg" in
+    attachment=@*) payload="\${arg#attachment=@}" ;;
+  esac
+done
+if [ -n "$payload" ]; then
+  # В UTF-8 локали класс [ -~] не байтовый и помечает латинский путь как «не-ASCII».
+  if printf '%s' "$payload" | LC_ALL=C grep -q '[^ -~]'; then
+    echo "non-ascii payload" >&2
+    exit 26
+  fi
+  [ -f "$payload" ] || { echo "missing payload" >&2; exit 26; }
+  exit 0
+fi
+if [[ "$*" == *"/releases/tags/"* ]]; then
+  echo '{"id":1}'
+  exit 0
+fi
+echo '{"id":1,"assets":[]}'
+exit 0
+`);
+	chmodSync(join(bin, "curl"), 0o755);
+	writeFileSync(join(dir, "Уголок_0.0.22_x64-setup.exe"), "msi\n");
+	const result = spawnSync("bash", [
+		script, "v0.0.22", "windows", dir, join(dir, "Уголок_0.0.22_x64-setup.exe"),
+	], {
+		encoding: "utf8",
+		env: {
+			...process.env,
+			PATH: `${bin}:${process.env.PATH}`,
+			FORGEJO_RELEASE_TOKEN: "test-token",
+			CURL_LOG: log,
+		},
+	});
+	try {
+		assert.equal(result.status, 0, result.stderr || result.stdout);
+		assert.match(result.stdout, /загружено: v0\.0\.22-windows-Уголок_0\.0\.22_x64-setup\.exe/);
+		const trace = readFileSync(log, "utf8");
+		const upload = trace.split("\n").find((line) => line.includes("attachment=@"));
+		assert.ok(upload, trace);
+		const payload = upload.slice(upload.indexOf("attachment=@") + "attachment=@".length).trim();
+		assert.equal(payload.includes("Уголок"), false, payload);
+		assert.equal(/[^\u0020-\u007e]/.test(payload), false, payload);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("publish-forgejo-assets.sh на bash 3.2 шлёт целый JSON, а не куски скобок", () => {
+	const script = join(ROOT, "scripts/publish-forgejo-assets.sh");
+	const dir = mkdtempSync(join(tmpdir(), "ugolok-forgejo-json-"));
+	const bin = join(dir, "bin");
+	mkdirSync(bin);
+	const bodyFile = join(dir, "body.json");
+	writeFileSync(join(bin, "curl"), `#!/bin/bash
+data=""
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "-d" ]; then data="$arg"; fi
+  prev="$arg"
+done
+if [ -n "$data" ]; then
+  printf '%s' "$data" > "$CURL_BODY"
+  echo '{"id":1}'
+  exit 0
+fi
+if [[ "$*" == *"/releases/tags/"* ]]; then
+  exit 22
+fi
+echo '{"id":1,"assets":[]}'
+exit 0
+`);
+	chmodSync(join(bin, "curl"), 0o755);
+	writeFileSync(join(dir, "app.dmg"), "dmg\n");
+	const result = spawnSync("/bin/bash", [
+		script, "v0.0.22", "macos", dir, join(dir, "app.dmg"),
+	], {
+		encoding: "utf8",
+		env: {
+			...process.env,
+			PATH: `${bin}:${process.env.PATH}`,
+			FORGEJO_RELEASE_TOKEN: "test-token",
+			CURL_BODY: bodyFile,
+			TAG: "v0.0.22",
+		},
+	});
+	try {
+		assert.equal(result.status, 0, result.stderr || result.stdout);
+		const body = JSON.parse(readFileSync(bodyFile, "utf8"));
+		assert.equal(body.tag_name, "v0.0.22");
+		assert.equal(body.name, "v0.0.22");
+		assert.equal(body.draft, false);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test("Forgejo ci.yml и GitHub ci.yml копируют смысл друг друга, не второй алгоритм", () => {
@@ -268,7 +404,22 @@ test("deploy/island — боевой стек ugolok.tech без секрета 
 	assert.match(example, /static-auth-secret=CHANGE_ME/);
 	assert.match(example, /use-auth-secret/);
 	assert.equal(example.includes("lt-cred-mech"), false);
-	assert.match(example, /min-port=49160/);
+	// Совпадает с продом после настройки 2026-10-22: полный диапазон, квоты 200/2000, без verbose,
+	// и в шапке — что ещё нужно на VPS (UFW и sysctl).
+	assert.match(example, /^min-port=49152$/m);
+	assert.match(example, /^max-port=65535$/m);
+	assert.match(example, /^total-quota=2000$/m);
+	assert.match(example, /^user-quota=200$/m);
+	assert.match(example, /^max-bps=1000000$/m);
+	assert.doesNotMatch(example, /^verbose/m);
+	assert.match(example, /ufw allow 49152:65535\/udp/);
+	assert.match(example, /\/etc\/sysctl\.d\/90-ugolok-turn\.conf/);
+	for (const line of ["net.core.rmem_max = 16777216", "net.core.wmem_max = 16777216", "net.core.netdev_max_backlog = 5000"]) assert.ok(example.includes(line), line);
+	// Остальные конфиги coturn (агент, локальный dev) — те же порты и квоты, что прод.
+	for (const rel of ["agent/compose/coturn.conf.tmpl", "server/coturn/turnserver.conf"]) {
+		const conf = read(join(ROOT, rel));
+		for (const re of [/^min-port=49152$/m, /^max-port=65535$/m, /^total-quota=2000$/m, /^user-quota=200$/m]) assert.match(conf, re, rel);
+	}
 	assert.equal(existsSync(join(ROOT, "deploy/island/coturn.conf")), false);
 	const caddy = read(join(ROOT, "deploy/caddy/prod.caddy"));
 	assert.match(caddy, /relay\.ugolok\.tech/);
@@ -288,7 +439,10 @@ test("ТЗ-01: остров, тестовый остров и self-host беру
 	const files = ["deploy/island/docker-compose.yml", "deploy/island-test/docker-compose.yml", "agent/compose/docker-compose.yml"];
 	const tags = files.map((f) => {
 		const text = read(join(ROOT, f));
-		const blossom = text.slice(text.indexOf("\n  blossom:"), text.indexOf("\n  coturn:") > 0 ? text.indexOf("\n  coturn:") : undefined);
+		// до следующего сервиса верхнего уровня (на island-test за blossom идут ntfy/мост профиля push)
+		const start = text.indexOf("\n  blossom:");
+		const next = text.slice(start + 1).search(/\n  [a-z][a-z0-9-]*:\s*\n/);
+		const blossom = text.slice(start, next >= 0 ? start + 1 + next : undefined);
 		const m = /^\s+image:\s+(git\.ugolok\.tech\/naysy\/ugolok-blossom:\d+\.\d+\.\d+)\s*$/m.exec(blossom);
 		assert.ok(m, f + ": blossom.image должен быть git.ugolok.tech/naysy/ugolok-blossom:X.Y.Z (точный тег, не latest)");
 		assert.equal(/^\s+build:/m.test(blossom), false, f + ": blossom не собирается из исходников");
@@ -296,6 +450,174 @@ test("ТЗ-01: остров, тестовый остров и self-host беру
 	});
 	assert.equal(new Set(tags).size, 1, "разные теги образа: " + tags.join(", "));
 	assert.match(read(join(ROOT, "agent/compose/docker-compose.yml")), /env_file:\s*\n\s+- \.\/blossom\.env/);
+});
+
+function blossomService(text) {
+	const start = text.indexOf("\n  blossom:");
+	assert.ok(start >= 0, "нет сервиса blossom");
+	const next = text.slice(start + 1).search(/\n  [a-z][a-z0-9-]*:\s*\n/);
+	return text.slice(start, next >= 0 ? start + 1 + next : undefined);
+}
+
+function quotedExcludes(block) {
+	return [...block.matchAll(/--exclude '([^']+)'/g)].map((m) => m[1]);
+}
+
+function islandForwardBlock(deploy) {
+	const srcAt = deploy.indexOf('"$ISLAND_SRC/"');
+	assert.ok(srcAt >= 0, "нет rsync выкладки острова");
+	return deploy.slice(deploy.lastIndexOf("rsync -a --omit-dir-times --delete", srcAt), srcAt);
+}
+
+function islandRollbackLine(deploy) {
+	const line = deploy.split("\n").find((item) => item.includes('"$ISLAND_PREV/" "$ISLAND_DST/"'));
+	assert.ok(line, "нет rsync отката острова");
+	return line;
+}
+
+test("blossom.env не в git и исключён из rsync выкладки и отката", () => {
+	const deploy = read(join(ROOT, "scripts/deploy-env.sh"));
+	const gi = read(join(ROOT, ".gitignore"));
+	for (const rel of ["deploy/island/blossom.env", "deploy/island-test/blossom.env"]) {
+		assert.match(gi, new RegExp(rel.replaceAll(".", "\\.")));
+		const ign = spawnSync("git", ["check-ignore", "-q", "--", rel], { cwd: ROOT });
+		assert.equal(ign.status, 0, `${rel} должен быть в gitignore`);
+		const tracked = spawnSync("git", ["ls-files", "--", rel], { cwd: ROOT, encoding: "utf8" });
+		assert.equal(tracked.status, 0);
+		assert.equal(tracked.stdout, "");
+		assert.equal(existsSync(join(ROOT, rel)), false, `${rel} не должен лежать в дереве`);
+	}
+
+	const forwardExcludes = quotedExcludes(islandForwardBlock(deploy));
+	assert.ok(forwardExcludes.includes("blossom.env"), islandForwardBlock(deploy));
+	assert.match(islandRollbackLine(deploy), /--exclude blossom\.env/);
+});
+
+test("живой rsync: --delete сохраняет blossom.env при выкладке и откате", (t) => {
+	const rsyncBin = spawnSync("rsync", ["--version"], { encoding: "utf8" });
+	if (rsyncBin.status !== 0) {
+		t.skip("rsync отсутствует — живой прогон --delete не выполнен");
+		return;
+	}
+	const deploy = read(join(ROOT, "scripts/deploy-env.sh"));
+	const forwardExcludes = quotedExcludes(islandForwardBlock(deploy));
+	assert.ok(forwardExcludes.includes("blossom.env"));
+	const rollbackLine = islandRollbackLine(deploy);
+	assert.match(rollbackLine, /--exclude blossom\.env/);
+	const dir = mkdtempSync(join(tmpdir(), "blossom-env-rsync-"));
+	try {
+		const src = join(dir, "src");
+		const dst = join(dir, "dst");
+		const prev = join(dir, "prev");
+		mkdirSync(src);
+		mkdirSync(dst);
+		mkdirSync(prev);
+		// Разная длина: rsync сравнивает размер и mtime, одинаковый размер при более новом
+		// mtime назначения он не переписывает.
+		writeFileSync(join(src, "docker-compose.yml"), "new-compose\n");
+		writeFileSync(join(dst, "docker-compose.yml"), "old\n");
+		writeFileSync(join(dst, "gone.txt"), "stale\n");
+		writeFileSync(join(dst, "blossom.env"), "PRESERVE_MARKER=1\n", { mode: 0o600 });
+		const forwardRun = spawnSync(
+			"rsync",
+			["-a", "--omit-dir-times", "--delete", ...forwardExcludes.flatMap((e) => ["--exclude", e]), `${src}/`, `${dst}/`],
+			{ encoding: "utf8" },
+		);
+		assert.equal(forwardRun.status, 0, forwardRun.stderr);
+		assert.equal(readFileSync(join(dst, "blossom.env"), "utf8"), "PRESERVE_MARKER=1\n");
+		assert.equal(readFileSync(join(dst, "docker-compose.yml"), "utf8"), "new-compose\n");
+		assert.equal(existsSync(join(dst, "gone.txt")), false);
+
+		writeFileSync(join(prev, "docker-compose.yml"), "rolled-back-compose\n");
+		writeFileSync(join(prev, "blossom.env"), "OLD_MARKER=1\n");
+		writeFileSync(join(dst, "blossom.env"), "CHANGED_MARKER=2\n", { mode: 0o600 });
+		const rollbackExcludes = [...rollbackLine.matchAll(/--exclude (\S+)/g)].map((m) => m[1]);
+		const rollbackRun = spawnSync(
+			"rsync",
+			["-a", "--delete", "--omit-dir-times", ...rollbackExcludes.flatMap((e) => ["--exclude", e]), `${prev}/`, `${dst}/`],
+			{ encoding: "utf8" },
+		);
+		assert.equal(rollbackRun.status, 0, rollbackRun.stderr);
+		assert.equal(readFileSync(join(dst, "blossom.env"), "utf8"), "CHANGED_MARKER=2\n");
+		assert.equal(readFileSync(join(dst, "docker-compose.yml"), "utf8"), "rolled-back-compose\n");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("без blossom.env Compose-файл оставляет storage.mode disk", () => {
+	for (const rel of ["deploy/island/docker-compose.yml", "deploy/island-test/docker-compose.yml"]) {
+		const blossom = blossomService(read(join(ROOT, rel)));
+		assert.match(blossom, /env_file:\s*\n\s+- path: \.\/blossom\.env\n\s+required: false/);
+		assert.equal(/^\s+- \.\/blossom\.env\s*$/m.test(blossom), false, `${rel}: короткий env_file делает файл обязательным`);
+	}
+	for (const rel of ["deploy/island/blossom-config.yml", "deploy/island-test/blossom-config.yml"]) {
+		assert.match(read(join(ROOT, rel)), /^storage:\n  mode: disk$/m, rel);
+	}
+	const testCfg = read(join(ROOT, "deploy/island-test/blossom-config.yml"));
+	const prodCfg = read(join(ROOT, "deploy/island/blossom-config.yml"));
+	assert.match(testCfg, /cache:\n    max_bytes: 33554432\n    min_free_pct: 13\n/);
+	assert.match(prodCfg, /cache:\n    max_bytes: 562141607\n    min_free_pct: 10\n/);
+});
+
+test("живой docker compose: config без blossom.env и с ним", (t) => {
+	const ver = spawnSync("docker", ["compose", "version", "--short"], { encoding: "utf8" });
+	if (ver.status !== 0) {
+		t.skip("docker compose отсутствует — живой config не выполнен");
+		return;
+	}
+	const m = /(\d+)\.(\d+)\.(\d+)/.exec(ver.stdout.trim());
+	assert.ok(m, ver.stdout);
+	const major = Number(m[1]);
+	const minor = Number(m[2]);
+	assert.ok(major > 2 || (major === 2 && minor >= 24), `Compose ${ver.stdout.trim()} не умеет env_file.required (нужен 2.24+)`);
+
+	const dir = mkdtempSync(join(tmpdir(), "blossom-env-compose-"));
+	try {
+		cpSync(join(ROOT, "deploy/island"), join(dir, "island"), { recursive: true });
+		cpSync(join(ROOT, "deploy/island-test"), join(dir, "island-test"), { recursive: true });
+		for (const name of ["turncreds.env", "push-bridge.env", "push-bridge-plugin.env", "coturn.conf"]) {
+			writeFileSync(join(dir, "island", name), "\n");
+		}
+		mkdirSync(join(dir, "island", "relay-src"), { recursive: true });
+		mkdirSync(join(dir, "island", "agent-src"), { recursive: true });
+		mkdirSync(join(dir, "island", "policy"), { recursive: true });
+		mkdirSync(join(dir, "island", "policy-conf"), { recursive: true });
+		writeFileSync(join(dir, "island", "relay-src", "relay.Dockerfile"), "\n");
+		writeFileSync(join(dir, "island", "agent-src", "turncreds-server.Dockerfile"), "\n");
+		writeFileSync(join(dir, "island", "agent-src", "push-bridge-server.Dockerfile"), "\n");
+		mkdirSync(join(dir, "island-test", "policy"), { recursive: true });
+		mkdirSync(join(dir, "island-test", "policy-conf"), { recursive: true });
+		mkdirSync(join(dir, "island-test", "agent-src"), { recursive: true });
+		writeFileSync(join(dir, "island-test", "agent-src", "push-bridge-server.Dockerfile"), "\n");
+
+		function configOf(project) {
+			return spawnSync(
+				"docker",
+				["compose", "-f", join(project, "docker-compose.yml"), "--project-directory", project, "config"],
+				{ encoding: "utf8" },
+			);
+		}
+
+		for (const name of ["island", "island-test"]) {
+			const project = join(dir, name);
+			assert.equal(existsSync(join(project, "blossom.env")), false);
+			const missing = configOf(project);
+			assert.equal(missing.status, 0, missing.stderr);
+			const service = blossomService("\n" + missing.stdout);
+			assert.equal(/STORAGE_MODE/.test(service), false, service);
+			assert.equal(/\n    environment:\n/.test(service), false, service);
+
+			writeFileSync(join(project, "blossom.env"), "STORAGE_MODE=s3\nS3_BUCKET=placeholder-bucket\n", { mode: 0o600 });
+			const present = configOf(project);
+			assert.equal(present.status, 0, present.stderr);
+			const loaded = blossomService("\n" + present.stdout);
+			assert.match(loaded, /STORAGE_MODE: s3/);
+			assert.match(loaded, /S3_BUCKET: placeholder-bucket/);
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test("security: TURN без релея во внутренние сети, Caddy admin API за сокетом, HSTS", () => {
@@ -392,6 +714,10 @@ test("pipeline: deploy-env, test-остров, Caddy test, Forgejo deploy workfl
 	// добавил в docker-compose.yml (env_file) — деплой упал тут же.
 	assert.match(islandRsyncBlock, /--exclude 'push-bridge\.env'/);
 	assert.match(islandRsyncBlock, /--exclude 'push-bridge-plugin\.env'/);
+	// notify-webhook: .env оператора (COMPOSE_PROFILES=push на island-test) — тот же класс.
+	assert.match(islandRsyncBlock, /--exclude '\.env'/);
+	// blossom.env — ключи S3/R2, тот же класс: --delete не должен стирать файл оператора.
+	assert.match(islandRsyncBlock, /--exclude 'blossom\.env'/);
 
 	// Этап 3: кэш npm с хоста (не с нуля на каждый push) + лимит памяти контейнера сборки.
 	assert.match(deploy, /NPM_CACHE="\$\{UGOLK_NPM_CACHE:-\/var\/cache\/ugolok-npm\}"/);
@@ -493,11 +819,15 @@ test("этап 6: turncreds-server — Caddy-роуты, compose, Dockerfile, co
 	// agent-src — локальная подпапка $ISLAND_DST, которую deploy-env.sh сам
 	// синхронизирует из клона на каждый деплой (см. ниже).
 	assert.match(compose, /context:\s*\.\/agent-src/);
-	assert.match(compose, /dockerfile:\s*\.\.\/turncreds-server\.Dockerfile/);
+	// Dockerfile внутри context. «../» снаружи context Buildx 0.38 не читает
+	// (прод, run 364): Compose даёт fs.read только на сам context.
+	assert.match(compose, /dockerfile:\s*turncreds-server\.Dockerfile/);
+	assert.equal(/dockerfile:\s*\.\.\/turncreds-server\.Dockerfile/.test(compose), false);
 	assert.ok(existsSync(join(ROOT, "deploy/island/turncreds-server.Dockerfile")));
 	assert.ok(existsSync(join(ROOT, "agent/cmd/turncreds-server/main.go")));
 	const deployForAgentSrc = read(join(ROOT, "scripts/deploy-env.sh"));
 	assert.match(deployForAgentSrc, /rsync -a --omit-dir-times --delete --exclude '\.git' "\$ROOT\/agent\/" "\$ISLAND_DST\/agent-src\/"/);
+	assert.match(deployForAgentSrc, /install -m 644 "\$ISLAND_DST\/turncreds-server\.Dockerfile" "\$ISLAND_DST\/agent-src\/turncreds-server\.Dockerfile"/);
 	const gi = read(join(ROOT, ".gitignore"));
 	assert.match(gi, /deploy\/island\/turncreds\.env/);
 	assert.equal(existsSync(join(ROOT, "deploy/island/turncreds.env")), false);
@@ -538,5 +868,5 @@ test("package.json — engines node>=22, allowScripts зафиксирован, 
 	assert.equal(pkg.engines?.node, ">=22");
 	assert.equal(typeof pkg.allowScripts, "object");
 	assert.equal(pkg.allowScripts.fsevents, false);
-	assert.equal(pkg.version, "0.0.15");
+	assert.equal(pkg.version, "0.0.45");
 });

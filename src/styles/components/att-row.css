@@ -1,0 +1,55 @@
+/* Список вложений («Списком» в ленте чата и канала, attachment-slices.jsx):
+   строка — миниатюра или иконка типа, имя в одну строку с многоточием,
+   под ним размер, дата и «отправлено/получено». */
+.att-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3xs);
+}
+.att-row {
+	display: grid;
+	grid-template-columns: var(--avatar-l) minmax(0, 1fr);
+	align-items: center;
+	column-gap: var(--space-s);
+	inline-size: 100%;
+	min-block-size: var(--tap);
+	padding: var(--space-2xs);
+	border: 0;
+	border-radius: var(--radius-control);
+	background: none;
+	color: var(--fg);
+	font-weight: var(--weight-normal);
+	text-align: start;
+}
+@media (hover: hover) {
+	.att-row:hover {
+		background-color: var(--surface);
+	}
+}
+/* Миниатюра — скруглённый квадрат (не круг аватара): кадр, а не лицо. */
+.att-row__thumb {
+	display: grid;
+	place-items: center;
+	inline-size: var(--avatar-l);
+	block-size: var(--avatar-l);
+	border-radius: var(--radius-item);
+	background-color: var(--surface-raised);
+	background-position: center;
+	background-size: cover;
+	color: var(--accent-ink);
+}
+.att-row__thumb > .icon {
+	inline-size: 1.5rem;
+	block-size: 1.5rem;
+}
+.att-row__main {
+	display: flex;
+	flex-direction: column;
+	gap: 0.125rem;
+	min-inline-size: 0;
+}
+.att-row__name {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}

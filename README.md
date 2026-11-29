@@ -55,6 +55,8 @@ npm run build            # dist/index.html + dist/service-worker.js (+ стра�
 ./scripts/ci-check.sh    # установка, тесты, сборка, лимит размера бандла
 ```
 
+Перед коммитом локально: `npx lefthook install` (один раз) — stylelint и связанные тесты по staged-файлам. Подробнее — [`AGENTS.md`](AGENTS.md).
+
 Дальше: [`CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/RUNBOOK.md`](docs/RUNBOOK.md), поставка и релизы — [`docs/delivery.md`](docs/delivery.md), проверка сборки — [`docs/verify.md`](docs/verify.md).
 
 ## Статус

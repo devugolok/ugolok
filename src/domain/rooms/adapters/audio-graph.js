@@ -77,8 +77,10 @@ export function createAudioGraph({ AudioContextImpl = globalThis.AudioContext ||
 		if (ownsContext) ctx.close();
 	}
 
-	// Chrome/Safari: AudioContext часто создаётся в state=suspended; анализатор
-	// при этом ещё может получать данные со стрима, а destination молчит.
+	// Chrome/Safari: AudioContext, созданный не по жесту пользователя, стартует в
+	// state=suspended. В таком контексте граф не обрабатывается вовсе: молчит и
+	// destination, и анализаторы (getByte*Data отдают тишину) — будить обязательно,
+	// иначе и уровни, и спектрограмма стоят на нуле (живой прогон 0.0.27, звонок).
 	function resume() {
 		if (typeof ctx.resume === "function" && ctx.state === "suspended") return ctx.resume();
 		return Promise.resolve();

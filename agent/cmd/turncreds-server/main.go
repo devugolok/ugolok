@@ -1,19 +1,19 @@
-// turncreds-server — публичный (без аутентификации запроса) HTTP-сервис
-// выдачи временных TURN-кредов для официального клиента (ugolok.tech /
-// test.ugolok.tech). Не путать с /turn-credentials в agent/internal/httpapi —
-// тот приватный, Bearer-token, для сопряжённого self-hosted агента в LAN.
+// turncreds-server — HTTP-сервис выдачи временных TURN-кредов для
+// официального клиента (ugolok.tech / test.ugolok.tech). Не путать с
+// /turn-credentials в agent/internal/httpapi — тот приватный, Bearer-token,
+// для сопряжённого self-hosted агента в LAN.
 //
-// Зачем: статический TURN-пароль в сборке клиента (BUILD_DEFAULT_ICE_SERVERS)
-// читает любой посетитель сайта и может гонять чужой трафик через coturn.
-// Этот сервис не решает проблему целиком (эндпоинт всё ещё выдаёт креды без
-// проверки, кто спрашивает) — но даёт TTL (креды живут час, не вечно),
-// ротацию секрета без пересборки клиента и точку для будущей аутентификации
-// (NIP-98/подпись nostr-ключом) и rate-limit — см. PROCESS-DOCS/VPS/
-// TZ-cicd-hardening.md, этап 6.
+// GET требует NIP-98 (kind 27235): тег u — публичный URL запроса, тег method
+// GET. OPTIONS (preflight) идёт без подписи. Лимит 30/час на IP считается
+// только после успешной подписи, чтобы 401 не сжигал ведро.
+// Бинарь на VPS не выкатывать, пока живой веб-клиент не шлёт этот заголовок:
+// иначе звонки упадут на STUN.
 package main
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"ugolok.tech/agent/internal/pushbridge"
 	"ugolok.tech/agent/internal/turncreds"
 )
 
@@ -141,6 +142,86 @@ func clientIP(r *http.Request) string {
 // разослать клиентам заведомо неработающий кандидат. Когда VPS-сторона
 // будет готова (см. коммент в coturn.conf.example), добавить URI можно БЕЗ
 // пересборки — через TURN_URIS (переопределяет этот список целиком, см. main()).
+// Публичный URL, каким его подписывает клиент (NIP-98, тег u). За Caddy
+// схема берётся из X-Forwarded-Proto, и только если сосед — наш прокси.
+func publicURL(r *http.Request) string {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	peer := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		peer = host
+	}
+	if ip := net.ParseIP(peer); ip != nil && (ip.IsLoopback() || ip.IsPrivate()) {
+		if proto := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0]); proto == "https" || proto == "http" {
+			scheme = proto
+		}
+	}
+	return scheme + "://" + r.Host + r.URL.RequestURI()
+}
+
+// unauthorizedLog — журнал причин 401 (2026-10-20: 401 шли, а кто и почему — не видно).
+// Пишем причину, Origin, User-Agent, адрес /24 (как журнал Caddy), для url-mismatch —
+// ожидаемый и подписанный URL. Никогда — заголовок Authorization и учётки TURN.
+// Не больше unauthorizedLogPerMinute строк в минуту: поток мусорных запросов не забьёт журнал.
+const unauthorizedLogPerMinute = 60
+
+var unauthorizedLog = struct {
+	sync.Mutex
+	windowStart time.Time
+	count       int
+	dropped     int
+	logf        func(format string, args ...any)
+	now         func() time.Time
+}{logf: log.Printf, now: time.Now}
+
+func maskIP(ip string) string {
+	parsed := net.ParseIP(ip)
+	if parsed == nil {
+		return "?"
+	}
+	if v4 := parsed.To4(); v4 != nil {
+		return v4.Mask(net.CIDRMask(24, 32)).String() + "/24"
+	}
+	return parsed.Mask(net.CIDRMask(56, 128)).String() + "/56"
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}
+
+func logUnauthorized(r *http.Request, err error) {
+	l := &unauthorizedLog
+	l.Lock()
+	defer l.Unlock()
+	now := l.now()
+	if now.Sub(l.windowStart) >= time.Minute {
+		if l.dropped > 0 {
+			l.logf("turncreds-server: 401 — ещё %d строк за прошлую минуту пропущено", l.dropped)
+		}
+		l.windowStart = now
+		l.count = 0
+		l.dropped = 0
+	}
+	if l.count >= unauthorizedLogPerMinute {
+		l.dropped++
+		return
+	}
+	l.count++
+	reason := pushbridge.NIP98Reason(err)
+	extra := ""
+	var nerr *pushbridge.NIP98Error
+	if errors.As(err, &nerr) && nerr.Reason == pushbridge.NIP98ReasonURLMismatch {
+		extra = fmt.Sprintf(" expected=%q signed=%q", clip(publicURL(r), 200), clip(nerr.SignedURL, 200))
+	}
+	l.logf("turncreds-server: 401 reason=%s origin=%q ua=%q ip=%s%s",
+		reason, clip(r.Header.Get("Origin"), 100), clip(r.Header.Get("User-Agent"), 200), maskIP(clientIP(r)), extra)
+}
+
 func defaultURIs() []string {
 	return []string{
 		"turn:ugolok.tech:3478?transport=udp",
@@ -170,11 +251,23 @@ func newHandler(secret []byte, ttl time.Duration, uris []string, allowedOrigins 
 
 		if r.Method == http.MethodOptions {
 			w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
+			// Нативные клиенты (https://localhost, tauri://localhost) ходят сюда
+			// кросс-доменно, а заголовок Authorization (NIP-98) делает запрос
+			// «непростым»: без Allow-Headers WebView рвёт preflight, fetch падает,
+			// и звонок остаётся на STUN без TURN.
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			w.Header().Set("Access-Control-Max-Age", "600")
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		if _, err := pushbridge.VerifyNIP98(r, publicURL(r)); err != nil {
+			logUnauthorized(r, err)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 
@@ -235,6 +328,8 @@ func main() {
 		// androidScheme:"https"+hostname:"localhost" — тот же принцип, что
 		// у Tauri выше (страница не с ugolok.tech, свой фиксированный origin).
 		"https://localhost": true,
+		// Capacitor на iOS — своя схема вместо https.
+		"capacitor://localhost": true,
 	}
 	if raw := os.Getenv("TURN_CORS_ORIGINS"); raw != "" {
 		allowedOrigins = parseOrigins(raw)

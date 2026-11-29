@@ -371,6 +371,29 @@ test("без onTrace: не появляются НОВЫЕ подписки (onc
 	assert.equal(pc.onnegotiationneeded, undefined);
 });
 
+test("onTrace есть, но traceEnabled() === false: опрос getStats и лишние подписки не включаются", async () => {
+	const originalSetInterval = globalThis.setInterval;
+	let calls = 0;
+	globalThis.setInterval = (...args) => {
+		calls++;
+		return originalSetInterval(...args);
+	};
+	try {
+		const traced = [];
+		const { controller } = makeOptions({
+			onTrace: (ev, payload) => traced.push({ ev, payload }),
+			traceEnabled: () => false,
+		});
+		await controller.execute({ type: "ACQUIRE_MIC" });
+		const pc = FakeRTCPeerConnection.instances[0];
+		assert.equal(pc.onconnectionstatechange, undefined);
+		assert.equal(calls, 0);
+		assert.equal(traced.length, 0);
+	} finally {
+		globalThis.setInterval = originalSetInterval;
+	}
+});
+
 test("без onTrace: getStats() не опрашивается вообще — глобальный setInterval не вызывается", async () => {
 	const originalSetInterval = globalThis.setInterval;
 	let calls = 0;
@@ -473,4 +496,71 @@ test("onTrace, который бросает исключение, не доле
 	await assert.doesNotReject(() => controller.execute({ type: "ACQUIRE_MIC" }));
 	assert.equal(localStreams.length, 1);
 	await controller.execute({ type: "CLOSE_PC" });
+});
+
+// NAY-76: сбор закончился без единого кандидата — один раз новый pc
+// со свежими кредами, наружу уходит один оффер. Фейк без iceGatheringState
+// этот путь не включает (см. CREATE_OFFER выше).
+class EmptyGatherPc extends FakeRTCPeerConnection {
+	constructor(config) {
+		super(config);
+		this.iceGatheringState = "new";
+	}
+	async setLocalDescription(desc) {
+		await super.setLocalDescription(desc);
+		this.iceGatheringState = "complete";
+	}
+}
+
+test("пустой сбор ICE: пересоздаёт pc один раз с forceRefresh и шлёт один оффер", async () => {
+	const iceCalls = [];
+	const { controller, events, tracks } = makeOptions({
+		RTCPeerConnectionImpl: EmptyGatherPc,
+		candidateWaitMs: 200,
+		iceServers: async (opts) => {
+			iceCalls.push(opts ?? null);
+			return [{ urls: "turn:example", username: "u", credential: "c" }];
+		},
+	});
+	await controller.execute({ type: "ACQUIRE_MIC" });
+	await controller.execute({ type: "CREATE_OFFER" });
+	assert.equal(FakeRTCPeerConnection.instances.length, 3);
+	assert.equal(FakeRTCPeerConnection.instances[0].closed, true);
+	assert.equal(FakeRTCPeerConnection.instances[1].closed, true);
+	assert.equal(iceCalls.length, 3);
+	assert.equal(iceCalls[1].forceRefresh, true);
+	assert.equal(iceCalls[2].forceRefresh, true);
+	assert.equal(FakeRTCPeerConnection.instances[2].config.iceTransportPolicy, "relay");
+	assert.equal(events.filter((e) => e.type === "LOCAL_OFFER_READY").length, 1);
+	assert.equal(FakeRTCPeerConnection.instances[2].addedTracks.length, tracks.length);
+});
+
+class OneCandidatePc extends FakeRTCPeerConnection {
+	constructor(config) {
+		super(config);
+		this.iceGatheringState = "new";
+	}
+	async setLocalDescription(desc) {
+		await super.setLocalDescription(desc);
+		this.onicecandidate?.({ candidate: { type: "host", protocol: "udp" } });
+		this.iceGatheringState = "complete";
+	}
+}
+
+test("если локальный кандидат уже есть, pc не пересоздаётся", async () => {
+	const iceCalls = [];
+	const { controller, events } = makeOptions({
+		RTCPeerConnectionImpl: OneCandidatePc,
+		candidateWaitMs: 200,
+		iceServers: async (opts) => {
+			iceCalls.push(opts ?? null);
+			return [{ urls: "stun:example" }];
+		},
+	});
+	await controller.execute({ type: "ACQUIRE_MIC" });
+	await controller.execute({ type: "CREATE_OFFER" });
+	assert.equal(FakeRTCPeerConnection.instances.length, 1);
+	assert.equal(iceCalls.filter((opts) => opts?.forceRefresh).length, 0);
+	assert.equal(events.filter((e) => e.type === "LOCAL_ICE").length, 1);
+	assert.equal(events.filter((e) => e.type === "LOCAL_OFFER_READY").length, 1);
 });

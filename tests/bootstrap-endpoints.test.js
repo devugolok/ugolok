@@ -20,6 +20,10 @@ import {
 	resetTurnCredentialsCache,
 	resolveCallIceServers,
 	isTurnCredsStale,
+	setTurnAuthKey,
+	hasTurnAuthKey,
+	onTurnAuthKeyChange,
+	getLastTurnStatus,
 } from "../src/domain/settings/bootstrap-endpoints.js";
 import { loadRuntimeConfig, resetRuntimeConfig } from "../src/domain/settings/runtime-config.js";
 
@@ -46,10 +50,15 @@ function buildTimeDefaults() {
 	};
 }
 
+const TEST_TURN_KEY = new Uint8Array(32).fill(3);
+
 beforeEach(() => {
 	// тесты передают storage явно — глобальный localStorage не трогаем
 	resetRuntimeConfig();
 	resetTurnCredentialsCache();
+	// Учётки TURN выдаются только по подписи NIP-98 — по умолчанию тесты
+	// работают «после входа», с ключом сеанса.
+	setTurnAuthKey(TEST_TURN_KEY);
 });
 
 test("readBootstrapEndpoints: нет записи → значения из BUILD_DEFAULT_*", () => {
@@ -222,6 +231,81 @@ test("fetchTurnCredentials: успех — по одной ICE-записи на
 		{ urls: "turn:ugolok.tech:3478?transport=udp", username: "1234567890", credential: "base64hmac==" },
 		{ urls: "turn:ugolok.tech:3478?transport=tcp", username: "1234567890", credential: "base64hmac==" },
 	]);
+});
+
+test("fetchTurnCredentials: с ключом шлёт NIP-98, ключ сеанса подписывает так же", async () => {
+	const seen = [];
+	const fetchImpl = async (_url, init) => {
+		seen.push(init?.headers ?? {});
+		return {
+			ok: true,
+			json: async () => ({ username: "u", credential: "c", ttl: 3600, uris: ["turn:x:3478"] }),
+		};
+	};
+	const key = new Uint8Array(32).fill(7);
+	await fetchTurnCredentials("https://ugolok.tech/api/turn-credentials", { fetchImpl, privateKey: key, now: 2_000_000 });
+	assert.match(seen[0].Authorization, /^Nostr /);
+	const event = JSON.parse(Buffer.from(seen[0].Authorization.slice("Nostr ".length), "base64").toString("utf8"));
+	assert.equal(event.kind, 27235);
+	assert.deepEqual(event.tags.find((tag) => tag[0] === "u")?.slice(0, 2), ["u", "https://ugolok.tech/api/turn-credentials"]);
+	assert.deepEqual(event.tags.find((tag) => tag[0] === "method")?.slice(0, 2), ["method", "GET"]);
+
+	// Ключ сеанса (setTurnAuthKey) подписывает так же, без явного privateKey.
+	await fetchTurnCredentials("https://ugolok.tech/api/turn-credentials", { fetchImpl, now: 9_000_000 });
+	assert.match(seen[1].Authorization, /^Nostr /);
+});
+
+test("fetchTurnCredentials: без ключа сеть не трогается и отрицательный кэш не ставится", async () => {
+	setTurnAuthKey(null);
+	let calls = 0;
+	const fetchImpl = async () => {
+		calls++;
+		return { ok: true, json: async () => ({ username: "u", credential: "c", ttl: 3600, uris: ["turn:x:3478"] }) };
+	};
+	const now = 5_000_000;
+	assert.equal(await fetchTurnCredentials("https://x/api/turn-credentials", { fetchImpl, now }), null);
+	assert.equal(calls, 0, "без подписи сервер всё равно ответит 401 — запрос не нужен");
+	// Ключ пришёл через секунду — запрос уходит сразу, не через 45с.
+	setTurnAuthKey(TEST_TURN_KEY);
+	const result = await fetchTurnCredentials("https://x/api/turn-credentials", { fetchImpl, now: now + 1000 });
+	assert.equal(calls, 1);
+	assert.equal(result?.[0]?.username, "u");
+});
+
+test("resolveCallIceServers: без ключа -> turn 'no-key', STUN-only, без запроса", async () => {
+	await loadRuntimeConfig({
+		fetchImpl: async () => ({ ok: true, json: async () => ({ turnCredentialsUrl: "https://ugolok.tech/api/turn-credentials" }) }),
+	});
+	setTurnAuthKey(null);
+	let calls = 0;
+	const result = await resolveCallIceServers({ fetchImpl: async () => { calls++; return { ok: false }; } });
+	assert.equal(result.turn, "no-key");
+	assert.equal(getLastTurnStatus(), "no-key");
+	assert.equal(calls, 0);
+	assert.ok(result.iceServers.every((s) => ![].concat(s.urls).some((u) => /^turns?:/i.test(u))), "turn: без кредов не уходит в RTCPeerConnection");
+});
+
+test("setTurnAuthKey: подписчики узнают о появлении и сбросе ключа, повтор того же ключа не будит", () => {
+	setTurnAuthKey(null);
+	const seen = [];
+	const off = onTurnAuthKeyChange((has) => seen.push(has));
+	const key = new Uint8Array(32).fill(9);
+	setTurnAuthKey(key);
+	assert.equal(hasTurnAuthKey(), true);
+	setTurnAuthKey(key);
+	setTurnAuthKey(null);
+	assert.equal(hasTurnAuthKey(), false);
+	off();
+	setTurnAuthKey(key);
+	assert.deepEqual(seen, [true, false]);
+});
+
+test("setTurnAuthKey(null) (блокировка) сбрасывает кэш кредов", async () => {
+	const fetchImpl = async () => ({ ok: true, json: async () => ({ username: "u", credential: "c", ttl: 3600, uris: ["turn:x:3478"] }) });
+	const now = 7_000_000;
+	await fetchTurnCredentials("https://x/api/turn-credentials", { fetchImpl, now });
+	setTurnAuthKey(null);
+	assert.equal(await fetchTurnCredentials("https://x/api/turn-credentials", { fetchImpl, now: now + 1000 }), null, "после блокировки старые креды не отдаются");
 });
 
 test("fetchTurnCredentials: таймаут (fetch зависает) -> null, не висит дольше timeoutMs", async (t) => {
@@ -446,4 +530,16 @@ test("resolveCallIceServers: config.json несёт turn: без кредов, �
 	const result = await resolveCallIceServers({ fetchImpl });
 	assert.deepEqual(result.iceServers, [{ urls: "stun:ugolok.tech:3478" }]);
 	assert.equal(result.turn, "unavailable");
+});
+
+test("resolveCallIceServers: config.json ещё никто не грузил (гость по ссылке) -> грузит сам и получает TURN с кредами", async () => {
+	resetRuntimeConfig();
+	const configFetch = async () => ({ ok: true, json: async () => ({ turnCredentialsUrl: "/api/turn-credentials", iceServers: [{ urls: "stun:example.test:3478" }, { urls: "turn:example.test:3478" }] }) });
+	const fetchImpl = async () => ({ ok: true, json: async () => ({ username: "u", credential: "c", ttl: 3600, uris: ["turn:example.test:3478?transport=udp"] }) });
+	const result = await resolveCallIceServers({ fetchImpl, configLoad: { fetchImpl: configFetch } });
+	assert.equal(result.turn, "ok");
+	for (const s of result.iceServers) {
+		const urls = Array.isArray(s.urls) ? s.urls : [s.urls];
+		if (urls.some((u) => /^turns?:/.test(u))) assert.ok(s.username && s.credential, "turn: без кредов уронил бы RTCPeerConnection");
+	}
 });

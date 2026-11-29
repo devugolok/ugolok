@@ -1,4 +1,5 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useState, useMemo } from "preact/hooks";
+import { syncChannelJournalRead } from "../signals/journal.js";
 import { publish, fetchProfiles, refreshLiveProfileSubscription } from "../signals/transport.js";
 import { markChannelAsRead } from "../../domain/content/channel-read-status.js";
 import { refreshUnreadChannelsCount } from "../signals/notifications.js";
@@ -22,7 +23,7 @@ import { collectPostScope, findRefPosition } from "../../domain/media/scope.js";
 import { buildPlaylist } from "../../domain/media/playlist.js";
 import { refFromAttachment, classOf } from "../../domain/media/media-ref.js";
 import { openMedia } from "../signals/media.js";
-import MediaButtons from "./media/media-buttons.jsx";
+import MediaSlices from "./media/media-slices.jsx";
 import { kindOf } from "../../domain/content/record-kind.js";
 import { toPreviewText } from "../../core/markdown/preview.js";
 import {
@@ -31,6 +32,8 @@ import {
 	aggregateReactions,
 	setReaction,
 } from "../../domain/content/reactions.js";
+import { withOwnReaction } from "../../domain/content/comment-like.js";
+import { emojiIdByGlyph } from "../../domain/content/emoji-pack.js";
 import Screen from "./screen.jsx";
 import ActionsMenu from "./actions-menu.jsx";
 import IconTrash from "../icons/trash.jsx";
@@ -50,7 +53,10 @@ import CommentNode from "./comment-node.jsx";
 import QuoteSelectionButton from "./quote-selection-button.jsx";
 import { commentQuoteRequest } from "../signals/channel-reply.js";
 import ChannelBubbleAttachments from "./channel-bubble-attachments.jsx";
+import AttachmentView from "./attachment-view.jsx";
+import { splitInlineAttachments } from "../../core/markdown/attachment-ref.js";
 import { CommentComposer, PostEditForm, commentAuthorInfo } from "./channel-shared.jsx";
+import Avatar from "./avatar.jsx";
 
 const ROOT_PAGE = 50;
 const FULL_TREE_THRESHOLD = 100;
@@ -111,6 +117,13 @@ export default function ChannelPostPage({
 	const [postAgg, setPostAgg] = useState({ counts: {}, mine: null });
 	// реакции на комментарии: id комментария -> { реагирующий: { id смайла, ts } } (форма, общая с личным чатом)
 	const [reactionMapByTarget, setReactionMapByTarget] = useState(() => new Map());
+	// Ошибка реакции на комментарий — под этим комментарием, а не вверху страницы: { targetId, message }.
+	const [reactionError, setReactionError] = useState(null);
+	useEffect(() => {
+		if (!reactionError) return;
+		const timer = setTimeout(() => setReactionError(null), 6000);
+		return () => clearTimeout(timer);
+	}, [reactionError]);
 	const [shownRoots, setShownRoots] = useState(ROOT_PAGE);
 	const [editing, setEditing] = useState(false);
 
@@ -118,6 +131,8 @@ export default function ChannelPostPage({
 	const canComment = channelRow.role === "owner" || channelRow.role === "subscriber";
 	const canReact = canComment;
 	const kind = post ? kindOf(post) : "note";
+	// Картинки внутри текста (![..](att:…)) — в тексте; в полосе вложений сверху — остальные.
+	const inlineSplit = useMemo(() => splitInlineAttachments(post?.text ?? "", post?.attachments ?? []), [post?.text, post?.attachments]);
 
 	async function loadReactions() {
 		const rows = await listReactionsForPost(ownerPubkey, dbKey, postId);
@@ -145,7 +160,7 @@ export default function ChannelPostPage({
 		const createdAts = flattenCreatedAt(fresh);
 		if (createdAts.length > 0) {
 			markChannelAsRead(ownerPubkey, privKey, channelId, Math.max(...createdAts), publish)
-				.then(() => refreshUnreadChannelsCount(ownerPubkey, dbKey))
+				.then(() => Promise.all([refreshUnreadChannelsCount(ownerPubkey, dbKey), syncChannelJournalRead(ownerPubkey, dbKey, channelId, Math.max(...createdAts))]))
 				.catch(() => {});
 		}
 	}
@@ -229,7 +244,7 @@ export default function ChannelPostPage({
 			return;
 		}
 		runDueAction(async () => {
-			await setPostDue(ownerPubkey, post.id, dueAt);
+			await setPostDue(ownerPubkey, post.id, dueAt, { privKey, dbKey, publish });
 			await markDueDateEverSet(ownerPubkey, privKey, dbKey, publish);
 		});
 	}
@@ -270,16 +285,22 @@ export default function ChannelPostPage({
 	}
 
 	async function handleToggleReaction(targetType, targetId, reactionPostId, emoji) {
+		const fail = (message) => (targetType === "comment" ? setReactionError({ targetId, message }) : setError(message));
 		if (!limiter.tryAction("react")) {
-			setError(t("common.rateLimitError"));
+			fail(t("common.rateLimitError"));
 			return;
 		}
+		if (targetType === "comment") setReactionError(null);
+		// Комментарий: моя реакция (сердечко «Нить») меняется в карте сразу, до ответа relay; при ошибке —
+		// карта перечитывается из базы (там осталось прежнее состояние, setReaction пишет только после ok).
+		if (targetType === "comment") setReactionMapByTarget((m) => withOwnReaction(m, targetId, ownerPubkey, emoji ? emojiIdByGlyph(emoji) : null));
 		try {
 			await setReaction(ownerPubkey, privKey, dbKey, channelId, targetType, targetId, reactionPostId, emoji, publish);
 			bumpMessagingActivity();
 			await loadReactions();
 		} catch (err) {
-			setError(errorMessage(err));
+			fail(errorMessage(err));
+			await loadReactions().catch(() => {});
 		}
 	}
 
@@ -291,7 +312,7 @@ export default function ChannelPostPage({
 				<p role="alert" style={{ color: "var(--bad)" }}>
 					{t("channel.postUnavailable")}
 				</p>
-				<button type="button" onClick={() => openChannel(channelId)}>
+				<button class="btn btn--quiet" type="button" onClick={() => openChannel(channelId)}>
 					{t("channel.backToFeed")}
 				</button>
 			</Screen>
@@ -313,6 +334,7 @@ export default function ChannelPostPage({
 	// же строку, справа — раньше ActionsMenu висел ниже текста за распоркой
 	// <span class="grow" />, что читалось как случайность.
 	const author = commentAuthorInfo(post.authorPubkey);
+	const isMine = post.authorPubkey === ownerPubkey;
 
 	return (
 		<Screen
@@ -321,7 +343,58 @@ export default function ChannelPostPage({
 			// его прямо в шапке экрана, чем везде писать общую "Запись". Дублирующий
 			// <h2 class="post-page__title"> в теле статьи убран (см. ниже).
 			title={kind === "article" && post.title ? post.title : t("channel.postPageTitle")}
-			slices={<MediaButtons counts={slicesCounts()} onOpen={handleOpenMediaClass} />}
+			subtitle={`${t(`recordKind.${kind}`)} · ${formatDateTime(post.createdAt)}${post.status === "archived" ? ` · ${t("postCard.archivedLabel")}` : ""}`}
+			actions={
+				isOwner ? (
+					<ActionsMenu label={t("postCard.actionsAria", { excerpt: toPreviewText(post.text, { profile: "rich", maxLength: 40 }) || t("postCard.noTextFallback") })}>
+						{!editing && (
+							<button type="button" onClick={() => setEditing(true)}>
+								<IconPencil /> {t("postCard.editButton")}
+							</button>
+						)}
+						{kind === "task" ? (
+							<button type="button" onClick={() => runDueAction(() => unmakePostTask(ownerPubkey, post.id, { privKey, dbKey, publish }))}>
+								<IconSquare /> {t("postCard.unmakeTaskButton")}
+							</button>
+						) : (
+							<button type="button" onClick={() => runDueAction(() => makePostTask(ownerPubkey, post.id, { privKey, dbKey, publish }))}>
+								<IconCheckSquare /> {t("postCard.makeTaskButton")}
+							</button>
+						)}
+						{post.dueAt === null ? (
+							<button type="button" onClick={handleSetDue}>
+								<IconCalendar /> {t("postCard.setDueButton")}
+							</button>
+						) : (
+							<button type="button" onClick={() => runDueAction(() => clearPostDue(ownerPubkey, post.id, { privKey, dbKey, publish }))}>
+								<IconCalendarX /> {t("postCard.clearDueButton")}
+							</button>
+						)}
+						{post.status === "published" && (
+							<button type="button" onClick={() => runAction(() => archivePost(ownerPubkey, privKey, dbKey, post.id, publish))}>
+								<IconArchive /> {t("postCard.archiveButton")}
+							</button>
+						)}
+						{post.status === "published" && (
+							<button type="button" onClick={() => runAction(() => unpublishPost(ownerPubkey, privKey, dbKey, post.id, publish))}>
+								<IconEyeSlash /> {t("postCard.unpublishButton")}
+							</button>
+						)}
+						<button type="button" class="danger" onClick={() => {
+							if (window.confirm(t("channel.deletePostConfirm"))) {
+								runAction(async () => {
+									await deletePost(ownerPubkey, privKey, post.id, publish);
+									openChannel(channelId);
+								});
+							}
+						}}>
+							<IconTrash /> {t("common.delete")}
+						</button>
+					</ActionsMenu>
+
+				) : undefined
+			}
+			slices={<MediaSlices counts={slicesCounts()} onOpen={handleOpenMediaClass} />}
 		>
 			<article class="post-page stack" style={{ "--gap": "var(--space-s)" }}>
 				{error && (
@@ -329,74 +402,14 @@ export default function ChannelPostPage({
 						{error}
 					</p>
 				)}
-				<div class="post-byline bar" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
-					{author.avatar ? (
-						<img src={author.avatar} alt="" class="post__ava rigid" />
-					) : (
-						<div aria-hidden="true" class="post__ava post__ava-fallback rigid row" style={{ "--align": "center", justifyContent: "center" }}>
-							{(author.name || "?").trim().charAt(0).toUpperCase()}
-						</div>
-					)}
-					{/* Живой фидбек: --align:center у родителя .post-byline (.bar)
-					    наследуется сюда через CSS custom property и переиспользуется
-					    .stack для СВОЕЙ (перпендикулярной, горизонтальной) оси —
-					    имя/мета оказывались центрированы, а не прижаты к левому
-					    краю. Явный сброс --align на этом уровне обрывает наследование. */}
-					<div class="stack grow" style={{ "--gap": "0", "--align": "normal" }}>
+				{/* Серия правок 5 — свой пост: имя и аватар не нужны (это ты), вид
+				    записи и дата — подзаголовком шапки, меню действий — в шапке. */}
+				{!isMine && (
+					<div class="post-byline bar" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
+						<Avatar src={author.avatar} name={author.name} size="l" />
 						<span class={author.isNpub ? "post__author post__author--npub" : "post__author"}>{author.name}</span>
-						<span class="post-page__meta">
-							{t(`recordKind.${kind}`)} · {formatDateTime(post.createdAt)}
-							{post.status === "archived" ? ` · ${t("postCard.archivedLabel")}` : ""}
-						</span>
 					</div>
-					{isOwner && (
-						<ActionsMenu label={t("postCard.actionsAria", { excerpt: toPreviewText(post.text, { profile: "rich", maxLength: 40 }) || t("postCard.noTextFallback") })}>
-							{!editing && (
-								<button type="button" onClick={() => setEditing(true)}>
-									<IconPencil /> {t("postCard.editButton")}
-								</button>
-							)}
-							{kind === "task" ? (
-								<button type="button" onClick={() => runDueAction(() => unmakePostTask(ownerPubkey, post.id))}>
-									<IconSquare /> {t("postCard.unmakeTaskButton")}
-								</button>
-							) : (
-								<button type="button" onClick={() => runDueAction(() => makePostTask(ownerPubkey, post.id))}>
-									<IconCheckSquare /> {t("postCard.makeTaskButton")}
-								</button>
-							)}
-							{post.dueAt === null ? (
-								<button type="button" onClick={handleSetDue}>
-									<IconCalendar /> {t("postCard.setDueButton")}
-								</button>
-							) : (
-								<button type="button" onClick={() => runDueAction(() => clearPostDue(ownerPubkey, post.id))}>
-									<IconCalendarX /> {t("postCard.clearDueButton")}
-								</button>
-							)}
-							{post.status === "published" && (
-								<button type="button" onClick={() => runAction(() => archivePost(ownerPubkey, privKey, dbKey, post.id, publish))}>
-									<IconArchive /> {t("postCard.archiveButton")}
-								</button>
-							)}
-							{post.status === "published" && (
-								<button type="button" onClick={() => runAction(() => unpublishPost(ownerPubkey, privKey, dbKey, post.id, publish))}>
-									<IconEyeSlash /> {t("postCard.unpublishButton")}
-								</button>
-							)}
-							<button type="button" class="danger" onClick={() => {
-								if (window.confirm(t("channel.deletePostConfirm"))) {
-									runAction(async () => {
-										await deletePost(ownerPubkey, privKey, post.id, publish);
-										openChannel(channelId);
-									});
-								}
-							}}>
-								<IconTrash /> {t("common.delete")}
-							</button>
-						</ActionsMenu>
-					)}
-				</div>
+				)}
 				{editing ? (
 					<PostEditForm
 						post={post}
@@ -412,17 +425,17 @@ export default function ChannelPostPage({
 					/>
 				) : (
 					<>
-				<ChannelBubbleAttachments attachments={post.attachments} onOpen={(a) => openAttachment(a, { postId: post.id })} />
+				<ChannelBubbleAttachments attachments={inlineSplit.rest} onOpen={(a) => openAttachment(a, { postId: post.id })} />
 				{kind === "task" ? (
 					<label class="task">
-						<input type="checkbox" checked={post.done === true} onChange={(e) => runDueAction(() => setPostDone(ownerPubkey, post.id, e.currentTarget.checked))} />
+						<input type="checkbox" checked={post.done === true} onChange={(e) => runDueAction(() => setPostDone(ownerPubkey, post.id, e.currentTarget.checked, { privKey, dbKey, publish }))} />
 						<span class="post-page__body">
-							<MarkdownView source={post.text} profile="rich" />
+							<MarkdownView source={post.text} profile="rich" attachments={inlineSplit.inline} renderAttachment={(a) => <AttachmentView attachment={a} onOpen={(x) => openAttachment(x, { postId: post.id })} origin={{ kind: "post", id: post.id }} />} />
 						</span>
 					</label>
 				) : post.text ? (
 					<div class="post-page__body">
-						<MarkdownView source={post.text} profile="rich" />
+						<MarkdownView source={post.text} profile="rich" variant="article" attachments={inlineSplit.inline} renderAttachment={(a) => <AttachmentView attachment={a} onOpen={(x) => openAttachment(x, { postId: post.id })} origin={{ kind: "post", id: post.id }} />} />
 					</div>
 				) : null}
 				{kind === "link" && (
@@ -442,7 +455,7 @@ export default function ChannelPostPage({
 					<div class="rec-chips">
 						<DueChip post={post} />
 						{(post.tags ?? []).map((tag) => (
-							<span class="rec-chip rec-chip--tag" key={tag}>
+							<span class="chip chip--outline" key={tag}>
 								{tag}
 							</span>
 						))}
@@ -458,7 +471,7 @@ export default function ChannelPostPage({
 				<section class="cmt-section">
 					<div class="cmt-head">
 						<h2>{t("channel.commentsTitle")}</h2>
-						<span class="ch-stats">{countNodes(tree)}</span>
+						<span class="ch-stats t-hint">{countNodes(tree)}</span>
 					</div>
 					{tree.length === 0 ? (
 						<p style={{ color: "var(--muted)" }}>{t("channel.noComments")}</p>
@@ -483,13 +496,14 @@ export default function ChannelPostPage({
 									onOpenAttachment={openAttachment}
 									reactionMapByTarget={reactionMapByTarget}
 									onToggleReaction={handleToggleReaction}
+									reactionError={reactionError}
 								/>
 							))}
 						</ul>
 					)}
 					{canComment && <QuoteSelectionButton onQuote={(id, text) => (commentQuoteRequest.value = { commentId: id, text })} />}
 					{rootsShown < tree.length && (
-						<button type="button" class="load-more btn--ghost" onClick={() => setShownRoots((n) => n + ROOT_PAGE)}>
+						<button type="button" class="btn btn--secondary load-more" onClick={() => setShownRoots((n) => n + ROOT_PAGE)}>
 							{t("channel.moreComments")}
 						</button>
 					)}

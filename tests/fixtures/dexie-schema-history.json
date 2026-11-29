@@ -288,5 +288,43 @@
 		"stores": {
 			"chatTombstones": "[ownerPubkey+contactPubkey], [ownerPubkey+groupId], ownerPubkey"
 		}
+	},
+	{
+		"version": 41,
+		"stores": {
+			"postDrafts": "[ownerPubkey+key], ownerPubkey"
+		}
+	},
+	{
+		"version": 42,
+		"stores": {
+			"files_shareRevocations": "[ownerPubkey+shareOwner+rootId], ownerPubkey"
+		}
+	},
+	{
+		"version": 43,
+		"stores": {
+			"channelViewRevocations": "[ownerPubkey+creatorPubkey+channelId], ownerPubkey"
+		}
+	},
+	{
+		"version": 44,
+		"stores": {
+			"unlockSession": "id"
+		}
+	},
+	{
+		"version": 45,
+		"stores": {
+			"journalReadCursor": "ownerPubkey"
+		}
+	},
+	{
+		"version": 46,
+		"stores": {
+			"postTombstones": "[ownerPubkey+postId], ownerPubkey",
+			"historyCursor": "[ownerPubkey+stream], ownerPubkey",
+			"postMarkers": "[ownerPubkey+postId], ownerPubkey"
+		}
 	}
 ]

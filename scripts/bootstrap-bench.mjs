@@ -102,7 +102,7 @@ async function measureBootstrap(browser, { nsec, expectedCount }) {
 	await page.goto(`http://localhost:${PORT}/#/onboarding`, { waitUntil: "load" });
 	await page.waitForTimeout(400);
 
-	await page.getByText("Другие способы (для опытных пользователей)").click();
+	await page.getByText("У меня уже есть аккаунт", { exact: true }).click();
 	await page.waitForTimeout(200);
 	await page.getByRole("button", { name: "Войти по ключу (nsec)" }).click();
 	await page.waitForTimeout(200);
@@ -114,9 +114,7 @@ async function measureBootstrap(browser, { nsec, expectedCount }) {
 	await page.locator("#adv-login").fill("bootstrap-bench");
 	await page.locator("#adv-password").fill("bootstrap-bench-password");
 	await page.locator("#adv-password-confirm").fill("bootstrap-bench-password");
-	await page.getByRole("button", { name: "Сохранить" }).click();
-	await page.waitForTimeout(200);
-	await page.getByRole("button", { name: "Перейти в приложение" }).click();
+	await page.getByRole("button", { name: "Войти", exact: true }).click();
 
 	// Контакты — экран по умолчанию НЕ обязателен, значит открываем явно;
 	// сам заход на экран уже вызывает ensureConnected -> connect() -> giftWrapSubscriber.

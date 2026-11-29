@@ -3,17 +3,14 @@
 // не должно менять то, что видит пользователь веб-версии.
 import { APP_VERSION, BUILD_HASH } from "../config.js";
 import { loadRuntimeConfig } from "../domain/settings/runtime-config.js";
+import { safeExternalUrl } from "../core/markdown/sanitize.js";
+import { detectOsFromHints, readNavigatorOsHints } from "./device-hints.js";
 
-// Грубое определение ОС для diagnostics/info() — то же семейство проверок,
-// что уже есть в main.jsx (isMobile) и в probe (T19), просто шире.
+// ОС для diagnostics/info(). Сначала userAgentData.platform, UA — запасной
+// путь: без него не отличить Windows/macOS для подписи в «Диагностике».
+// iPadOS masquerade — maxTouchPoints (NAY-52 / Evil Martians).
 function detectOs() {
-	const ua = globalThis.navigator?.userAgent ?? "";
-	if (/Android/i.test(ua)) return "android";
-	if (/iPhone|iPad|iPod/i.test(ua)) return "ios";
-	if (/Windows/i.test(ua)) return "windows";
-	if (/Macintosh|Mac OS X/i.test(ua)) return "macos";
-	if (/Linux/i.test(ua)) return "linux";
-	return "web";
+	return detectOsFromHints(readNavigatorOsHints());
 }
 
 // Р2.2/Э1.3 — files.saveAs: тот же inline-паттерн (Blob -> ObjectURL -> временный
@@ -42,7 +39,9 @@ async function saveAs({ name, mime, data }) {
 // существует для симметрии контракта и для мест, которые захотят открыть
 // внешний URL явным вызовом (а не через клик по <a>).
 function openExternal(url) {
-	globalThis.open?.(url, "_blank", "noopener,noreferrer");
+	const safe = safeExternalUrl(url);
+	if (!safe) return;
+	globalThis.open?.(safe, "_blank", "noopener,noreferrer");
 }
 
 // Э1.3 — lifecycle: реальная веб-реализация (visibilitychange/online/offline),
@@ -176,6 +175,34 @@ async function pushNoop() {}
 async function pushStatus() {
 	return { running: false, batteryExempt: false, fullScreenAllowed: false, notificationsAllowed: false, lastConnectedAt: null };
 }
+async function pushTakePendingCall() {
+	return null;
+}
+async function pushReadChainLog() {
+	return "";
+}
+function pushOnOpen() {
+	return () => {};
+}
+async function pushNoteSession() {}
+async function pushNotifyCallUi() {}
+function pushOnCallAccept() {
+	return () => {};
+}
+function pushOnCallCommand() {
+	return () => {};
+}
+const callVault = {
+	async status() {
+		return { available: false, enrolled: false };
+	},
+	async enroll() {},
+	async unlock() {
+		throw new Error("unavailable");
+	},
+	async clear() {},
+	async setOverLockScreen() {},
+};
 
 export function createPlatform() {
 	return {
@@ -257,6 +284,17 @@ export function createPlatform() {
 			syncFilters: pushNoop,
 			openBatterySettings: pushNoop,
 			openAutostartSettings: pushNoop,
+			requestFullScreenPermission: pushNoop,
+			takePendingCall: pushTakePendingCall,
+			onOpen: pushOnOpen,
+			onCallAccept: pushOnCallAccept,
+			onCallCommand: pushOnCallCommand,
+			noteSession: pushNoteSession,
+			notifyCallUi: pushNotifyCallUi,
+			dismissIncomingCall: pushNoop,
+			readChainLog: pushReadChainLog,
 		},
+
+		callVault,
 	};
 }

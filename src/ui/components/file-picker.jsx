@@ -1,5 +1,5 @@
 import { useState, useEffect } from "preact/hooks";
-import { initFiles, projected } from "../signals/files.js";
+import { initFiles, projected, systemNodeName } from "../signals/files.js";
 import { currentUser, privKeySig } from "../signals/auth.js";
 import { publish } from "../signals/transport.js";
 import { ROOT_ID, TRASH_ID } from "../../domain/files/tree.js";
@@ -79,13 +79,9 @@ export default function FilePicker({ predicate = () => true, multiple = false, o
 			aria-modal="true"
 			aria-label={t("filePicker.dialogAria")}
 			onClick={onCancel}
-			style={{ position: "fixed", inset: 0, background: "rgba(0, 0, 0, 0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: "var(--space-m)" }}
+			class="modal-backdrop"
 		>
-			<div
-				onClick={(e) => e.stopPropagation()}
-				class="stack"
-				style={{ background: "var(--surface, canvas)", borderRadius: "var(--radius)", padding: "var(--space-m)", maxWidth: "36rem", width: "100%", maxHeight: "80vh", display: "flex", flexDirection: "column" }}
-			>
+			<div onClick={(e) => e.stopPropagation()} class="modal-card modal-card--wide">
 				<h2>{t("profile.chooseFromStorageButton")}</h2>
 				{!ready ? (
 					<p>{t("common.loading")}</p>
@@ -94,11 +90,11 @@ export default function FilePicker({ predicate = () => true, multiple = false, o
 				)}
 				<div class="row" style={{ "--gap": "var(--space-s)", "--align": "center", justifyContent: "flex-end" }}>
 					{multiple && (
-						<button type="button" onClick={confirmSelection} disabled={selected.size === 0}>
+						<button class="btn btn--primary" type="button" onClick={confirmSelection} disabled={selected.size === 0}>
 							{t("filePicker.selectButton")} {selected.size > 0 ? `(${selected.size})` : ""}
 						</button>
 					)}
-					<button type="button" class="btn--ghost" onClick={onCancel}>
+					<button type="button" class="btn btn--secondary" onClick={onCancel}>
 						{t("common.cancel")}
 					</button>
 				</div>
@@ -117,7 +113,7 @@ function PickerBody({ folderId, setFolderId, predicate, selected, multiple, onOp
 		while (cur !== null && cur !== undefined && steps < 128) {
 			const node = R.nodes.get(cur);
 			if (!node) break;
-			path.unshift({ id: cur, name: cur === ROOT_ID ? t("nav.files") : node.displayName });
+			path.unshift({ id: cur, name: systemNodeName(cur, node.displayName) });
 			cur = node.parent;
 			steps += 1;
 		}
@@ -128,7 +124,7 @@ function PickerBody({ folderId, setFolderId, predicate, selected, multiple, onOp
 	// долей, здесь же lost+found остаётся: это живое, не удалённое
 	// содержимое, просто осиротевшее).
 	const ids = (R.children.get(folderId) ?? []).filter((id) => id !== TRASH_ID);
-	const entries = sortEntries(ids.map((id) => ({ id, ...R.nodes.get(id) })));
+	const entries = sortEntries(ids.map((id) => ({ id, ...R.nodes.get(id), displayName: systemNodeName(id, R.nodes.get(id)?.displayName) })));
 
 	return (
 		<>
@@ -136,7 +132,7 @@ function PickerBody({ folderId, setFolderId, predicate, selected, multiple, onOp
 				{path.map((crumb, i) => (
 					<span key={crumb.id} class="row" style={{ "--gap": "var(--space-2xs)", "--align": "center" }}>
 						{i > 0 && <IconChevronRight aria-hidden="true" />}
-						<button type="button" class="btn--ghost" onClick={() => setFolderId(crumb.id)}>
+						<button type="button" class="crumb-btn" onClick={() => setFolderId(crumb.id)}>
 							{crumb.name}
 						</button>
 					</span>
@@ -183,7 +179,7 @@ function PickerBody({ folderId, setFolderId, predicate, selected, multiple, onOp
 										</td>
 										<td>
 											<button type="button" class="file-row-name" title={entry.displayName} disabled={!selectable} onClick={() => onOpenEntry(entry)} style={!selectable ? { opacity: 0.5 } : undefined}>
-												{entry.displayName}
+												<span class="file-row-title">{entry.displayName}</span>
 											</button>
 										</td>
 									</tr>

@@ -12,6 +12,8 @@ import {
 	deriveNostrEnvelopeKeys,
 	serializeState,
 	deserializeState,
+	isKeyPackageLive,
+	keyPackageCredentialPubkey,
 } from "../src/core/crypto/mls-session.js";
 
 const ALICE_PUBKEY_HEX = "a".repeat(64);
@@ -34,6 +36,13 @@ test("createOwnKeyPackage: credential.identity после кодирования
 	const alice = await createOwnKeyPackage(ALICE_PUBKEY_HEX, "alice-device");
 	assert.ok(alice.wireBytes instanceof Uint8Array);
 	assert.ok(alice.wireBytes.length > 0);
+});
+
+test("N5: credential KeyPackage называет pubkey, которым пакет создан, и не чужой", async () => {
+	const alice = await createOwnKeyPackage(ALICE_PUBKEY_HEX, "alice-device");
+	assert.equal(keyPackageCredentialPubkey(alice.wireBytes), ALICE_PUBKEY_HEX);
+	assert.notEqual(keyPackageCredentialPubkey(alice.wireBytes), BOB_PUBKEY_HEX);
+	assert.equal(keyPackageCredentialPubkey(new Uint8Array([1, 2, 3])), null);
 });
 
 test("addMember + joinFromWelcome: bob реально становится участником группы (сообщение доходит)", async () => {
@@ -146,6 +155,18 @@ test("addMembers: два устройства добавлены ОДНИМ ко
 	assert.deepEqual(recv1.message, plaintext);
 	const recv2 = await decryptApplicationMessage(bobOtherState, sendResult.wireBytes);
 	assert.deepEqual(recv2.message, plaintext);
+});
+
+test("isKeyPackageLive: свежий пакет жив, граница включительная, просроченный и мусор — нет", async () => {
+	const live = await createOwnKeyPackage(ALICE_PUBKEY_HEX, "live-device");
+	assert.equal(isKeyPackageLive(live.wireBytes), true);
+	const dead = await createOwnKeyPackage(ALICE_PUBKEY_HEX, "dead-device", { notBefore: 1n, notAfter: 2n });
+	assert.equal(isKeyPackageLive(dead.wireBytes), false);
+	assert.equal(isKeyPackageLive(new Uint8Array([1, 2, 3, 4])), false);
+	const now = Math.floor(Date.now() / 1000);
+	const edge = await createOwnKeyPackage(ALICE_PUBKEY_HEX, "edge-device", { notBefore: BigInt(now), notAfter: BigInt(now) });
+	assert.equal(isKeyPackageLive(edge.wireBytes, now), true);
+	assert.equal(isKeyPackageLive(edge.wireBytes, now + 1), false);
 });
 
 test("addMembers: пустой массив — throw (нечего добавлять, вызывающий код обязан проверить до вызова)", async () => {

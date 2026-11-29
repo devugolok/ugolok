@@ -278,3 +278,86 @@ test("purgeSent: отправленные старше порога удаляю
 	const left = (await db.table("outbox").toArray()).map((r) => r.eventId).sort();
 	assert.deepEqual(left, ["fresh", "pending"]);
 });
+
+test("P17: два одновременных drain публикуют одну запись один раз", async () => {
+	await enqueue(fakeEvent("once"), DB_KEY);
+	let calls = 0;
+	let release;
+	const gate = new Promise((resolve) => {
+		release = resolve;
+	});
+	const publish = async () => {
+		calls += 1;
+		if (calls === 1) await gate;
+		return { ok: true };
+	};
+	const first = drain(publish, DB_KEY);
+	const second = drain(publish, DB_KEY);
+	await new Promise((resolve) => setTimeout(resolve, 30));
+	assert.equal(calls, 1);
+	release();
+	const [a, b] = await Promise.all([first, second]);
+	assert.equal(calls, 1);
+	assert.equal(a.sentCount + b.sentCount, 1);
+});
+
+test("P17: два одновременных markFailed увеличивают retryCount на два", async () => {
+	const seq = await enqueue(fakeEvent("twice"), DB_KEY);
+	await Promise.all([markFailed(seq), markFailed(seq)]);
+	assert.equal((await db.table("outbox").get(seq)).retryCount, 2);
+});
+
+test("R7: markSent не ждёт, пока drain публикует в сеть", async () => {
+	const seq = await enqueue(fakeEvent("r7"), DB_KEY);
+	let release = () => {};
+	let entered = () => {};
+	const gate = new Promise((resolve) => {
+		release = resolve;
+	});
+	const enteredGate = new Promise((resolve) => {
+		entered = resolve;
+	});
+	const draining = drain(async () => {
+		entered();
+		await gate;
+		return { ok: true };
+	}, DB_KEY);
+	try {
+		await enteredGate;
+		const outcome = await Promise.race([
+			markSent(seq).then(() => "done"),
+			new Promise((resolve) => setTimeout(() => resolve("blocked"), 50)),
+		]);
+		assert.equal(outcome, "done");
+	} finally {
+		release();
+		await draining;
+	}
+});
+
+test("R10: провал drain не возвращает уже sent запись в pending", async () => {
+	const seq = await enqueue(fakeEvent("r10"), DB_KEY);
+	let release = () => {};
+	let entered = () => {};
+	const gate = new Promise((resolve) => {
+		release = resolve;
+	});
+	const enteredGate = new Promise((resolve) => {
+		entered = resolve;
+	});
+	const draining = drain(async () => {
+		entered();
+		await gate;
+		return { ok: false };
+	}, DB_KEY);
+	try {
+		await enteredGate;
+		await markSent(seq);
+	} finally {
+		release();
+		await draining;
+	}
+	const row = await db.table("outbox").get(seq);
+	assert.equal(row.status, "sent");
+	assert.equal(row.retryCount, 0);
+});

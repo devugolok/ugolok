@@ -38,12 +38,41 @@ const sharedCache = createChunkCache(budgetFor(0));
 // проходит сборку Vite, импорт невозможен) — править все три места разом.
 export const PLAYER_FIRST_WINDOW_BYTES = 512 * 1024;
 
+// Секрет вкладки для /files-content/. Service worker отдаёт расшифрованные
+// байты тому, кто запросил этот путь. Без секрета любой документ того же
+// сайта (и запрос с пустым clientId, который SW относит к первому окну)
+// получал бы расшифровку файла, открытого в этой вкладке. Секрет живёт
+// только в памяти вкладки и в адресе медиаэлемента, не в localStorage.
+let contentToken = null;
+
+export function filesContentToken() {
+	if (!contentToken) {
+		const bytes = crypto.getRandomValues(new Uint8Array(16));
+		contentToken = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+	}
+	return contentToken;
+}
+
+function armFilesContentToken() {
+	if (typeof navigator === "undefined" || !navigator.serviceWorker) return;
+	const token = filesContentToken();
+	const post = (sw) => sw?.postMessage?.({ type: "files-content:arm", token });
+	post(navigator.serviceWorker.controller);
+	navigator.serviceWorker.ready?.then((reg) => post(reg.active)).catch(() => {});
+}
+
+export function filesContentSrc(digest) {
+	armFilesContentToken();
+	return `/files-content/${encodeURIComponent(digest)}?t=${filesContentToken()}`;
+}
+
 const registry = new Map(); // manifestDigest -> { manifest, session }
 
 // Плеер (4.4) ОБЯЗАН вызвать это ДО того, как установит src у <video>/<audio> —
 // иначе первый же запрос браузера придёт раньше регистрации (гонка закрыта
 // порядком вызовов, не таймером — см. CONTRACTS.md/DESIGN.md).
 export function registerPlayerFile(manifestDigest, { manifest, fileKey, serverUrl, fetchImpl }) {
+	registry.get(manifestDigest)?.session?.close?.(); // повторная регистрация того же файла
 	const session = createPlayerSession({ manifest, fileKey, serverUrl, cache: sharedCache, fetchImpl });
 	registry.set(manifestDigest, { manifest, session });
 	sharedCache.setBudget(budgetFor(registry.size));
@@ -54,11 +83,13 @@ export function isPlayerFileRegistered(manifestDigest) {
 }
 
 export function unregisterPlayerFile(manifestDigest) {
+	registry.get(manifestDigest)?.session?.close?.();
 	registry.delete(manifestDigest);
 	sharedCache.setBudget(budgetFor(registry.size));
 }
 
 export function clearPlayerCaches() {
+	for (const entry of registry.values()) entry.session?.close?.();
 	registry.clear();
 	sharedCache.clear();
 	sharedCache.setBudget(budgetFor(0));
@@ -177,10 +208,14 @@ export async function handleRangeStreamRequest({ manifestDigest, start, end }, s
 // таймер (service-worker.js), ждать отдельного сигнала незачем.
 export function startPlayerBridge() {
 	if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return () => {};
+	armFilesContentToken();
 
 	async function onMessage(event) {
 		const msg = event.data;
 		if (!msg || msg.type !== "files-content:range-request") return;
+		// Чужая вкладка того же origin может быть спрошена при пустом clientId.
+		// Расшифровываем только свой секрет.
+		if (msg.token !== filesContentToken()) return;
 		const requestId = msg.requestId;
 		const post = (m, transfer) => event.source?.postMessage(m, transfer);
 		await handleRangeStreamRequest(msg, {

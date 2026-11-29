@@ -37,7 +37,37 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Android App Links (2026-10-10) — ссылка-приглашение в «Быструю
+                 связь» https://ugolok.tech/r#<данные> открывается сразу в
+                 приложении, а не в браузере. Только путь /r: сопоставление идёт
+                 по адресу без фрагмента, а заявка на весь домен перехватывала
+                 бы любой заход на сайт. autoVerify — Android сверяет подпись
+                 приложения с /.well-known/assetlinks.json на каждом хосте;
+                 не сошлось или приложения нет — ссылка просто открывается в
+                 браузере. test.ugolok.tech — чтобы проверять до выкладки на prod. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="ugolok.tech" />
+                <data android:host="test.ugolok.tech" />
+                <data android:path="/r" />
+            </intent-filter>
+
         </activity>
+
+        <!-- Входящий звонок поверх блокировки. Не launcher: только из уведомления. -->
+        <activity
+            android:name=".push.IncomingCallActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@style/AppTheme.IncomingCall"
+            android:turnScreenOn="true"
+            tools:targetApi="27" />
 
         <!-- Э-PUSH (TZ-PUSH-ANDROID.md, П2.1/П0.5) — foreground-service типа
              connectedDevice, держит SSE-соединение к ntfy. -->
@@ -109,6 +139,7 @@
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Допустимо: дистрибуция без Google Play по умолчанию (основное ТЗ В8) —
          при публикации в Play это разрешение ограничено правилами (П2.6). -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />

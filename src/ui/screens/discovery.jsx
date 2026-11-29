@@ -1,9 +1,10 @@
 import { Fragment } from "preact";
+import IconCross from "../icons/cross.jsx";
 import { useState, useEffect, useRef, useId } from "preact/hooks";
 import { currentUser, privKeySig, dbKeySig } from "../signals/auth.js";
 import { ensureConnected, publish, fetchProfiles, fetchDiscoveryProfiles, refreshLiveDiscoverySubscription } from "../signals/transport.js";
 import { discoveryProfiles, refreshDiscoveryProfiles, outgoingRequests, ensureProfilesFresh, sendContactRequestAction, cancelContactRequestAction, ownDiscoveryVisible, profiles } from "../signals/contacts.js";
-import { shortPubkey } from "../format.js";
+import { personLabel } from "../person-label.js";
 import { notifyConnectionTrouble } from "../signals/connection-notice.js";
 import { getProfile } from "../../core/crypto/keystore.js";
 import { loadDiscoverySettings, publishDiscoverySettings, markDiscoveryExpired, DISCOVERY_DURATIONS } from "../../domain/discovery/discovery.js";
@@ -129,10 +130,12 @@ function VisibilitySection({ ownerPubkey, privKey, dbKey }) {
 	}, [settings, tick, ownerPubkey, dbKey]);
 
 	async function persist(next) {
-		setSettings(next);
 		try {
 			await ensureConnected(ownerPubkey, privKey, dbKey);
 			await publishDiscoverySettings(ownerPubkey, privKey, dbKey, next, publish);
+			// «Вас видят» только после принятой публикации. Раньше флаг ставился
+			// заранее, и отказ реле оставлял заголовок включённым рядом с ошибкой.
+			setSettings(next);
 			pushToast({ title: t("profile.savedStatus") });
 		} catch (err) {
 			setError(errorMessage(err));
@@ -193,17 +196,17 @@ function VisibilitySection({ ownerPubkey, privKey, dbKey }) {
 			// читалось как индикатор состояния "виден/не виден", теперь два
 			// начертания одной иконки прямо говорят "да/нет". dv-head —
 			// адаптивная шапка (иконка+текст+действие), складывается в
-			// столбик на узком контейнере секции (custom.css, живой фидбек
+			// столбик на узком контейнере секции (styles/screens/discovery.css, живой фидбек
 			// пользователя — .bar тут не переносился и разваливался).
 			return (
-				<section id="discovery-visibility" class="panel stack" style={{ "--gap": "var(--space-m)" }}>
+				<section id="discovery-visibility" class="panel">
 					<div class="bar dv-head" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
 						<IconCircle class="icon rigid dv-status-icon" aria-hidden="true" />
-						<div class="stack grow" style={{ "--gap": "var(--space-3xs)" }}>
+						<div class="stack grow" style={{ "--gap": "var(--space-3xs)", "--align": "center" }}>
 							<h2 class="panel__title">{t("discovery.hiddenTitle")}</h2>
-							<p class="panel__hint">{t("discovery.hiddenHint")}</p>
+							<p class="panel__hint t-hint">{t("discovery.hiddenHint")}</p>
 						</div>
-						<button type="button" class="rigid" onClick={openCompose}>
+						<button type="button" class="btn btn--primary rigid" onClick={openCompose}>
 							{t("discovery.showSelfButton")}
 						</button>
 					</div>
@@ -222,25 +225,25 @@ function VisibilitySection({ ownerPubkey, privKey, dbKey }) {
 		if (settings.showBio) summaryParts.push(t("discovery.summaryBioPart"));
 
 		return (
-			<section id="discovery-visibility" class="panel panel--good stack" style={{ "--gap": "var(--space-m)" }}>
+			<section id="discovery-visibility" class="panel panel--good">
 				<div class="bar dv-head" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
 					<IconCheckCircleFill class="icon rigid dv-status-icon" aria-hidden="true" />
-					<div class="stack grow" style={{ "--gap": "var(--space-3xs)" }}>
+					<div class="stack grow" style={{ "--gap": "var(--space-3xs)", "--align": "center" }}>
 						<h2 class="panel__title">{t("discovery.visibleTitle", { time: formatCountdown(remainingSeconds) })}</h2>
-						<p class="panel__hint">
+						<p class="panel__hint t-hint">
 							{liveChannels.length > 0
 								? t("discovery.visibleHint", { parts: summaryParts.join(", "), names: liveChannels.map((c) => c.name).join(", ") })
 								: t("discovery.visibleHintNoChannels", { parts: summaryParts.join(", ") })}
 						</p>
 					</div>
 					<div class="bar rigid dv-actions" style={{ "--gap": "var(--space-2xs)" }}>
-						<button type="button" onClick={handleExtend}>
+						<button class="btn btn--secondary" type="button" onClick={handleExtend}>
 							{t("discovery.extendButton")}
 						</button>
-						<button type="button" onClick={openCompose}>
+						<button class="btn btn--secondary" type="button" onClick={openCompose}>
 							{t("discovery.editButton")}
 						</button>
-						<button type="button" onClick={handleHideNow}>
+						<button class="btn btn--secondary" type="button" onClick={handleHideNow}>
 							{t("discovery.hideNowButton")}
 						</button>
 					</div>
@@ -276,22 +279,22 @@ function VisibilitySection({ ownerPubkey, privKey, dbKey }) {
 	const durationLabelKey = DURATION_LABEL_KEYS[durationIndex] ?? DURATION_LABEL_KEYS[0];
 
 	return (
-		<section id="discovery-visibility" class={"panel stack" + (settings.visible ? " panel--good" : "")} style={{ "--gap": "var(--space-m)" }}>
+		<section id="discovery-visibility" class={"panel panel--flat" + (settings.visible ? " panel--good" : "")}>
 			<div class="bar" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
 				<h2 class="panel__title grow">{t("discovery.composeTitle")}</h2>
-				<button type="button" class="rigid" onClick={closeCompose} aria-label={t("common.cancel")}>
-					✕
+				<button type="button" class="icon-btn rigid" onClick={closeCompose} aria-label={t("common.cancel")}>
+					<IconCross class="icon" aria-hidden="true" />
 				</button>
 			</div>
 
 			<div class="stack" style={{ "--gap": "var(--space-2xs)" }}>
-				<span class="panel__hint">{t("discovery.durationLegend")}</span>
-				<div class="seg bar rigid" style={{ "--gap": 0 }} role="group" aria-label={t("discovery.durationPickerAria")}>
+				<span class="panel__hint t-hint">{t("discovery.durationLegend")}</span>
+				<div class="seg" role="group" aria-label={t("discovery.durationPickerAria")}>
 					{DISCOVERY_DURATIONS.map((duration, i) => (
 						<button
 							key={duration}
 							type="button"
-							class={"slice bar rigid" + (selectedDuration === duration ? " slice--on" : "")}
+							class="seg__opt"
 							aria-pressed={selectedDuration === duration}
 							onClick={() => setSelectedDuration(duration)}
 						>
@@ -302,7 +305,7 @@ function VisibilitySection({ ownerPubkey, privKey, dbKey }) {
 			</div>
 
 			<div class="stack" style={{ "--gap": "var(--space-2xs)" }}>
-				<span class="panel__hint">{t("discovery.previewTitle")}</span>
+				<span class="panel__hint t-hint">{t("discovery.previewTitle")}</span>
 				{/* UserCard (PROCESS-DOCS/REDESIGN/USERCARD/USER-CARD.md) — источники
 				    данных сознательно раздельные (§DISCOVERY часть C — этот предпросмотр
 				    не переиспользует ContactIdentity/profiles.value, компонент здесь
@@ -323,7 +326,7 @@ function VisibilitySection({ ownerPubkey, privKey, dbKey }) {
 											<strong>{c.name}</strong>
 											{c.description && <>: {c.description}</>}
 											{draft.showRules && c.rules && (
-												<p class="panel__hint">
+												<p class="panel__hint t-hint">
 													<strong>{t("discovery.rulesLabel")}:</strong> {c.rules}
 												</p>
 											)}
@@ -332,13 +335,13 @@ function VisibilitySection({ ownerPubkey, privKey, dbKey }) {
 								</ul>
 							</>
 						) : (
-							<p class="panel__hint">{t("discovery.summaryNoChannelsPart")}</p>
+							<p class="panel__hint t-hint">{t("discovery.summaryNoChannelsPart")}</p>
 						)
 					}
 				/>
 			</div>
 
-			<label class="set-row row" style={{ "--gap": "var(--space-2xs) var(--space-m)", "--align": "center" }}>
+			<label class="set-row set-row--check">
 				<input
 					type="checkbox"
 					class="set-row__check"
@@ -350,22 +353,22 @@ function VisibilitySection({ ownerPubkey, privKey, dbKey }) {
 			</label>
 
 			<div class="stack" style={{ "--gap": "var(--space-s)" }}>
-				<span class="panel__hint">{t("discovery.channelsLegend")}</span>
+				<span class="panel__hint t-hint">{t("discovery.channelsLegend")}</span>
 				{ownedChannels.length === 0 ? (
-					<p class="panel__hint">{t("discovery.noOwnChannels")}</p>
+					<p class="panel__hint t-hint">{t("discovery.noOwnChannels")}</p>
 				) : (
-					<div class="set-list stack" style={{ "--gap": "var(--space-s)" }}>
+					<div class="set-list">
 						{ownedChannels.map((c) => {
 							const readers = readersByChannel[c.id] ?? 0;
 							const checked = draft.channelIds.includes(c.id);
 							return (
 								<div key={c.id} class="stack" style={{ "--gap": "var(--space-2xs)" }}>
-									<label class="set-row row" style={{ "--gap": "var(--space-2xs) var(--space-m)", "--align": "center" }}>
-										<span class="set-row__text bar" style={{ "--gap": "var(--space-2xs)", "--align": "center" }}>
+									<label class="set-row set-row--check">
+										<span class="set-row__text set-row__text--inline">
 											{c.name}
-											{readers === 0 && <span class="badge badge--warn rigid">{t("discovery.soloChannelBadge")}</span>}
+											{readers === 0 && <span class="chip chip--warn rigid">{t("discovery.soloChannelBadge")}</span>}
 										</span>
-										<span class="set-row__hint">{readers === 0 ? t("discovery.soloChannelHint") : t("discovery.readersCount", { count: readers })}</span>
+										<span class="t-hint">{readers === 0 ? t("discovery.soloChannelHint") : t("discovery.readersCount", { count: readers })}</span>
 										<input
 											id={`${instanceId}-ch-${c.id}`}
 											type="checkbox"
@@ -376,8 +379,8 @@ function VisibilitySection({ ownerPubkey, privKey, dbKey }) {
 									</label>
 									{checked && (
 										<div class="stack" style={{ "--gap": "var(--space-3xs)" }}>
-											<p class="panel__hint">{c.description}</p>
-											{draft.showRules && c.rules && <p class="panel__hint">{c.rules}</p>}
+											<p class="panel__hint t-hint">{c.description}</p>
+											{draft.showRules && c.rules && <p class="panel__hint t-hint">{c.rules}</p>}
 										</div>
 									)}
 								</div>
@@ -385,7 +388,7 @@ function VisibilitySection({ ownerPubkey, privKey, dbKey }) {
 						})}
 					</div>
 				)}
-				<label class="set-row row" style={{ "--gap": "var(--space-2xs) var(--space-m)", "--align": "center" }}>
+				<label class="set-row set-row--check">
 					<input
 						type="checkbox"
 						class="set-row__check"
@@ -415,12 +418,12 @@ function VisibilitySection({ ownerPubkey, privKey, dbKey }) {
 			)}
 
 			<div class="bar dv-head" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
-				<span class="panel__hint grow">{t("discovery.willSendSummary", { parts: summaryParts.join(", ") })}</span>
+				<span class="panel__hint t-hint grow">{t("discovery.willSendSummary", { parts: summaryParts.join(", ") })}</span>
 				<div class="bar rigid dv-actions" style={{ "--gap": "var(--space-2xs)" }}>
-					<button type="button" class="rigid" onClick={closeCompose}>
+					<button type="button" class="btn btn--secondary rigid" onClick={closeCompose}>
 						{t("common.cancel")}
 					</button>
-					<button type="button" class="rigid" onClick={handlePublish}>
+					<button type="button" class="btn btn--primary rigid" onClick={handlePublish}>
 						{t("discovery.publishButton", { duration: t(durationLabelKey) })}
 					</button>
 				</div>
@@ -466,15 +469,9 @@ export default function Discovery() {
 			.catch(() => notifyConnectionTrouble());
 	}, [ownerPubkey]);
 
-	// CONTRACTS.md §DISCOVERY-REDESIGN, D3 — карточка с истёкшим visibleUntil
-	// висела на экране до следующего REQ/живого события, пока экран открыт и
-	// ничего не приходит. Тик раз в 30с — тот же интервал, что автоистечение
-	// СВОЕЙ трансляции в VisibilitySection (независимый таймер: разные
-	// компоненты, разная жизнь).
-	useEffect(() => {
-		const id = setInterval(() => refreshDiscoveryProfiles(ownerPubkey), 30000);
-		return () => clearInterval(id);
-	}, [ownerPubkey]);
+	// Тик протухания карточек живёт в connect() (transport.js): панель читает
+	// тот же список, не только этот экран. Локальный интервал setTick выше —
+	// часы своего переключателя, его не трогаем.
 
 	// Живой фидбек пользователя — было ○/✓ без подписи ("непонятная галочка"),
 	// теперь настоящая кнопка с текстом состояния + тост на исход (успех/
@@ -563,16 +560,7 @@ export default function Discovery() {
 							<h3 style={{ font: "inherit", fontWeight: "var(--weight-bold)" }}>
 								{t(ownDiscoveryVisible.value ? "discovery.emptyTitleSelfVisible" : "discovery.emptyTitle")}
 							</h3>
-							<p class="panel__hint">{t("discovery.emptyBody")}</p>
-							{!ownDiscoveryVisible.value && (
-								<button
-									type="button"
-									class="rigid"
-									onClick={() => document.getElementById("discovery-visibility")?.scrollIntoView({ behavior: "smooth", block: "start" })}
-								>
-									{t("discovery.emptyConfigureButton")}
-								</button>
-							)}
+							<p class="panel__hint t-hint">{t("discovery.emptyBody")}</p>
 						</div>
 					) : (
 					<ul role="list" class="ucard-list stack" style={{ "--gap": "var(--space-s)" }}>
@@ -580,7 +568,8 @@ export default function Discovery() {
 							const sent = outgoingRequests.value.some((r) => r.peerPubkey === card.pubkey);
 							const remainingSeconds = card.visibleUntil - nowSec();
 							const profile = profiles.value[card.pubkey];
-							const displayName = profile?.name || shortPubkey(card.pubkey);
+							const label = personLabel(card.pubkey, profile);
+							const displayName = label.text;
 							return (
 								<Fragment key={card.pubkey}>
 									<UserCard
@@ -589,7 +578,7 @@ export default function Discovery() {
 										accent
 										avatarUrl={profile?.picture}
 										name={displayName}
-										nameIsNpub={!profile?.name}
+										nameIsNpub={label.isNpub}
 										bio={profile?.about}
 										// Тот же текстовый ul>li, что extra предпросмотра выше (живой
 										// фидбек пользователя: .ch-card-карточки с буквой-аватаром
@@ -605,7 +594,7 @@ export default function Discovery() {
 																<strong>{c.name}</strong>
 																{c.description && <>: {c.description}</>}
 																{c.rules && (
-																	<p class="panel__hint">
+																	<p class="panel__hint t-hint">
 																		<strong>{t("discovery.rulesLabel")}:</strong> {c.rules}
 																	</p>
 																)}
@@ -617,8 +606,8 @@ export default function Discovery() {
 										}
 										actions={
 											<>
-												<span class="panel__hint">{t("discovery.timeRemainingBadge", { time: formatCountdown(remainingSeconds) })}</span>
-												<button type="button" disabled={busy} onClick={() => handleToggleDiscoveryCard(card.pubkey)} aria-pressed={sent}>
+												<span class="panel__hint t-hint">{t("discovery.timeRemainingBadge", { time: formatCountdown(remainingSeconds) })}</span>
+												<button class="btn btn--secondary" type="button" disabled={busy} onClick={() => handleToggleDiscoveryCard(card.pubkey)} aria-pressed={sent}>
 													{sent ? t("discovery.requestSentButton") : t("discovery.sendRequestButton")}
 												</button>
 												<ActionsMenu label={t("channel.comment.moreActionsAria", { name: displayName })}>
@@ -639,14 +628,14 @@ export default function Discovery() {
 									{reportingPubkey === card.pubkey && (
 										<li class="stack box" style={{ "--gap": "var(--space-2xs)", "--pad": "var(--space-s)", border: "var(--border-width) solid var(--border)", borderRadius: "var(--radius)" }}>
 											<label class="stack" style={{ "--gap": "var(--space-3xs)" }}>
-												<span class="panel__hint">{t("discovery.reportReasonLabel")}</span>
+												<span class="panel__hint t-hint">{t("discovery.reportReasonLabel")}</span>
 												<textarea maxLength={200} rows={2} value={reportReason} onInput={(e) => setReportReason(e.currentTarget.value)} />
 											</label>
 											<div class="bar" style={{ "--gap": "var(--space-s)" }}>
-												<button type="button" class="rigid" onClick={closeReportForm}>
+												<button type="button" class="btn btn--secondary rigid" onClick={closeReportForm}>
 													{t("common.cancel")}
 												</button>
-												<button type="button" class="rigid" onClick={() => submitReport(card)}>
+												<button type="button" class="btn btn--secondary rigid" onClick={() => submitReport(card)}>
 													{t("common.send")}
 												</button>
 											</div>

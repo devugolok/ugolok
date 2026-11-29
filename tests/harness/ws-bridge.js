@@ -49,5 +49,22 @@ export function createWsBridge(relay, { port = 0 } = {}) {
     ws.send(JSON.stringify(msg));
   }
 
-  return { start, stop, deliver };
+  // Задержать закрытие: сервер перестаёт читать сокеты (кадр close от клиента не прочитан,
+  // ответа нет) — клиентское событие close придёт только после thaw(). Так воспроизводится
+  // медленное закрытие старого пула, которое на CI приходит уже после подключения нового.
+  function freeze() {
+    for (const ws of sockets.values()) ws._socket?.pause();
+  }
+
+  function thaw() {
+    for (const ws of sockets.values()) ws._socket?.resume();
+  }
+
+  // Настоящий обрыв TCP: клиент получает close, сервер продолжает слушать.
+  function dropClients() {
+    for (const ws of sockets.values()) ws.terminate();
+    sockets.clear();
+  }
+
+  return { start, stop, deliver, freeze, thaw, dropClients };
 }

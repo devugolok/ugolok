@@ -35,6 +35,11 @@ import MediaProgress from "./media-progress.jsx";
 // пишут el.currentTime напрямую, И-D: "перемотка внутри трека — свойство
 // DOM-элемента, не состояния сессии"). НЕ называется "ref" — тот зарезервирован
 // Preact'ом для форвардинга и не доходит до компонента как обычный проп.
+// Элемент в ошибке (MediaError) не играет, пока его не перезагрузить.
+export function needsReload(el) {
+	return Boolean(el && el.error);
+}
+
 export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, compact, onMeta, onTimeUpdate, elRef }) {
 	const videoRef = useRef(null);
 	const [src, setSrc] = useState(null);
@@ -47,11 +52,29 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 	// pause от смены src / буфера / перемотки — не пауза пользователя.
 	// Иначе листание слайдов и открытие ролика сами жали «пауза».
 	const suppressPauseToggleRef = useRef(false);
+	// Живой тест 2026-10-21: после «network error — failed to fetch data» «Play»
+	// не отзывался — play() на элементе с el.error молча отклоняется, а заново
+	// <video> ничего не грузил. retryNonce перезапускает acquireMediaUrl, если
+	// src так и не получен; при src — el.load() того же адреса.
+	const [retryNonce, setRetryNonce] = useState(0);
 
 	function clearNetworkErrorTimer() {
 		if (networkErrorTimer.current) {
 			clearTimeout(networkErrorTimer.current);
 			networkErrorTimer.current = null;
+		}
+	}
+
+	function retryLoad() {
+		clearNetworkErrorTimer();
+		setError("");
+		const el = videoRef.current;
+		if (src && el) {
+			suppressPauseToggleRef.current = true;
+			el.load();
+			if (playing) el.play().catch(() => {});
+		} else {
+			setRetryNonce((n) => n + 1);
 		}
 	}
 
@@ -77,12 +100,18 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 			cancelled = true;
 			clearNetworkErrorTimer();
 		};
-	}, [mediaRef.digest]);
+	}, [mediaRef.digest, retryNonce]);
 
 	useEffect(() => {
 		const el = videoRef.current;
 		if (!el || !src) return;
 		if (playing) {
+			if (needsReload(el)) {
+				clearNetworkErrorTimer();
+				setError("");
+				suppressPauseToggleRef.current = true;
+				el.load();
+			}
 			el.play()
 				.then(() => {
 					suppressPauseToggleRef.current = false;
@@ -101,7 +130,10 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 		<div style={{ position: "relative" }}>
 			{error && !compact && (
 				<p role="alert" style={{ color: "#fff" }}>
-					{t("attachment.videoLoadError", { error })}
+					{t("attachment.videoLoadError", { error })}{" "}
+					<button type="button" class="btn btn--secondary" onClick={retryLoad}>
+						{t("attachment.retry")}
+					</button>
 				</p>
 			)}
 			{!error && !src && !compact && (
@@ -112,7 +144,10 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 						videoRef.current = node;
 						if (elRef) elRef.current = node;
 					}}
-					controls={!compact}
+					// Своя полоса перемотки в подвале оверлея — нативные controls
+					// давали вторую. Тап по кадру — пауза/пуск.
+					controls={false}
+					onClick={compact ? undefined : () => (needsReload(videoRef.current) ? retryLoad() : onToggle())}
 					src={src ?? undefined}
 					onEnded={onEnded}
 					// FILES-FIX-SPEC.md §5.1/§6.1, TZ-FIX-FILES-MEDIA-STATIC.md 5.7 —

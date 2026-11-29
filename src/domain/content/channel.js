@@ -10,7 +10,7 @@ import {
 } from "../../core/crypto/channel-key.js";
 import { parseAndVerifyAllowlist } from "../../core/crypto/comment-allowlist.js";
 import { sendViewGrant, sendSubscribeRequest, sendUnsubscribeRequest } from "./channel-access.js";
-import { publishChannelVisibilitySync } from "./channel-visibility.js";
+import { publishChannelVisibilitySync, accessBeatsChannelRevocation, channelViewRevocation, dropKeysCoveredByChannelRevocation } from "./channel-visibility.js";
 import { buildAddressableDeletionEvent } from "../events/handlers.js";
 import { deleteChannelLocally } from "./moderation.js";
 import { toEncryptedRow, fromEncryptedRow } from "../../core/store/encrypted-table.js";
@@ -131,6 +131,38 @@ export async function countChannelReaders(ownerPubkey, channelId) {
 	return Math.max(0, count - 1);
 }
 
+// Число подписчиков канала. Источник — allowlist ТЕКУЩЕЙ версии ключа:
+// владелец ведёт его по 3002/3013 и рассылает (30054) всем, у кого есть ключ,
+// т.е. ровно тем, кто вообще видит канал. Поэтому показываем всем им (шапка
+// канала, все три списка) — данные у них и так есть. Создатель не считается.
+// null — «ещё не знаем» (allowlist до читателя не дошёл): не рисуем 0, которого нет.
+export async function countChannelSubscribers(ownerPubkey, dbKey, channelId) {
+	const channelRow = await db.table("channels").get([ownerPubkey, channelId]);
+	if (!channelRow) return null;
+	const meta = fromEncryptedRow(await db.table("channelKeyMeta").get([ownerPubkey, channelId]), dbKey);
+	if (!meta) return null;
+	const row = fromEncryptedRow(await db.table("commentAllowlists").get([ownerPubkey, channelId, meta.currentVersion]), dbKey);
+	if (!row) return channelRow.role === "owner" ? 0 : null;
+	return subscriberCountFrom(row.allowedAuthors, channelRow.creatorPubkey ?? ownerPubkey);
+}
+
+export async function countSubscribersForChannels(ownerPubkey, dbKey, channelIds) {
+	const out = {};
+	for (const id of channelIds) {
+		try {
+			out[id] = await countChannelSubscribers(ownerPubkey, dbKey, id);
+		} catch {
+			out[id] = null;
+		}
+	}
+	return out;
+}
+
+export function subscriberCountFrom(allowedAuthors, ownerPubkey) {
+	if (!Array.isArray(allowedAuthors)) return 0;
+	return new Set(allowedAuthors.filter((p) => typeof p === "string" && p && p !== ownerPubkey)).size;
+}
+
 export async function listSubscribedChannels(ownerPubkey, dbKey) {
 	const rows = await db.table("channels").where("ownerPubkey").equals(ownerPubkey).toArray();
 	return rows.filter((r) => r.role === "subscriber").map((r) => fromEncryptedRow(r, dbKey));
@@ -153,10 +185,19 @@ export async function receiveChannelKeyGrant(ownerPubkey, readerPrivKey, dbKey, 
 	// пришедшего (защита от переупорядоченной доставки: старый грант, пришедший ПОСЛЕ
 	// нового, не должен откатывать текущую версию назад).
 	const version = grant.version;
-	await db.table("channelKeys").put(toEncryptedRow({ ownerPubkey, channelId: grant.channelId, keyVersion: version, channelKey: grant.channelKey }, CHANNEL_KEYS_PLAINTEXT_FIELDS, dbKey));
+	const grantCreatedAt = Number.isInteger(event?.created_at) ? event.created_at : 0;
+	// Отзыв (слух 3007) помнит версию, до которой доступ снят. Старый грант с relay
+	// при перезапуске не должен ни вернуть канал, ни снова открыть комментарии до ротации.
+	if (Number.isInteger(version) && version >= 1) {
+		const rev = await channelViewRevocation(ownerPubkey, channelOwnerPubkey, grant.channelId);
+		if (!accessBeatsChannelRevocation(rev, version, grantCreatedAt)) return null;
+	}
+	await db.table("channelKeys").put(toEncryptedRow({ ownerPubkey, channelId: grant.channelId, keyVersion: version, channelKey: grant.channelKey, grantCreatedAt }, CHANNEL_KEYS_PLAINTEXT_FIELDS, dbKey));
 	const existingMeta = fromEncryptedRow(await db.table("channelKeyMeta").get([ownerPubkey, grant.channelId]), dbKey);
-	const currentVersion = Math.max(existingMeta?.currentVersion ?? 0, version);
-	await db.table("channelKeyMeta").put(toEncryptedRow({ ownerPubkey, channelId: grant.channelId, currentVersion }, CHANNEL_KEY_META_PLAINTEXT_FIELDS, dbKey));
+	const prevVersion = existingMeta?.currentVersion ?? 0;
+	const currentVersion = Math.max(prevVersion, version);
+	const nextGrantAt = version > prevVersion ? grantCreatedAt : Math.max(existingMeta?.grantCreatedAt ?? 0, version === prevVersion ? grantCreatedAt : 0);
+	await db.table("channelKeyMeta").put(toEncryptedRow({ ownerPubkey, channelId: grant.channelId, currentVersion, grantCreatedAt: nextGrantAt }, CHANNEL_KEY_META_PLAINTEXT_FIELDS, dbKey));
 
 	// Этап 55 — грант от САМОГО СЕБЕ (channelOwnerPubkey === ownerPubkey) значит канал
 	// МОЙ (другое устройство той же личности) -> role: "owner", не "available", как
@@ -184,6 +225,16 @@ export async function receiveChannelKeyGrant(ownerPubkey, readerPrivKey, dbKey, 
 				dbKey,
 			),
 		);
+	}
+	// Отзыв мог прийти, пока мы писали грант. Если пол теперь закрывает эту версию —
+	// канал не оставляем. Если закрыта только более старая версия ключа — стираем её.
+	if (Number.isInteger(version) && version >= 1) {
+		const revAfter = await channelViewRevocation(ownerPubkey, channelOwnerPubkey, grant.channelId);
+		if (!accessBeatsChannelRevocation(revAfter, currentVersion, nextGrantAt)) {
+			await deleteChannelLocally(ownerPubkey, dbKey, grant.channelId);
+			return null;
+		}
+		await dropKeysCoveredByChannelRevocation(ownerPubkey, dbKey, grant.channelId, revAfter);
 	}
 	// Этап 74 — аддитивный возврат (раньше void): transport.js использует channelTopic,
 	// чтобы после успешного гранта повторить события контента этого канала, отложенные

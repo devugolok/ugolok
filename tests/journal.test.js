@@ -208,6 +208,30 @@ test("notifyAndLog: options.occurredAt пробрасывается в запи�
 	assert.equal(list[0].occurredAt, 555);
 });
 
+test("notifyAndLog: тот же dedupKey обновляет запись и не показывает второй тост", async () => {
+	const { backend, popups } = fakeBackend();
+	const first = { title: "Новый запрос", body: "первый", navTarget: { screen: "messages" }, occurredAt: 1000, dedupKey: "inbox:abc" };
+	const second = { title: "Новый запрос", body: "второй", navTarget: { screen: "messages" }, occurredAt: 5000, dedupKey: "inbox:abc" };
+	assert.equal(await notifyAndLog(OWNER_PUBKEY, DB_KEY, DEFAULT_SETTINGS, "inbox", null, first, null, backend), "popup");
+	const createdId = (await listJournalEntries(OWNER_PUBKEY, DB_KEY))[0].id;
+	assert.equal(await notifyAndLog(OWNER_PUBKEY, DB_KEY, DEFAULT_SETTINGS, "inbox", null, second, null, backend), "deduped");
+	assert.equal(popups.length, 1, "повтор той же заявки не ставит второй тост");
+	const list = await listJournalEntries(OWNER_PUBKEY, DB_KEY);
+	assert.equal(list.length, 1);
+	assert.equal(list[0].id, createdId, "это та же запись, не новая");
+	assert.equal(list[0].body, "второй");
+	assert.equal(list[0].occurredAt, 5000);
+});
+
+test("notifyAndLog: более старая редоставка не откатывает occurredAt свежей записи", async () => {
+	const { backend } = fakeBackend();
+	await notifyAndLog(OWNER_PUBKEY, DB_KEY, DEFAULT_SETTINGS, "inbox", null, { title: "t", body: "new", occurredAt: 9000, dedupKey: "inbox:abc" }, null, backend);
+	await notifyAndLog(OWNER_PUBKEY, DB_KEY, DEFAULT_SETTINGS, "inbox", null, { title: "t", body: "old", occurredAt: 1000, dedupKey: "inbox:abc" }, null, backend);
+	const list = await listJournalEntries(OWNER_PUBKEY, DB_KEY);
+	assert.equal(list.length, 1);
+	assert.equal(list[0].occurredAt, 9000);
+});
+
 test("notifyAndLog: moderation/бан (level всегда 'sound', даже enabled=false) — тоже попадает в Журнал", async () => {
 	const { backend } = fakeBackend();
 	const settings = { ...DEFAULT_SETTINGS, notifications: { ...DEFAULT_SETTINGS.notifications, enabled: false } };

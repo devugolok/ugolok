@@ -3,6 +3,7 @@ import { sign } from "../../core/crypto/sign.js";
 import { encryptChannelContent, decryptChannelContent } from "../../core/crypto/channel-key.js";
 import { toEncryptedRow, fromEncryptedRow } from "../../core/store/encrypted-table.js";
 import { CHANNEL_MESSAGES_PLAINTEXT_FIELDS } from "../../core/store/table-fields.js";
+import { isNewerVersion } from "../../core/sync/lww.js";
 import { ChannelContentNotReadyError } from "./channel-content-errors.js";
 import { DomainError } from "../errors.js";
 import { sanitizeReplyTo } from "../messaging/reply.js";
@@ -104,6 +105,14 @@ export async function receiveChannelMessage(ownerPubkey, dbKey, event) {
 	const messageId = dTag[1].slice(dTag[1].indexOf(":") + 1);
 	const attachments = channelRow.allowChatAttachments ? parsed.attachments : [];
 
+	// NAY-87. Как комментарии и посты: более старое событие того же сообщения не переписывает текст.
+	// createdAt первого приёма сохраняется. Строка без lastEvent* принимает первое событие.
+	const existing = await db.table("channelMessages").get([ownerPubkey, messageId]);
+	if (existing && !isNewerVersion({ createdAt: event.created_at, id: event.id }, { createdAt: existing.lastEventCreatedAt, id: existing.lastEventId })) {
+		return false;
+	}
+	const createdAt = existing?.createdAt ?? event.created_at;
+
 	await db.table("channelMessages").put(
 		toEncryptedRow(
 			{
@@ -115,7 +124,9 @@ export async function receiveChannelMessage(ownerPubkey, dbKey, event) {
 				attachments,
 				...(sanitizeReplyTo(parsed.replyTo) ? { replyTo: sanitizeReplyTo(parsed.replyTo) } : {}),
 				keyVersion: meta.currentVersion,
-				createdAt: event.created_at,
+				createdAt,
+				lastEventCreatedAt: event.created_at,
+				lastEventId: event.id,
 			},
 			CHANNEL_MESSAGES_PLAINTEXT_FIELDS,
 			dbKey,

@@ -3,6 +3,7 @@ import { commentAuthorInfo } from "./channel-shared.jsx";
 import MessageBubble from "./message-bubble.jsx";
 import ActionsMenu from "./actions-menu.jsx";
 import ModerationActions from "./moderation-actions.jsx";
+import Avatar from "./avatar.jsx";
 
 // CHANNEL-V2 часть E2 — одно сообщение общего чата. showAuthor:false — продолжение группы того же автора
 // (channel-chat.jsx группирует): аватар не рисуется, но пустая ячейка (.chat-msg__ava-slot) держит колонку.
@@ -39,13 +40,7 @@ export default function ChannelMessage({
 	return (
 		<article class={`chat-msg${isOwn ? " chat-msg--own" : ""}`}>
 			{showAuthor ? (
-				author.avatar ? (
-					<img src={author.avatar} alt="" class="chat-msg__ava" />
-				) : (
-					<div aria-hidden="true" class="chat-msg__ava chat-msg__ava-fallback">
-						{(author.name || "?").trim().charAt(0).toUpperCase()}
-					</div>
-				)
+				<Avatar src={author.avatar} name={author.name} size="s" />
 			) : (
 				<div class="chat-msg__ava-slot" aria-hidden="true" />
 			)}
@@ -58,7 +53,7 @@ export default function ChannelMessage({
 					showAuthor ? (
 						<>
 							<span class={author.isNpub ? "chat-msg__name chat-msg__name--npub" : "chat-msg__name"}>{author.name}</span>
-							{isChannelOwner && <span class="chat-msg__badge">{t("channel.kicker.owner")}</span>}
+							{isChannelOwner && <span class="chat-msg__badge chip chip--accent">{t("channel.kicker.owner")}</span>}
 						</>
 					) : undefined
 				}

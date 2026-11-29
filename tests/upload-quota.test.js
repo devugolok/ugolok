@@ -22,7 +22,7 @@ test("normalizeQuota: ответ сервера -> состояние; выкл�
 
 test("estimateUploadBytes: шифротекст +16 байт на чанк, манифест, превью только у картинок/видео", () => {
 	const doc = estimateUploadBytes(1 * MB, "application/pdf");
-	assert.equal(doc.content, 1 * MB + 16 * 16); // 64 КиБ чанки -> 16 чанков
+	assert.equal(doc.content, 1 * MB + 16); // порция 2 МиБ: файл 1 МиБ — один чанк, один тег
 	assert.ok(doc.total > doc.content && doc.total < doc.content + 5000);
 	const img = estimateUploadBytes(1 * MB, "image/jpeg");
 	assert.ok(img.total - doc.total >= 40_000 - 100, "резерв под превью и его манифест");

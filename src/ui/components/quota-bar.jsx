@@ -9,7 +9,7 @@ export default function QuotaBar({ quota, onGetMore }) {
 	if (!quota) return null;
 
 	if (level === "unlimited") {
-		return <p style={{ margin: 0, color: "var(--muted)" }}>{t("storage.quota.unlimited")}</p>;
+		return <p style={{ color: "var(--muted)" }}>{t("storage.quota.unlimited")}</p>;
 	}
 
 	const pct = Math.min(100, Math.round((quota.used / quota.limit) * 100));
@@ -27,13 +27,13 @@ export default function QuotaBar({ quota, onGetMore }) {
 			>
 				<div class="storage-bar__fill" style={{ width: `${pct}%` }} />
 			</div>
-			<p style={{ margin: 0 }}>{t("storage.quota.usedOfLimit", { used: formatBytes(quota.used), limit: formatBytes(quota.limit) })}</p>
-			{level === "warning" && <p class="callout callout--warn" style={{ margin: 0 }}>{t("storage.quota.warning", { free: formatBytes(free) })}</p>}
-			{level === "full" && <p class="callout callout--bad" style={{ margin: 0 }}>{t("storage.quota.full")}</p>}
-			{level === "readonly" && <p class="callout callout--bad" style={{ margin: 0 }}>{t("storage.quota.readonly")}</p>}
+			<p>{t("storage.quota.usedOfLimit", { used: formatBytes(quota.used), limit: formatBytes(quota.limit) })}</p>
+			{level === "warning" && <p class="callout callout--warn">{t("storage.quota.warning", { free: formatBytes(free) })}</p>}
+			{level === "full" && <p class="callout callout--bad">{t("storage.quota.full")}</p>}
+			{level === "readonly" && <p class="callout callout--bad">{t("storage.quota.readonly")}</p>}
 			{(level === "warning" || level === "full" || level === "readonly") && onGetMore && (
 				<div>
-					<button type="button" class="btn--ghost" onClick={onGetMore}>
+					<button type="button" class="btn btn--secondary" onClick={onGetMore}>
 						{t("storage.quota.getMore")}
 					</button>
 				</div>

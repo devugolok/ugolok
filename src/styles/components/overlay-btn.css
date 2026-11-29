@@ -1,0 +1,62 @@
+/* Круглая кнопка поверх произвольного кадра (просмотрщик, видео в
+   пузыре): своя подложка, читаемая на любом фоне — не .icon-btn,
+   рассчитанная на светлую поверхность. */
+/* button[type="button"].media-overlay-btn — тот же запас специфичности
+   (0,2,1), что у .media-mini-bar-btn выше (см. комментарий там):
+   разметка везде <button type="button">, глобальное правило-группа даёт
+   до (0,2,0) на варианте [type="button"]:has(> .icon). justify-content
+   здесь СВОЙ и не конфликтует (визуально было не так заметно, как у
+   мини-бара), но padding:0 всё равно перебивался чужим padding-inline —
+   тот же первопричинный баг. */
+button[type="button"].media-overlay-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	inline-size: 2.5rem;
+	block-size: 2.5rem;
+	padding: 0;
+	border: 0;
+	border-radius: var(--radius-full);
+	background: oklch(0.18 0.02 var(--hue) / 0.72);
+	color: oklch(0.97 0.01 var(--hue));
+	/* Живой фидбек пользователя (после этапа 1) — иконки закрытия/сворачивания
+	   мелковаты; +70% от исходных 1.05rem. Сам font-size тут ни при чём —
+	   см. .media-overlay-btn .icon ниже, реальная причина была в другом. */
+	font-size: 1.785rem;
+	cursor: pointer;
+	transition:
+		background-color var(--transition-speed) var(--transition-ease),
+		transform var(--transition-speed) var(--ease);
+}
+
+/* Тот же баг, что уже решён у .markdown-toolbar-btn .icon (см. комментарий
+   там): глобальный ресет minimal.css (svg{height:auto;max-width:100%})
+   побеждает HTML-атрибуты width/height="1em" на самом SVG, а внутри
+   flex-контейнера (.media-overlay-btn — inline-flex) это резолвится в 0×0 —
+   отсюда "иконки крошечные" даже после увеличения font-size на кнопке: сам
+   font-size на размер иконки не влиял вовсе, он был фактически невидим.
+   Явные width/height здесь побеждают auto-резолюцию. */
+.media-overlay-btn .icon {
+	width: 1em;
+	height: 1em;
+	max-width: none;
+	flex-shrink: 0;
+}
+
+.media-overlay-btn:hover {
+	background-color: color-mix(in oklch, var(--fg), transparent 88%);
+}
+
+.media-overlay-btn:active {
+	transform: scale(0.92);
+}
+
+.media-overlay-btn.is-close:hover {
+	background-color: color-mix(in oklch, var(--bad), transparent 55%);
+}
+/* Поля создания канала: высота по rows, а не по содержимому. */
+button[type="button"].media-overlay-btn:disabled {
+	opacity: 0.4;
+	cursor: default;
+}

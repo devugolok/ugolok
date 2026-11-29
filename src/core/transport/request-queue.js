@@ -12,8 +12,13 @@
 // blossom-queue.js/blob.js.
 export const PRIORITY = {
 	PLAYER: 0, // активное воспроизведение <video>/<audio> через мост SW
+	// Упреждающая подкачка плеера (player-session.js::readAhead): ниже окна,
+	// которое плеер ждёт прямо сейчас, но выше всего остального. Считается в
+	// корзине «прочих» — не занимает слоты PLAYER у текущей позиции.
+	AHEAD: 0.5,
 	OVERLAY: 1, // полноэкранный просмотр картинки — пользователь смотрит прямо сейчас
-	PREVIEW: 2, // превью в пузыре/ленте, миниатюры, фоновая подкачка
+	PREVIEW: 2, // превью в пузыре/ленте, миниатюры
+	BACKGROUND: 3, // фоновая докачка вложений (background-download.js) — только когда больше некому
 };
 
 // playerMax + otherMax > limit НАМЕРЕННО (MEDIA-PERF-TZ-5.md §2) —
@@ -21,11 +26,14 @@ export const PRIORITY = {
 // (limit - otherMax и limit - playerMax) гарантирует каждой стороне
 // минимум слотов независимо от того, чем занят весь остальной пул.
 // Голодание невозможно ни в одну сторону без стареющих приоритетов.
-export function createRequestQueue({ limit, playerMax, otherMax }) {
+// backgroundMax — сколько слотов может занять PRIORITY.BACKGROUND (по
+// умолчанию 2): фоновая докачка не должна вытеснять то, что человек смотрит.
+export function createRequestQueue({ limit, playerMax, otherMax, backgroundMax = 2 }) {
 	let seqCounter = 0;
 	let running = 0;
 	let runningPlayer = 0;
 	let runningOther = 0;
+	let runningBackground = 0;
 	const queue = []; // { priority, seq, settle }
 
 	function bucketCount(priority) {
@@ -37,6 +45,7 @@ export function createRequestQueue({ limit, playerMax, otherMax }) {
 	}
 
 	function canStart(priority) {
+		if (priority === PRIORITY.BACKGROUND && runningBackground >= backgroundMax) return false;
 		return running < limit && bucketCount(priority) < bucketMax(priority);
 	}
 
@@ -63,6 +72,7 @@ export function createRequestQueue({ limit, playerMax, otherMax }) {
 		running++;
 		if (item.priority === PRIORITY.PLAYER) runningPlayer++;
 		else runningOther++;
+		if (item.priority === PRIORITY.BACKGROUND) runningBackground++;
 		item.settle();
 	}
 
@@ -70,6 +80,7 @@ export function createRequestQueue({ limit, playerMax, otherMax }) {
 		running--;
 		if (priority === PRIORITY.PLAYER) runningPlayer--;
 		else runningOther--;
+		if (priority === PRIORITY.BACKGROUND) runningBackground--;
 		pickNext();
 	}
 
@@ -79,12 +90,22 @@ export function createRequestQueue({ limit, playerMax, otherMax }) {
 	// прерывание доносит сам fn() через тот же signal, который вызывающая
 	// сторона обязана передать и туда (это ответственность обвязки, не этого
 	// модуля).
-	function schedule(priority, fn, { signal } = {}) {
+	// onQueued(handle) — handle.promote(priority) поднимает ЕЩЁ НЕ начатый запрос
+	// (плеер дошёл до чанка, который заказала упреждающая подкачка с низшим
+	// приоритетом: без подъёма плеер ждал бы её очереди). Начатый — не трогается.
+	function schedule(priority, fn, { signal, onQueued } = {}) {
 		if (signal?.aborted) return Promise.reject(new DOMException("Отменено", "AbortError"));
 
 		return new Promise((resolve, reject) => {
 			let started = false;
 			const item = { priority, seq: seqCounter++, settle: null };
+			onQueued?.({
+				promote(next) {
+					if (started || !(next < item.priority)) return;
+					item.priority = next;
+					pickNext();
+				},
+			});
 
 			function onAbort() {
 				if (started) return;
@@ -96,14 +117,15 @@ export function createRequestQueue({ limit, playerMax, otherMax }) {
 
 			item.settle = () => {
 				started = true;
+				const startedPriority = item.priority;
 				signal?.removeEventListener("abort", onAbort);
 				fn().then(
 					(value) => {
-						release(priority);
+						release(startedPriority);
 						resolve(value);
 					},
 					(err) => {
-						release(priority);
+						release(startedPriority);
 						reject(err);
 					},
 				);
@@ -121,7 +143,7 @@ export function createRequestQueue({ limit, playerMax, otherMax }) {
 			return {
 				running,
 				queued: queue.length,
-				runningByPriority: { player: runningPlayer, other: runningOther },
+				runningByPriority: { player: runningPlayer, other: runningOther, background: runningBackground },
 			};
 		},
 	};

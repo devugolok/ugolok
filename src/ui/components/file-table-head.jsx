@@ -25,6 +25,7 @@ export default function FileTableHead({ sortKey, sortDir, onSort, showAccess = t
 				<SortTh label={t("files.columnName")} sortKey="name" activeKey={sortKey} dir={sortDir} onSort={onSort} />
 				<SortTh label={t("files.columnType")} sortKey="type" activeKey={sortKey} dir={sortDir} onSort={onSort} class="file-table__type" />
 				<SortTh label={t("files.columnSize")} sortKey="size" activeKey={sortKey} dir={sortDir} onSort={onSort} class="file-table__size" />
+				<SortTh label={t("files.columnAdded")} sortKey="added" activeKey={sortKey} dir={sortDir} onSort={onSort} class="file-table__date" />
 				{showAccess && (
 					<th scope="col" class="file-table__access">
 						<span class="visually-hidden">{t("files.columnAccess")}</span>

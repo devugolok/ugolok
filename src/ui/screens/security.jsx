@@ -37,9 +37,9 @@ export default function Security() {
 		// ("Восстановление доступа") — другая тема, её h2 остаётся.
 		<Screen title={`${login || t("profile.noNameFallback")}: ${t("security.mnemonicTitle")}`}>
 			<div class="stack" style={{ "--gap": "var(--space-l)" }}>
-				<section class="panel stack" style={{ "--gap": "var(--space-m)" }}>
-					<div class="panel__head stack" style={{ "--gap": "var(--space-3xs)" }}>
-						<p class="panel__hint">{t("security.mnemonicHint")}</p>
+				<section class="panel">
+					<div class="panel__head">
+						<p class="panel__hint t-hint">{t("security.mnemonicHint")}</p>
 					</div>
 					<div class="callout callout--warn row" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
 						<span class="grow">{t("security.mnemonicWarning")}</span>
@@ -47,16 +47,16 @@ export default function Security() {
 					<MnemonicReveal ownerPubkey={ownerPubkey} hasMnemonic={hasMnemonic} />
 				</section>
 
-				<section class="panel stack" style={{ "--gap": "var(--space-m)" }}>
-					<div class="panel__head stack" style={{ "--gap": "var(--space-3xs)" }}>
-						<h2 class="panel__title bar" style={{ "--gap": "var(--space-2xs)", "--align": "center" }}>
+				<section class="panel">
+					<div class="panel__head">
+						<h2 class="panel__title">
 							<IconShield />
 							{t("security.recoverTitle")}
 						</h2>
 					</div>
-					<p class="panel__hint">{t("security.recoverBody")}</p>
+					<p class="panel__hint t-hint">{t("security.recoverBody")}</p>
 					<div class="row" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
-						<button type="button" class="btn--ghost rigid" onClick={() => lock()}>
+						<button type="button" class="btn btn--danger rigid" onClick={() => lock()}>
 							{t("security.recoverButton")}
 						</button>
 					</div>

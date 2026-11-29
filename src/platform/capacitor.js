@@ -15,6 +15,7 @@ import { SystemBars, SystemBarsStyle, registerPlugin } from "@capacitor/core";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
+import { safeExternalUrl } from "../core/markdown/sanitize.js";
 
 // TODO(Э3): различать android/ios через реальный Capacitor.getPlatform() —
 // недоступно без настоящего native/mobile проекта. iOS отложен владельцем
@@ -45,7 +46,9 @@ function info() {
 // движка (Э4.4), но перехватчик внешних ссылок в app.jsx (§4.3) использует
 // тот же метод для любых markdown-ссылок.
 async function openExternal(url) {
-	await Browser.open({ url });
+	const safe = safeExternalUrl(url);
+	if (!safe) return;
+	await Browser.open({ url: safe });
 }
 
 // Э4.5 — аппаратная кнопка «Назад». ОДИН нативный listener на весь жизненный
@@ -67,6 +70,37 @@ function ensureBackButtonListener() {
 		const handled = currentBackHandler ? currentBackHandler() : false;
 		if (!handled) App.minimizeApp();
 	});
+}
+
+// lifecycle (transport-resume.js): App «resume»/«pause» — возврат из фона и уход в фон. Отдельного
+// плагина сети в сборке нет (@capacitor/network не подключён) — online/offline WebView приходят
+// и в Android, и в iOS. addListener отдаёт промис ручки — снимаем, когда он разрешится.
+function appListener(eventName, cb) {
+	const handle = App.addListener(eventName, () => cb());
+	return () => {
+		Promise.resolve(handle)
+			.then((h) => h?.remove?.())
+			.catch(() => {});
+	};
+}
+
+function capOnResume(cb) {
+	return appListener("resume", cb);
+}
+
+function capOnPause(cb) {
+	return appListener("pause", cb);
+}
+
+function capOnNetworkChange(cb) {
+	const onOnline = () => cb(true);
+	const onOffline = () => cb(false);
+	globalThis.addEventListener?.("online", onOnline);
+	globalThis.addEventListener?.("offline", onOffline);
+	return () => {
+		globalThis.removeEventListener?.("online", onOnline);
+		globalThis.removeEventListener?.("offline", onOffline);
+	};
 }
 
 function setBackHandler(cb) {
@@ -110,6 +144,7 @@ async function setSecureScreen(enabled) {
 // здесь не нужно и не нужно ждать промис там, где вызывающий код (П3.4) ждёт
 // простого true/false для решения "показывать ли раздел настроек".
 const UgolokPush = registerPlugin("UgolokPush");
+const CallVault = registerPlugin("CallVault");
 
 function pushAvailable() {
 	return typeof getRuntimeConfig().pushBridge === "string";
@@ -152,6 +187,72 @@ async function pushOpenBatterySettings() {
 async function pushOpenAutostartSettings() {
 	await UgolokPush.openAutostartSettings();
 }
+
+async function pushRequestFullScreenPermission() {
+	await UgolokPush.requestFullScreenPermission();
+}
+
+async function pushTakePendingCall() {
+	const pending = await UgolokPush.takePendingCall();
+	if (!pending?.accountId || pending.accepted !== true) return null;
+	return { accountId: pending.accountId, accepted: true };
+}
+
+async function pushNoteSession(opts) {
+	await UgolokPush.noteSession({ unlocked: opts?.unlocked === true });
+}
+
+async function pushNotifyCallUi(opts) {
+	await UgolokPush.notifyCallUi({ phase: opts?.phase ?? "", title: opts?.title ?? "" });
+}
+
+async function pushDismissIncomingCall() {
+	await UgolokPush.dismissIncomingCall();
+}
+
+async function pushReadChainLog() {
+	try {
+		const res = await UgolokPush.readChainLog();
+		return typeof res?.text === "string" ? res.text : "";
+	} catch {
+		return "";
+	}
+}
+
+function pushListen(event, handler) {
+	const pending = UgolokPush.addListener(event, handler);
+	let handle = null;
+	let removed = false;
+	Promise.resolve(pending).then((h) => {
+		if (removed) h.remove();
+		else handle = h;
+	});
+	return () => {
+		removed = true;
+		handle?.remove();
+	};
+}
+
+function pushOnOpen(handler) {
+	return pushListen("pushOpen", handler);
+}
+
+function pushOnCallAccept(handler) {
+	return pushListen("callAccept", handler);
+}
+
+function pushOnCallCommand(handler) {
+	return pushListen("callCommand", handler);
+}
+
+const callVault = {
+	status: (accountId) => CallVault.status({ accountId }),
+	enroll: (opts) => CallVault.enroll(opts),
+	unlock: (opts) => CallVault.unlock(opts),
+	clear: (accountId) => CallVault.clear({ accountId }),
+	setOverLockScreen: (enabled) => CallVault.setOverLockScreen({ enabled: !!enabled }),
+	migrate: (opts) => CallVault.migrate(opts),
+};
 
 // Э4.8 — локальные уведомления через @capacitor/local-notifications. Только
 // НЕМЕДЛЕННЫЕ (schedule опущен вовсе) — пришло сообщение, пока приложение
@@ -323,9 +424,9 @@ export function createPlatform() {
 		},
 
 		lifecycle: {
-			onResume: notImplemented(SHELL, "lifecycle.onResume"),
-			onPause: notImplemented(SHELL, "lifecycle.onPause"),
-			onNetworkChange: notImplemented(SHELL, "lifecycle.onNetworkChange"),
+			onResume: capOnResume,
+			onPause: capOnPause,
+			onNetworkChange: capOnNetworkChange,
 		},
 
 		updates: {
@@ -354,6 +455,17 @@ export function createPlatform() {
 			syncFilters: pushSyncFilters,
 			openBatterySettings: pushOpenBatterySettings,
 			openAutostartSettings: pushOpenAutostartSettings,
+			requestFullScreenPermission: pushRequestFullScreenPermission,
+			takePendingCall: pushTakePendingCall,
+			onOpen: pushOnOpen,
+			onCallAccept: pushOnCallAccept,
+			onCallCommand: pushOnCallCommand,
+			noteSession: pushNoteSession,
+			notifyCallUi: pushNotifyCallUi,
+			dismissIncomingCall: pushDismissIncomingCall,
+			readChainLog: pushReadChainLog,
 		},
+
+		callVault,
 	};
 }

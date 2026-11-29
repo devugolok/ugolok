@@ -4,6 +4,7 @@ import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { hexToBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 import { encrypt as nip44Encrypt, decrypt as nip44Decrypt } from "./nip44.js";
+import { bytesToBase64 as encodeBase64 } from "./bytes-base64.js";
 
 // Ключ на поддерево дерева файлов (CONTRACTS.md/DESIGN.md, этап 53 И6,
 // задача 6.1) — структурно идентичен core/crypto/channel-key.js (этап 30),
@@ -13,10 +14,6 @@ import { encrypt as nip44Encrypt, decrypt as nip44Decrypt } from "./nip44.js";
 // версия — ОБЯЗАТЕЛЬНАЯ часть payload гранта (этап 33: без неё revoke не
 // отличает эпохи при ротации, receiveChannelKeyGrant хардкодил v1 для
 // любого гранта).
-
-function encodeBase64(bytes) {
-	return btoa(String.fromCharCode.apply(null, bytes));
-}
 
 function decodeBase64(str) {
 	return Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
@@ -41,9 +38,24 @@ export function generateSubtreeKey() {
 // урок этапа 32 (П-А, CONTRACTS.md): без него второй читатель заместит
 // грант первого на relay. Формирование события — вне этого модуля
 // (share.js), здесь только шифрование payload.
-export function encryptShareGrant(nodeId, subtreeKeyHex, version, ownerPrivKey, readerPubkey) {
-	const payload = JSON.stringify({ nodeId, subtreeKey: subtreeKeyHex, version });
-	return nip44Encrypt(payload, ownerPrivKey, readerPubkey);
+// Имя папки едет в гранте, чтобы получатель не видел «Общая папка (9ba6a553)».
+// Старый грант без поля остаётся рабочим. Чужой клиент может прислать что угодно,
+// поэтому и при упаковке, и при чтении имя проходит один и тот же фильтр.
+const SHARE_FOLDER_NAME_MAX = 80;
+
+export function shareGrantFolderName(payload) {
+	const raw = payload?.name;
+	if (typeof raw !== "string") return "";
+	const cleaned = raw.replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim();
+	if (!cleaned) return "";
+	return [...cleaned].slice(0, SHARE_FOLDER_NAME_MAX).join("");
+}
+
+export function encryptShareGrant(nodeId, subtreeKeyHex, version, ownerPrivKey, readerPubkey, folderName) {
+	const payload = { nodeId, subtreeKey: subtreeKeyHex, version };
+	const name = shareGrantFolderName({ name: folderName });
+	if (name) payload.name = name;
+	return nip44Encrypt(JSON.stringify(payload), ownerPrivKey, readerPubkey);
 }
 
 export function decryptShareGrant(content, readerPrivKey, ownerPubkey) {

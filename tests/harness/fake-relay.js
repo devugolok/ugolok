@@ -4,6 +4,8 @@ export function createFakeRelay({ onDeliver }) {
   const events = [];
   const subscriptions = new Map();
   const pending = [];
+  // История REQ (для характеризации входа): какие подписки открывались и в каком порядке.
+  const subscribeHistory = [];
 
   const publish = (connId, event) => {
     events.push(event);
@@ -17,6 +19,7 @@ export function createFakeRelay({ onDeliver }) {
   };
 
   const subscribe = (connId, subId, filters) => {
+    subscribeHistory.push({ connId, subId });
     subscriptions.set(`${connId}::${subId}`, { connId, subId, filters });
     const eventsToDeliver = events.filter(event => matchFilters(filters, event));
     pending.push(...eventsToDeliver.map(event => ({ connId, subId, msg: ["EVENT", subId, event] })));
@@ -60,6 +63,9 @@ export function createFakeRelay({ onDeliver }) {
     unsubscribe,
     disconnect,
     pending: pendingCopy,
+    stored: () => [...events],
+    subscribeLog: () => subscribeHistory.map((s) => ({ ...s })),
+    activeSubIds: () => [...subscriptions.values()].map((s) => s.subId),
     flushNext,
     flushAll,
     reorder

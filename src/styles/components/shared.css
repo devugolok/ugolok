@@ -1,0 +1,201 @@
+/* Раздел «Общие» экрана «Файлы» (вариант Б) и всё, что про общий доступ:
+     .folder-badge   — иконка папки со значком «люди» в углу (своя общая — тон «хорошо»,
+                       полученная — акцент, модификатор __mark--received);
+     .file-row-share — подпись «👥 naysy, andrei» под именем папки (кнопка → лист «Доступ»);
+                       --inline скрыта на широком экране: там то же показывает колонка «Доступ»;
+     .avatar-stack   — аватары читателей внахлёст;
+     .sheet          — лист «Доступ»: снизу на телефоне, панель справа от 64em. */
+.folder-badge {
+	position: relative;
+	display: inline-grid;
+	place-items: center;
+}
+.folder-badge__mark {
+	position: absolute;
+	inset-block-end: -0.2rem;
+	inset-inline-end: -0.35rem;
+	display: grid;
+	place-items: center;
+	inline-size: 1.05rem;
+	block-size: 1.05rem;
+	border: 2px solid var(--bg);
+	border-radius: var(--radius-pill);
+	background-color: var(--good);
+	color: var(--bg);
+	font-size: 0.65rem;
+}
+.folder-badge__mark--received {
+	background-color: var(--accent);
+}
+
+.file-row-share {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-3xs);
+	max-inline-size: 100%;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--good);
+	font-size: var(--step--1);
+	text-align: start;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.file-row-share--received {
+	color: var(--accent);
+}
+@container screen (width >= 48em) {
+	.file-row-share--inline {
+		display: none;
+	}
+}
+
+.shared-people {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2xs);
+}
+.avatar-stack {
+	display: inline-flex;
+	flex: none;
+}
+.avatar-stack > .avatar {
+	box-shadow: 0 0 0 2px var(--bg);
+}
+.avatar-stack > :not(:first-child) {
+	margin-inline-start: -0.4rem;
+}
+
+.sheet-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: var(--z-modal);
+	display: flex;
+	align-items: flex-end;
+	background-color: var(--overlay-backdrop-tint);
+}
+.sheet {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-s);
+	inline-size: 100%;
+	max-block-size: 85dvh;
+	overflow-y: auto;
+	padding: var(--space-xs) var(--space-m) calc(var(--space-m) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+	border-start-start-radius: var(--radius-card);
+	border-start-end-radius: var(--radius-card);
+	background-color: var(--bg);
+	color: var(--fg);
+	box-shadow: 0 -0.5rem 2rem color-mix(in oklch, var(--fg), transparent 82%);
+}
+.sheet__grip {
+	align-self: center;
+	inline-size: 2.5rem;
+	block-size: 0.25rem;
+	border-radius: var(--radius-pill);
+	background-color: var(--hairline);
+}
+.sheet__head {
+	display: flex;
+	align-items: center;
+	gap: var(--space-xs);
+}
+.sheet__title {
+	flex: 1;
+	min-inline-size: 0;
+	margin: 0;
+	font-size: var(--step-1);
+}
+.sheet__people {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.sheet-person {
+	display: flex;
+	align-items: center;
+	gap: var(--space-s);
+	padding-block: var(--space-xs);
+	border-block-end: var(--border-width) solid var(--hairline);
+}
+.sheet-person__text {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-inline-size: 0;
+}
+.sheet__actions {
+	display: flex;
+	flex-direction: column;
+}
+.sheet-action {
+	display: flex;
+	align-items: center;
+	gap: var(--space-s);
+	min-block-size: var(--tap);
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--accent);
+	font-weight: var(--weight-medium);
+	text-align: start;
+}
+.sheet-action--danger {
+	color: var(--bad);
+}
+/* Небольшая панель (ссылка в редакторе): на телефоне — тот же лист снизу, с планшета — окно по
+   центру, а не боковая панель на всю высоту. */
+@media (min-width: 48em) {
+	.sheet-backdrop--center {
+		align-items: center;
+		justify-content: center;
+	}
+	.sheet--dialog {
+		inline-size: min(28rem, 100% - 2 * var(--space-m));
+		border-radius: var(--radius-card);
+	}
+	.sheet--dialog > .sheet__grip {
+		display: none;
+	}
+}
+@media (min-width: 64em) {
+	.sheet-backdrop {
+		justify-content: flex-end;
+		align-items: stretch;
+	}
+	.sheet {
+		inline-size: 26rem;
+		max-block-size: none;
+		padding-block-start: calc(var(--space-m) + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+		border-radius: 0;
+		border-inline-start: var(--border-width) solid var(--hairline);
+		box-shadow: none;
+	}
+	.sheet__grip {
+		display: none;
+	}
+}
+@media (min-width: 64em) {
+	.sheet-backdrop--center {
+		align-items: center;
+		justify-content: center;
+	}
+	.sheet--dialog {
+		max-block-size: 85dvh;
+		padding-block-start: var(--space-m);
+		border-radius: var(--radius-card);
+		border-inline-start: 0;
+		box-shadow: 0 0.5rem 2rem color-mix(in oklch, var(--fg), transparent 82%);
+	}
+}
+
+/* Картинка внутри текста поста (MarkdownView, ![..](att:…)) — отдельной строкой между словами
+   абзаца, как вложение под текстом. */
+.md-attachment {
+	display: block;
+	margin-block: var(--space-xs);
+}

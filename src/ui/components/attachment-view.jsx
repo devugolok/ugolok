@@ -16,14 +16,19 @@ import IconVideoCamera from "../icons/video-camera.jsx";
 import IconFileText from "../icons/file-text.jsx";
 import IconImage from "../icons/image-icon.jsx";
 import IconFolder from "../icons/folder.jsx";
+import IconFolderPlus from "../icons/folder-plus.jsx";
 import IconCheck from "../icons/check.jsx";
 import IconDownload from "../icons/download.jsx";
 import { pushToast } from "../signals/toasts.js";
-import { t, tPlural, errorMessage } from "../signals/i18n.js";
+import { t, tPlural, errorMessage, currentLocale } from "../signals/i18n.js";
+import { formatInLocalZone } from "../format-clock.js";
 import { truncateFileName } from "./bubble-attachment-plan.js";
 import { reservedBoxStyle } from "./attachment-box.js";
 import { uploadTarget } from "../../domain/files/servers.js";
 import MediaProgress from "./media/media-progress.jsx";
+import { getAudioTags } from "../../domain/media/audio-tags.js";
+import { isDarkImageUrl } from "../media/extract-video-poster.js";
+import { refFromAttachment } from "../../domain/media/media-ref.js";
 
 // Этап 53 И7 7.4 — дескриптор вложения больше не несёт СВОЙ blossomUrl (старая
 // форма, на сервер, куда конкретно загружено); manifestDigest/fileKey читаются
@@ -146,7 +151,7 @@ export function ImageAttachment({ attachment, onOpen, reserve = true }) {
 		return (
 			<p role="alert" class="stack" style={{ "--gap": "var(--space-2xs)", color: "var(--bad)" }}>
 				<span>{t("attachment.imageLoadError", { error })}</span>
-				<button type="button" class="btn--ghost" onClick={() => setRetryTick((n) => n + 1)}>
+				<button type="button" class="btn btn--secondary" onClick={() => setRetryTick((n) => n + 1)}>
 					{t("attachment.retry")}
 				</button>
 			</p>
@@ -290,7 +295,7 @@ function MediaPreview({ attachment, Icon, onOpen, ariaLabelKey }) {
 	return (
 		<button
 			type="button"
-			class="btn--ghost media-attachment-preview row"
+			class="media-attachment-preview row"
 			style={{ "--gap": "var(--space-s)", "--align": "center" }}
 			onClick={(e) => openWithOrigin(e, attachment, onOpen)}
 			aria-label={t(ariaLabelKey, { name: attachment.name })}
@@ -324,7 +329,7 @@ function FileAttachment({ attachment }) {
 // — идемпотентный бутстрап (тот же вызов, что file-picker.jsx) — вложение
 // может открываться, даже если "Файлы"/FilePicker ни разу не открывались за
 // сессию, без него createFileEntry писал бы под cachedOwnerPubkey===null.
-export function AttachmentSaveButton({ attachment, origin, menu = false, iconOnly = false }) {
+export function AttachmentSaveButton({ attachment, origin, menu = false, iconOnly = false, corner = false }) {
 	const [status, setStatus] = useState("idle"); // idle | busy | done | error
 	const [error, setError] = useState("");
 
@@ -332,6 +337,7 @@ export function AttachmentSaveButton({ attachment, origin, menu = false, iconOnl
 	// ссылка на блоб автора. Повторное нажатие дублей не плодит: журнал помнит, что этот
 	// исходный манифест уже копировали.
 	async function handleSave() {
+		if (status === "busy" || status === "done") return;
 		setStatus("busy");
 		setError("");
 		try {
@@ -377,7 +383,7 @@ export function AttachmentSaveButton({ attachment, origin, menu = false, iconOnl
 
 	// Полноэкранный просмотр: кнопка-иконка, итог — тостом (места для строки статуса нет).
 	useEffect(() => {
-		if (!iconOnly) return;
+		if (!iconOnly && !corner) return;
 		if (status === "done") pushToast({ title: t("attachment.savedToStorage") });
 		if (status === "error" && error) pushToast({ title: error });
 	}, [status]);
@@ -387,6 +393,18 @@ export function AttachmentSaveButton({ attachment, origin, menu = false, iconOnl
 		return (
 			<button type="button" class="media-overlay-btn" onClick={handleSave} disabled={status === "busy" || status === "done"} aria-label={label} title={label}>
 				{status === "done" ? <IconCheck aria-hidden="true" /> : <IconFolder aria-hidden="true" />}
+			</button>
+		);
+	}
+
+	// Кнопка в углу картинки (пост, комментарий): только иконка «папка с плюсом» — «добавить
+	// в мои Файлы» (это копия в своё хранилище, не скачивание). Не disabled, а aria-disabled:
+	// фокус остаётся на кнопке, и она не прячется посреди сохранения (видна по :focus-within).
+	if (corner) {
+		const label = status === "busy" ? t("attachment.saving") : status === "done" ? t("attachment.savedToStorage") : t("attachment.saveToStorage");
+		return (
+			<button type="button" class="att-save__btn" onClick={handleSave} aria-disabled={status === "busy" || status === "done" ? "true" : undefined} aria-busy={status === "busy" ? "true" : undefined} aria-label={label} title={label}>
+				{status === "done" ? <IconCheck aria-hidden="true" /> : <IconFolderPlus aria-hidden="true" />}
 			</button>
 		);
 	}
@@ -401,7 +419,7 @@ export function AttachmentSaveButton({ attachment, origin, menu = false, iconOnl
 
 	return (
 		<>
-			<button type="button" class={menu ? undefined : "btn--ghost"} onClick={handleSave} disabled={status === "busy"}>
+			<button type="button" class={menu ? undefined : "btn btn--secondary"} onClick={handleSave} disabled={status === "busy"}>
 				<IconFolder aria-hidden="true" /> {status === "busy" ? t("attachment.saving") : saveLabel}
 			</button>
 			{error && (
@@ -422,18 +440,21 @@ export function AttachmentSaveButton({ attachment, origin, menu = false, iconOnl
 // HEADERS (CONTRACTS.md §HEADERS), этап 1 — экспортирован: тот же
 // компонент рендерит плитку в браузере вложений (chat.jsx/channel.jsx/
 // channel-chat.jsx), не только CollectionGrid поста.
-export function CollectionTile({ attachment, onOpen }) {
-	const Icon = FILE_TYPE_ICONS[attachment.type] || IconFileText;
+// Миниатюра вложения для плитки и строки списка: превью из кэша, затем
+// превью-блоб (previewDigest), для картинки — растр с оригинала, для аудио —
+// обложка из тега mp3. Без
+// миниатюры (аудио, документ, не скачалось) — null, вызывающий рисует иконку.
+// Превью хранится вместе со своим digest и сверяется с текущим вложением
+// синхронно: Preact переиспользует экземпляр, когда в списке меняется
+// вложение (смена фильтра типа), и без сверки оставалось чужое превью.
+function useAttachmentThumb(attachment) {
 	const digest = attachment.manifestDigest;
-	// Превью хранится ВМЕСТЕ со своим digest и сверяется с текущим вложением
-	// синхронно: Preact переиспользует экземпляр плитки, когда в списке меняется
-	// вложение (смена фильтра типа), и без сверки остаётся чужое превью
-	// (у видео/аудио всплывали картинки предыдущего списка).
+	// У аудио под digest в памяти лежит сам mp3, не картинка — для него только обложка.
 	const [thumb, setThumb] = useState(() => ({
 		digest,
 		url:
 			getPreviewUrl(digest) ||
-			getMemoryCachedUrl(digest) ||
+			(attachment.type !== "audio" ? getMemoryCachedUrl(digest) : null) ||
 			(attachment.previewDigest ? getMemoryCachedUrl(attachment.previewDigest) : null) ||
 			null,
 	}));
@@ -441,12 +462,23 @@ export function CollectionTile({ attachment, onOpen }) {
 
 	useEffect(() => {
 		if (thumbUrl) return;
-		if (attachment.type !== "image" && attachment.type !== "video") return;
 		let cancelled = false;
+		// Аудио — обложка из тега ID3 (читается только начало файла).
+		if (attachment.type === "audio") {
+			getAudioTags(refFromAttachment(attachment), { serverUrl: uploadTarget() }).then((tags) => {
+				if (!cancelled && tags?.coverUrl) setThumb({ digest, url: tags.coverUrl });
+			});
+			return () => {
+				cancelled = true;
+			};
+		}
+		if (attachment.type !== "image" && attachment.type !== "video") return;
 		(async () => {
 			if (attachment.previewDigest) {
 				const previewUrl = await resolveAttachmentPreviewUrl(attachment, { serverUrl: uploadTarget() });
-				if (!cancelled && previewUrl) {
+				// почти чёрное превью видео (старые Android-отправки) — лучше иконка, чем чёрный квадрат
+				const darkVideoPreview = previewUrl && attachment.type === "video" && (await isDarkImageUrl(previewUrl));
+				if (!cancelled && previewUrl && !darkVideoPreview) {
 					setThumb({ digest, url: previewUrl });
 					return;
 				}
@@ -464,7 +496,7 @@ export function CollectionTile({ attachment, onOpen }) {
 				);
 				if (!cancelled && raster?.url) setThumb({ digest, url: raster.url });
 			} catch {
-				// плитка остаётся иконкой+размером
+				// миниатюры нет — остаётся иконка типа
 			}
 		})();
 		return () => {
@@ -472,6 +504,12 @@ export function CollectionTile({ attachment, onOpen }) {
 		};
 	}, [attachment, thumbUrl, digest]);
 
+	return thumbUrl;
+}
+
+export function CollectionTile({ attachment, onOpen }) {
+	const Icon = FILE_TYPE_ICONS[attachment.type] || IconFileText;
+	const thumbUrl = useAttachmentThumb(attachment);
 	return (
 		<button
 			type="button"
@@ -486,6 +524,31 @@ export function CollectionTile({ attachment, onOpen }) {
 					<span>{formatFileSize(attachment.size)}</span>
 				</>
 			)}
+		</button>
+	);
+}
+
+// Строка вложения в списке («Списком» в ленте чата/канала): миниатюра или
+// иконка типа, имя в одну строку, под ним размер, дата и «отправлено/получено».
+// at — секунды; own — true/false/null (не известно — не пишем).
+export function AttachmentRow({ attachment, at, own, onOpen }) {
+	const Icon = FILE_TYPE_ICONS[attachment.type] || IconFileText;
+	const thumbUrl = useAttachmentThumb(attachment);
+	const name = attachmentDisplayName(attachment) || "";
+	const meta = [
+		attachment.size != null ? formatFileSize(attachment.size) : null,
+		typeof at === "number" ? formatInLocalZone(at * 1000, currentLocale.value, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null,
+		own == null ? null : t(own ? "attachment.sentShort" : "attachment.receivedShort"),
+	].filter(Boolean);
+	return (
+		<button type="button" class="att-row" onClick={(e) => openWithOrigin(e, attachment, onOpen)} aria-label={t("attachment.openAria", { name })}>
+			<span class="att-row__thumb" style={thumbUrl ? { backgroundImage: `url(${thumbUrl})` } : undefined} aria-hidden="true">
+				{!thumbUrl && <Icon />}
+			</span>
+			<span class="att-row__main">
+				<span class="att-row__name">{name}</span>
+				<span class="t-meta">{meta.join(" · ")}</span>
+			</span>
 		</button>
 	);
 }
@@ -544,6 +607,17 @@ export default function AttachmentView({ attachment, onOpen, origin }) {
 
 	if (!origin) return content;
 
+	// Картинка: кнопка «Сохранить к себе» — иконкой в правом нижнем углу поверх кадра
+	// (att-save.css: на устройствах с наведением видна по hover/фокусу, на сенсорных — всегда).
+	if (attachment.type === "image") {
+		return (
+			<div class="att-save">
+				{content}
+				<AttachmentSaveButton attachment={attachment} origin={origin} corner />
+			</div>
+		);
+	}
+
 	return (
 		<div class="stack" style={{ "--gap": "var(--space-3xs)" }}>
 			{content}
@@ -596,7 +670,7 @@ export function AttachmentDownloadLink({ attachment, menu = false, iconOnly = fa
 
 	return (
 		<>
-			<button type="button" onClick={handleDownload} disabled={busy}>
+			<button class="btn btn--secondary" type="button" onClick={handleDownload} disabled={busy}>
 				<Icon /> {busy ? t("attachment.downloading") : label}
 			</button>
 			{error && (

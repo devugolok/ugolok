@@ -73,7 +73,7 @@ test("acquireMediaUrl: видео/аудио — bridge, реально заре
 	const { ref, fetchImpl } = await uploadFixture("video/mp4");
 	const handle = await acquireMediaUrl(ref, { serverUrl: SERVER_URL, fetchImpl });
 	assert.equal(handle.kind, "bridge");
-	assert.equal(handle.src, `/files-content/${ref.digest}`);
+	assert.match(handle.src, new RegExp(`^/files-content/${ref.digest}\\?t=[0-9a-f]{32}$`));
 	assert.equal(handle.url, handle.src, "url зеркалит src — image-viewer и <video> читают разные поля");
 	assert.equal(mediaElementSrc(handle), handle.src);
 
@@ -173,4 +173,33 @@ test("mediaElementSrc: object-url без .src (баг мобильного <vide
 	assert.equal(mediaElementSrc({ kind: "bridge", src: "/files-content/x" }), "/files-content/x");
 	assert.equal(mediaElementSrc(null), null);
 	assert.equal(mediaElementSrc({}), null);
+});
+
+test("acquireMediaUrl: sourceKind url (аватар) отдаёт адрес как есть и release его не отзывает", async () => {
+	const url = "data:image/png;base64,iVBORw0KGgo=";
+	const ref = { digest: "avatar-direct-1", mime: "image/png", name: "avatar", size: 0, key: new Uint8Array(), url, sourceKind: "url", sourceMeta: {} };
+	const revoked = [];
+	const orig = URL.revokeObjectURL;
+	URL.revokeObjectURL = (u) => {
+		revoked.push(String(u));
+		return orig.call(URL, u);
+	};
+	try {
+		let fetches = 0;
+		const handle = await acquireMediaUrl(ref, {
+			fetchImpl: async () => {
+				fetches++;
+				throw new Error("no network");
+			},
+		});
+		assert.equal(fetches, 0);
+		assert.equal(handle.kind, "direct");
+		assert.equal(handle.url, url);
+		assert.equal(handle.src, url);
+		await releaseMediaUrlHandle(ref.digest);
+		assert.equal(revoked.includes(url), false);
+	} finally {
+		URL.revokeObjectURL = orig;
+		await releaseMediaUrlHandle(ref.digest);
+	}
 });

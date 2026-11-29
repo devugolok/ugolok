@@ -8,21 +8,24 @@ import { getPublicKey } from "../src/core/crypto/keys.js";
 import { sign } from "../src/core/crypto/sign.js";
 import { generateSubtreeKey, encryptShareGrant, encryptSubtreeOp } from "../src/core/crypto/share-key.js";
 import { dbKeySig } from "../src/ui/signals/auth.js";
-import { initFiles, treeState, currentFolderId, openFolder, currentEntries } from "../src/ui/signals/files.js";
+import { initFiles, treeState, currentFolderId, openFolder, currentEntries, createFolder as uiCreateFolder, resetFilesSession, applyAndPersist } from "../src/ui/signals/files.js";
 import {
 	activeMounts,
 	mountProjections,
 	activeMountRootIds,
 	initMounts,
 	handleIncomingShareGrant,
+	collapseDuplicateShareFolders,
 	handleIncomingSubtreeEvent,
 	ensureMountProjection,
 	saveMountedItemToOwn,
 	unmountShare,
+	applyIncomingShareRevoke,
 } from "../src/ui/signals/mounts.js";
 import { snapshotSubtree, FILE_SUBTREE_OP_KIND } from "../src/domain/files/share.js";
 import { getManifest, getRange, putStream } from "../src/domain/files/content.js";
-import { getFileKey, saveFileKey, getAllMountKeys } from "../src/domain/files/store.js";
+import { getFileKey, saveFileKey, getAllMountKeys, loadTreeState, listMounts, saveTreeState } from "../src/domain/files/store.js";
+import { resolveMountFileKey } from "../src/domain/files/mount.js";
 import { createInitialState, applyOp, ROOT_ID } from "../src/domain/files/tree.js";
 import { createFolder, createFile } from "../src/domain/files/ops.js";
 
@@ -79,6 +82,7 @@ beforeEach(async () => {
 	await db.table("files_mountKeys").clear();
 	await db.table("files_mount_nodes").clear();
 	await db.table("files_mount_file_meta").clear();
+	await db.table("files_shareRevocations").clear();
 	dbKeySig.value = crypto.getRandomValues(new Uint8Array(32));
 	counter = 0;
 	activeMounts.value = [];
@@ -89,7 +93,7 @@ beforeEach(async () => {
 // Владелец расшаривает "Shared" (A.txt) Alice — возвращает грант-событие и
 // снимок-событие, как их увидела бы Alice (прямое переиспользование
 // share.js's snapshotSubtree, честная перезаливка 6.6b).
-async function buildIncomingShare(fetchImpl) {
+async function buildIncomingShare(fetchImpl, folderName) {
 	let S = createInitialState();
 	const rootId = "n-owner-shared";
 	S = applyOp(S, createFolder(S, ROOT_ID, "Shared", rootId, ownerLabel()));
@@ -102,7 +106,7 @@ async function buildIncomingShare(fetchImpl) {
 
 	const version = 1;
 	const subtreeKeyHex = bytesToHex(generateSubtreeKey());
-	const grantContent = encryptShareGrant(rootId, subtreeKeyHex, version, OWNER_PRIV, RECIPIENT_PUB);
+	const grantContent = encryptShareGrant(rootId, subtreeKeyHex, version, OWNER_PRIV, RECIPIENT_PUB, folderName);
 	const grantEvent = sign({ kind: 30075, content: grantContent, tags: [["d", "irrelevant"], ["p", RECIPIENT_PUB]], created_at: 1 }, OWNER_PRIV);
 
 	const snapshotOps = await snapshotSubtree(OWNER_PUB, dbKeySig.value, S, rootId, subtreeKeyHex, ownerLabel(), netOpts(fetchImpl));
@@ -127,6 +131,92 @@ test("handleIncomingShareGrant: монтирует новую долю в дер
 	assert.ok(entries.some((e) => e.displayName === "Общая папка"), "узел-ссылка виден в СВОЁМ дереве получателя");
 });
 
+test("handleIncomingShareGrant: берёт имя папки из гранта", async () => {
+	const { fetchImpl } = makeFakeBlossom();
+	const named = await buildIncomingShare(fetchImpl, "Пластинки");
+	await handleIncomingShareGrant(RECIPIENT_PUB, RECIPIENT_PRIV, dbKeySig.value, named.grantEvent, "Общая папка (abcdef01)");
+	assert.ok(currentEntries.value.some((e) => e.displayName === "Пластинки"));
+});
+
+test("handleIncomingShareGrant: занятое имя папки получает номер, а не короткий код", async () => {
+	await uiCreateFolder("Пластинки");
+	const { fetchImpl } = makeFakeBlossom();
+	const named = await buildIncomingShare(fetchImpl, "Пластинки");
+	await handleIncomingShareGrant(RECIPIENT_PUB, RECIPIENT_PRIV, dbKeySig.value, named.grantEvent, "Общая папка (abcdef01)");
+	assert.ok(currentEntries.value.some((e) => e.displayName === "Пластинки (2)"));
+});
+
+test("handleIncomingShareGrant до открытия Файлов в этой сессии не затирает уже сохранённое дерево", async () => {
+	await uiCreateFolder("Секрет");
+	const before = await loadTreeState(RECIPIENT_PUB);
+	assert.ok([...before.nodes.values()].some((n) => n.name.value === "Секрет"));
+
+	resetFilesSession();
+	assert.equal([...treeState.value.nodes.values()].some((n) => n.name?.value === "Секрет"), false);
+
+	const { fetchImpl } = makeFakeBlossom();
+	const { grantEvent } = await buildIncomingShare(fetchImpl);
+	await handleIncomingShareGrant(RECIPIENT_PUB, RECIPIENT_PRIV, dbKeySig.value, grantEvent, "Общая папка");
+
+	const after = await loadTreeState(RECIPIENT_PUB);
+	const names = [...after.nodes.values()].map((n) => n.name.value);
+	assert.ok(names.includes("Секрет"), "своя папка на месте");
+	assert.ok(names.includes("Общая папка"), "доля примонтирована");
+
+	await initFiles(RECIPIENT_PUB);
+	const shown = currentEntries.value.map((e) => e.displayName);
+	assert.ok(shown.includes("Секрет"));
+	assert.ok(shown.includes("Общая папка"));
+});
+
+test("handleIncomingShareGrant: папка из журнала с тем же именем и временем гранта не двоится", async () => {
+	const op = createFolder(treeState.value, ROOT_ID, "Для Андрея", "n-old-mount", { counter: 1, deviceId: "dev-old" }, { addedAt: 1000 });
+	assert.ok(!(op instanceof Error));
+	await applyAndPersist([op], RECIPIENT_PUB);
+
+	const { fetchImpl } = makeFakeBlossom();
+	const named = await buildIncomingShare(fetchImpl, "Для Андрея");
+	const first = await handleIncomingShareGrant(RECIPIENT_PUB, RECIPIENT_PRIV, dbKeySig.value, named.grantEvent, "Общая папка");
+	assert.equal(first, null);
+	const second = await handleIncomingShareGrant(RECIPIENT_PUB, RECIPIENT_PRIV, dbKeySig.value, named.grantEvent, "Общая папка");
+	assert.equal(second, null);
+
+	const shown = currentEntries.value.map((e) => e.displayName).filter((n) => n.startsWith("Для Андрея"));
+	assert.deepEqual(shown, ["Для Андрея"]);
+	const mounts = await listMounts(RECIPIENT_PUB, dbKeySig.value);
+	assert.equal(mounts.length, 1);
+	assert.equal(mounts[0].nodeId, "n-old-mount");
+	assert.equal(activeMounts.value[0].mountId, "n-old-mount");
+});
+
+test("схлопывание переносит долю на старшую папку и снимает пустой дубль", async () => {
+	const { fetchImpl } = makeFakeBlossom();
+	const named = await buildIncomingShare(fetchImpl, "Для Андрея");
+	await handleIncomingShareGrant(RECIPIENT_PUB, RECIPIENT_PRIV, dbKeySig.value, named.grantEvent, "Общая папка");
+	const createdId = activeMounts.value[0].mountId;
+	treeState.value = applyOp(treeState.value, {
+		type: "create",
+		id: "n-from-log",
+		kind: "dir",
+		blob: null,
+		parentId: ROOT_ID,
+		name: "Для Андрея",
+		origin: null,
+		label: { counter: 0, deviceId: "a-device" },
+		addedAt: 1000,
+	});
+	await saveTreeState(RECIPIENT_PUB, treeState.value);
+	await collapseDuplicateShareFolders(RECIPIENT_PUB, dbKeySig.value);
+
+	const mounts = await listMounts(RECIPIENT_PUB, dbKeySig.value);
+	assert.equal(mounts.length, 1);
+	assert.equal(mounts[0].nodeId, "n-from-log");
+	assert.notEqual(mounts[0].nodeId, createdId);
+	const shown = currentEntries.value.map((e) => e.displayName).filter((n) => n.startsWith("Для Андрея"));
+	assert.deepEqual(shown, ["Для Андрея"]);
+	assert.equal(activeMounts.value[0].mountId, "n-from-log");
+});
+
 test("handleIncomingShareGrant: повторный тот же грант (owner+rootId) -> идемпотентно, не создаёт вторую папку", async () => {
 	const { fetchImpl } = makeFakeBlossom();
 	const { grantEvent } = await buildIncomingShare(fetchImpl);
@@ -138,17 +228,54 @@ test("handleIncomingShareGrant: повторный тот же грант (owner
 	assert.equal(currentEntries.value.filter((e) => e.displayName === "Общая папка").length, 1);
 });
 
-test("handleIncomingSubtreeEvent: применяет снимок к Mount.state, обновляет mountProjections ТОЛЬКО если долю уже смотрят", async () => {
+// Живой прогон 0.0.27: новый файл в полученной папке не появлялся при повторном открытии, а в
+// «Моих файлах» у папки-ссылки было «0 объектов». Проекция обновляется по каждому событию, а не только у открытой доли.
+test("handleIncomingSubtreeEvent: применяет снимок к Mount.state и сразу обновляет mountProjections (даже если долю не открывали)", async () => {
+	const { fetchImpl } = makeFakeBlossom();
+	const { grantEvent, snapshotEvent, fileA } = await buildIncomingShare(fetchImpl);
+	await handleIncomingShareGrant(RECIPIENT_PUB, RECIPIENT_PRIV, dbKeySig.value, grantEvent, "Общая папка");
+	const mountId = activeMounts.value[0].mountId;
+	assert.ok(mountProjections.value.has(mountId), "новая доля сразу с (пустой) проекцией — счётчик «0» честный");
+
+	await handleIncomingSubtreeEvent(RECIPIENT_PUB, dbKeySig.value, snapshotEvent);
+	assert.ok(mountProjections.value.get(mountId).nodes.has(fileA), "файл виден без открытия доли");
+});
+
+test("ensureMountProjection: событие, применённое пока открытие читало базу, не затирается старым снимком", async () => {
 	const { fetchImpl } = makeFakeBlossom();
 	const { grantEvent, snapshotEvent, fileA } = await buildIncomingShare(fetchImpl);
 	await handleIncomingShareGrant(RECIPIENT_PUB, RECIPIENT_PRIV, dbKeySig.value, grantEvent, "Общая папка");
 	const mountId = activeMounts.value[0].mountId;
 
+	// Открытие доли и приход события — наперегонки: открытие прочитало состояние ДО события (пустое),
+	// а в сигнал пишет ПОСЛЕ того, как событие уже положило свежую проекцию.
+	const staleState = createInitialState();
+	let releaseRead;
+	const readGate = new Promise((resolve) => (releaseRead = resolve));
+	const opening = ensureMountProjection(RECIPIENT_PUB, mountId, { load: async () => (await readGate, staleState) });
 	await handleIncomingSubtreeEvent(RECIPIENT_PUB, dbKeySig.value, snapshotEvent);
-	assert.ok(!mountProjections.value.has(mountId), "долю ещё не открывали — projection не пересчитывается зря");
+	assert.ok(mountProjections.value.get(mountId).nodes.has(fileA));
+	releaseRead();
+	await opening;
+	assert.ok(mountProjections.value.get(mountId).nodes.has(fileA), "свежая проекция события осталась");
 
+	// Следующее открытие — снова из базы, там уже файл.
 	await ensureMountProjection(RECIPIENT_PUB, mountId);
 	assert.ok(mountProjections.value.get(mountId).nodes.has(fileA));
+});
+
+test("initMounts: проекции всех долей загружаются сразу (число объектов у папки-ссылки известно без открытия)", async () => {
+	const { fetchImpl } = makeFakeBlossom();
+	const { grantEvent, snapshotEvent, fileA } = await buildIncomingShare(fetchImpl);
+	await handleIncomingShareGrant(RECIPIENT_PUB, RECIPIENT_PRIV, dbKeySig.value, grantEvent, "Общая папка");
+	await handleIncomingSubtreeEvent(RECIPIENT_PUB, dbKeySig.value, snapshotEvent);
+	const mountId = activeMounts.value[0].mountId;
+
+	activeMounts.value = [];
+	mountProjections.value = new Map();
+	await initMounts(RECIPIENT_PUB, dbKeySig.value);
+	assert.equal(activeMounts.value.length, 1);
+	assert.ok(mountProjections.value.get(mountId)?.nodes.has(fileA));
 });
 
 test("handleIncomingSubtreeEvent: если долю уже смотрят, повторное событие обновляет projection 'на лету'", async () => {
@@ -223,4 +350,87 @@ test("initMounts: восстанавливает activeMounts из files_mounts 
 
 	assert.equal(activeMounts.value.length, 1);
 	assert.equal(activeMounts.value[0].ownerPubkey, OWNER_PUB);
+});
+
+function revokeRumor(pubkey, nodeId, version) {
+	return { pubkey, kind: 3015, content: JSON.stringify({ nodeId, version }) };
+}
+
+function grantVersion(rootId, subtreeKeyHex, version) {
+	const content = encryptShareGrant(rootId, subtreeKeyHex, version, OWNER_PRIV, RECIPIENT_PUB);
+	return sign({ kind: 30075, content, tags: [["d", `v${version}`], ["p", RECIPIENT_PUB]], created_at: version }, OWNER_PRIV);
+}
+
+test("отзыв: папка пропадает, файл не открывается, старый грант и перезапуск её не возвращают", async () => {
+	const { fetchImpl } = makeFakeBlossom();
+	const { rootId, grantEvent, snapshotEvent, fileA } = await buildIncomingShare(fetchImpl);
+	await handleIncomingShareGrant(RECIPIENT_PUB, RECIPIENT_PRIV, dbKeySig.value, grantEvent, "Для Андрея");
+	await handleIncomingSubtreeEvent(RECIPIENT_PUB, dbKeySig.value, snapshotEvent);
+	const mountId = activeMounts.value[0].mountId;
+	assert.ok((await resolveMountFileKey(RECIPIENT_PUB, dbKeySig.value, mountId, fileA)) instanceof Uint8Array);
+
+	await applyIncomingShareRevoke(RECIPIENT_PUB, dbKeySig.value, revokeRumor(OWNER_PUB, rootId, 1));
+
+	assert.equal(activeMounts.value.length, 0);
+	assert.equal(currentEntries.value.some((e) => e.displayName === "Для Андрея"), false);
+	assert.equal(await resolveMountFileKey(RECIPIENT_PUB, dbKeySig.value, mountId, fileA), undefined);
+
+	await handleIncomingShareGrant(RECIPIENT_PUB, RECIPIENT_PRIV, dbKeySig.value, grantEvent, "Для Андрея");
+	assert.equal(activeMounts.value.length, 0, "старый грант с relay не монтирует отозванную долю");
+
+	activeMounts.value = [{ mountId: "stale", ownerPubkey: OWNER_PUB, rootId, currentVersion: 1 }];
+	await initMounts(RECIPIENT_PUB, dbKeySig.value);
+	assert.equal(activeMounts.value.length, 0);
+});
+
+test("слух отзыва, пришедший раньше гранта, не даёт папке появиться", async () => {
+	const { fetchImpl } = makeFakeBlossom();
+	const { rootId, grantEvent } = await buildIncomingShare(fetchImpl);
+	await applyIncomingShareRevoke(RECIPIENT_PUB, dbKeySig.value, revokeRumor(OWNER_PUB, rootId, 1));
+	await handleIncomingShareGrant(RECIPIENT_PUB, RECIPIENT_PRIV, dbKeySig.value, grantEvent, "Для Андрея");
+	assert.equal(activeMounts.value.length, 0);
+	assert.equal(currentEntries.value.some((e) => e.displayName === "Для Андрея"), false);
+});
+
+test("отзыв чужим ключом и битый слух папку не снимают", async () => {
+	const { fetchImpl } = makeFakeBlossom();
+	const { rootId, grantEvent } = await buildIncomingShare(fetchImpl);
+	await handleIncomingShareGrant(RECIPIENT_PUB, RECIPIENT_PRIV, dbKeySig.value, grantEvent, "Для Андрея");
+	const stranger = bytesToHex(getPublicKey(new Uint8Array(32).fill(9)));
+	await applyIncomingShareRevoke(RECIPIENT_PUB, dbKeySig.value, revokeRumor(stranger, rootId, 1));
+	await applyIncomingShareRevoke(RECIPIENT_PUB, dbKeySig.value, { pubkey: OWNER_PUB, content: "не json" });
+	assert.equal(activeMounts.value.length, 1);
+	assert.ok(currentEntries.value.some((e) => e.displayName === "Для Андрея"));
+});
+
+test("новый грант переживает слух старой версии; отзыв новой версии снимает папку и не пускает её назад", async () => {
+	const { fetchImpl } = makeFakeBlossom();
+	const { rootId, grantEvent } = await buildIncomingShare(fetchImpl);
+	await handleIncomingShareGrant(RECIPIENT_PUB, RECIPIENT_PRIV, dbKeySig.value, grantEvent, "Для Андрея");
+	const mountId = activeMounts.value[0].mountId;
+
+	const v2key = bytesToHex(generateSubtreeKey());
+	await handleIncomingShareGrant(RECIPIENT_PUB, RECIPIENT_PRIV, dbKeySig.value, grantVersion(rootId, v2key, 2), "Для Андрея");
+	assert.equal(activeMounts.value.length, 1);
+	assert.equal(activeMounts.value[0].mountId, mountId);
+	assert.equal(activeMounts.value[0].currentVersion, 2);
+	const keys = await getAllMountKeys(RECIPIENT_PUB, mountId, dbKeySig.value);
+	assert.equal(keys[2], v2key);
+	assert.ok(keys[1]);
+
+	await applyIncomingShareRevoke(RECIPIENT_PUB, dbKeySig.value, revokeRumor(OWNER_PUB, rootId, 1));
+	assert.equal(activeMounts.value.length, 1, "слух версии 1 не сносит доступ, выданный заново как версия 2");
+
+	await applyIncomingShareRevoke(RECIPIENT_PUB, dbKeySig.value, revokeRumor(OWNER_PUB, rootId, 2));
+	assert.equal(activeMounts.value.length, 0);
+	assert.equal(currentEntries.value.some((e) => e.displayName === "Для Андрея"), false);
+
+	await handleIncomingShareGrant(RECIPIENT_PUB, RECIPIENT_PRIV, dbKeySig.value, grantVersion(rootId, v2key, 2), "Для Андрея");
+	assert.equal(activeMounts.value.length, 0);
+
+	const v3key = bytesToHex(generateSubtreeKey());
+	await handleIncomingShareGrant(RECIPIENT_PUB, RECIPIENT_PRIV, dbKeySig.value, grantVersion(rootId, v3key, 3), "Снова");
+	assert.equal(activeMounts.value.length, 1);
+	assert.equal(activeMounts.value[0].currentVersion, 3);
+	assert.equal((await getAllMountKeys(RECIPIENT_PUB, activeMounts.value[0].mountId, dbKeySig.value))[3], v3key);
 });

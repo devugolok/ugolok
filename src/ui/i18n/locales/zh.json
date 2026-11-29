@@ -75,7 +75,8 @@
 			"terracotta": "赤陶",
 			"steel": "钢",
 			"sand": "沙",
-			"ink": "墨"
+			"ink": "墨",
+			"coffee": "咖啡"
 		},
 		"notificationsTitle": "通知",
 		"enableNotifications": "启用通知",
@@ -130,6 +131,15 @@
 			"light": "浅色",
 			"dark": "深色"
 		},
+		"homeLabel": "首页",
+		"homeHint": "登录后首先打开的页面。动态仍在铃铛后面。",
+		"home": {
+			"chat": "聊天",
+			"channels": "我的频道",
+			"subscriptions": "订阅",
+			"storage": "文件",
+			"discovery": "谁在这里"
+		},
 		"otherSectionTitle": "其他",
 		"contactExceptions": "单个联系人的例外 · {{count}}",
 		"channelExceptions": "单个频道的例外 · {{count}}",
@@ -143,6 +153,13 @@
 		"perfLogManualHint": "剪贴板不可用 — 请选中后手动复制",
 		"sendReadReceiptsLabel": "发送已读回执",
 		"sendReadReceiptsHint": "对方会看到你打开了对话。送达回执仍会发出——只表示消息到达了这台设备。",
+		"autoDownloadLabel": "后台下载附件",
+		"autoDownloadHint": "在您浏览其他页面时，提前下载已打开聊天或频道中的附件，之后即可立即打开。",
+		"autoDownload": {
+			"always": "始终",
+			"wifi": "仅 Wi-Fi",
+			"never": "从不"
+		},
 		"pushBackground": {
 			"title": "后台通知",
 			"hint": "即使 Ugolok 已关闭，也能收到新消息和来电通知",
@@ -151,6 +168,12 @@
 			"batteryLabel": "无电池限制",
 			"notificationsLabel": "已允许通知",
 			"fullScreenLabel": "已允许全屏来电显示",
+			"callUnlockLabel": "用指纹接听来电",
+			"callUnlockHint": "指纹会打开应用并接听。平时进入仍使用密码。",
+			"callUnlockEnrollTitle": "用指纹接听来电",
+			"callUnlockEnrollSubtitle": "确认一次指纹。下次来电不再询问应用密码。",
+			"callUnlockUnlockTitle": "来电",
+			"callUnlockUnlockSubtitle": "确认指纹以接听",
 			"runningLabel": "连接正常",
 			"fixButton": "修复",
 			"lastConnectedLabel": "上次连接",
@@ -159,9 +182,86 @@
 			"autostartHint": "在部分手机上（小米、华为、三星、Oppo/Realme/OnePlus、Vivo），系统会为节省电量自动关闭后台应用。为确保通知能可靠送达，请在厂商设置中允许 Ugolok 在后台运行并自动启动。",
 			"openAutostartButton": "打开自启动设置",
 			"privacyExplanation": "通知服务器只知道消息或来电到达的时刻，和普通中继服务器一样，它永远看不到文本、发件人或内容。",
-			"unlockLimitation": "如果系统已将应用从内存中卸载，点击通知时需要重新输入密码——在你输完密码之前，来电可能已经结束。",
+			"unlockLimitation": "如果未开启指纹接听，且系统已把应用从内存中清掉，点击通知仍要输入密码——来电可能在此之前结束。",
 			"onboardingToastTitle": "后台通知",
 			"onboardingToastBody": "即使 Ugolok 已关闭，也能收到消息和来电通知。点击进行设置。"
+		},
+		"webhook": {
+			"title": "Webhook 通知",
+			"hint": "向你自己的网址发送简短的「有新内容」通知——适用于你的机器人、服务器或智能家居。所有版本的 Ugolok 均可使用。",
+			"privacy": "发送到网址的只有事件本身：类型（消息、请求、通话）、数量和时间，聊天以匿名标签表示。不含正文，也不含发送者。Ugolok 服务器知道你的 Webhook 网址；如果开启了「我自己的消息不提醒」，它还会知道哪些消息是你发的。请只填写你信任的网址。",
+			"loading": "加载中…",
+			"urlLabel": "网址（https）",
+			"urlHint": "仅限 https 公网地址。保存时服务器会发送一次测试请求——该网址必须返回 2xx 状态码。",
+			"createButton": "连接",
+			"saveButton": "保存网址",
+			"testButton": "测试",
+			"deleteButton": "断开",
+			"deleteConfirm": "断开 Webhook？发往此网址的通知将停止。",
+			"rotateButton": "更换密钥",
+			"rotateConfirm": "更换签名密钥？旧密钥会立即失效——你需要在接收端填入新密钥。",
+			"reenableButton": "重新启用",
+			"kindsTitle": "通知内容",
+			"kindMessages": "聊天消息",
+			"kindRequests": "请求和邀请",
+			"kindCalls": "通话",
+			"suppressOwnLabel": "我自己的消息不提醒",
+			"suppressOwnHint": "你从其他设备发送的消息不会触发通知。为此，服务器会获得一个用于识别你的消息的密钥。",
+			"windowLabel": "合并间隔：{{sec}} 秒",
+			"windowHint": "第一个事件立即发送，此时间内的其余事件合并为一条通知。",
+			"secretTitle": "签名密钥",
+			"secretHint": "仅此一次显示。请保存到接收端：用于校验 X-Ugolok-Signature 请求头。",
+			"copyButton": "复制密钥",
+			"copiedButton": "已复制",
+			"secretDoneButton": "我已保存密钥",
+			"lastOk": "最近送达：{{when}}",
+			"lastError": "最近错误：{{reason}}",
+			"expires": "有效期至 {{date}}，登录 Ugolok 时自动续期",
+			"testOk": "网址已响应——一切正常",
+			"testFail": "测试失败：{{reason}}",
+			"status": {
+				"active": "运行中",
+				"pending_verify": "该网址尚未确认接收",
+				"disabled": "已停用"
+			},
+			"disabledReason": {
+				"failures": "连续多次送达失败",
+				"silence": "一天内没有成功送达"
+			},
+			"delivery": {
+				"timeout": "网址未及时响应",
+				"network": "无法访问该网址",
+				"redirect": "网址返回了重定向",
+				"http": "网址返回了状态码 {{code}}"
+			},
+			"errors": {
+				"generic": "没有成功——请重试",
+				"urlInvalid": "此网址不可用",
+				"urlScheme": "网址必须以 https:// 开头",
+				"urlIp": "请填写主机名，而不是 IP 地址",
+				"urlInternal": "不能使用此地址：它是内部地址或已被服务器禁止",
+				"notAWriter": "在此服务器上，只有拥有写入权限的成员才能使用 Webhook",
+				"rateLimited": "修改次数过多——请一小时后再试",
+				"unavailable": "服务器不支持 Webhook 或当前无法访问",
+				"headerName": "请求头名称：仅限拉丁字母、数字及 - _ . ~ 等符号，不含空格，最多 64 个字符",
+				"headerReserved": "这是保留的请求头——请换一个名称，例如 Authorization 或 X-Api-Key",
+				"headerValue": "值：不含换行的普通 ASCII 字符，最多 1024 个字符",
+				"headerValueRequired": "请输入请求头的值",
+				"chatNames": "聊天名称被拒绝:包含无效字符或超过 64 个字符",
+				"tooManyChatNames": "要发送名称的聊天过多——最多 200 个",
+				"chatNamesDisabled": "聊天名称已关闭——请打开开关后重试"
+			},
+			"authHeaderTitle": "授权请求头",
+			"authHeaderHint": "可选。适用于通过请求头中的发送方密钥而非签名进行校验的接收端。每次投递和测试都会携带该请求头，同时仍附带 X-Ugolok-Signature 签名。该值在服务器上加密保存，之后不再显示。",
+			"authHeaderNameLabel": "请求头名称",
+			"authHeaderValueLabel": "值（密钥）",
+			"authHeaderValueSetPlaceholder": "已设置——输入新值即可替换",
+			"authHeaderSet": "已设置请求头 {{name}}",
+			"authHeaderSaveButton": "保存请求头",
+			"authHeaderClearButton": "移除请求头",
+			"chatNamesLabel": "在通知中显示聊天名称",
+			"chatNamesWarning": "你的联系人和群组名称将(加密)保存在 Ugolok 服务器上,并随每条通知发送到 Webhook 地址。接收 Webhook 的服务将能看到谁在什么时候给你发消息。消息正文仍然不会发送。",
+			"chatNamesCount": "服务器上的名称:{{count}}"
 		}
 	},
 	"shell": {
@@ -169,7 +269,7 @@
 		"navAriaLabel": "主菜单",
 		"logout": "退出登录",
 		"unreadAriaLabel": "未读：{{count}}",
-		"searchLabel": "Search chats and channels",
+		"searchLabel": "搜索聊天和频道",
 		"searchPlaceholder": "Search chats and channels",
 		"discoverHeading": "谁在这里",
 		"discoverHintVisible": "{{time}} 前对他人可见",
@@ -178,14 +278,14 @@
 		"emptyTitle": "暂时空空如也",
 		"emptyBody": "列表里还没有人。看看「发现」——那里有愿意认识新朋友的人。",
 		"emptyAction": "打开发现",
-		"favoritesHeading": "Favorites",
+		"favoritesHeading": "收藏",
 		"peopleGroupHeading": "联系人",
 		"peopleGroupTitle": "所有联系人、群组和请求",
-		"myChannelsGroupHeading": "My channels",
-		"myChannelsGroupTitle": "All my channels",
-		"subscriptionsGroupHeading": "Subscriptions",
-		"subscriptionsGroupTitle": "All subscriptions and other channels",
-		"groupAllLink": "all",
+		"myChannelsGroupHeading": "我的频道",
+		"myChannelsGroupTitle": "我的全部频道",
+		"subscriptionsGroupHeading": "订阅",
+		"subscriptionsGroupTitle": "全部订阅和其他频道",
+		"groupAllLink": "全部",
 		"openMenu": "打开菜单",
 		"closeMenu": "关闭菜单",
 		"switchToLightTheme": "切换到浅色主题",
@@ -200,11 +300,23 @@
 		"sectionMore": "更多",
 		"navChats": "聊天",
 		"navRequests": "申请",
-		"navNetwork": "网络"
+		"navNetwork": "网络",
+		"bottomNavAria": "主要分区",
+		"reelAria": "更多分区",
+		"searchOpenAria": "打开搜索",
+		"searchBackAria": "关闭搜索",
+		"sectionAccount": "账户",
+		"editProfile": "(修改)",
+		"sectionHelpChats": "帮助与聊天",
+		"navProblems": "问题与解决",
+		"problemsTitle": "此栏仍在准备中",
+		"problemsBody": "「问题与解决」频道稍后会出现在这里。目前还不能使用。",
+		"splitEmptyChat": "选择对话",
+		"splitEmptyChannel": "选择频道",
+		"requestsBadgeAria": "收到的申请：{{count}}"
 	},
 	"unlock": {
 		"checking": "正在检查…",
-		"immutableNotice": "昵称和主密码创建后将无法更改——请谨慎选择。",
 		"dbError": {
 			"message": "无法打开本地数据库——应用更新后，它可能停留在了不兼容的格式中。",
 			"warning": "此操作将清除此设备上的所有本地数据（账户、聊天记录、频道），并需要重新登录或注册。",
@@ -213,22 +325,10 @@
 			"retryButton": "重试"
 		},
 		"createGenerate": {
-			"title": "恢复助记词",
-			"instructions": "请将这12个单词记录在安全的地方。这是恢复账户访问权限的唯一方法。",
-			"savedButton": "我已保存助记词",
 			"copyButton": "复制助记词",
 			"copiedButton": "已复制"
 		},
-		"createConfirm": {
-			"title": "确认助记词",
-			"instructions": "请再次输入助记词，以确认您已保存。",
-			"label": "恢复助记词（12个单词，用空格分隔）",
-			"mismatchError": "助记词不匹配，请检查后重试。"
-		},
 		"importMnemonic": {
-			"title": "使用恢复助记词登录",
-			"instructions": "请输入您的恢复助记词（12个单词，用空格分隔）。",
-			"label": "恢复助记词",
 			"invalidError": "恢复助记词无效（未通过校验和验证）。"
 		},
 		"importKey": {
@@ -241,16 +341,8 @@
 			"parseError": "无法解析密钥：{{message}}"
 		},
 		"advancedPassword": {
-			"title": "账户信息",
 			"loginLabel": "登录名",
-			"passwordLabel": "密码（至少 {{min}} 个字符）",
 			"passwordConfirmLabel": "重复密码"
-		},
-		"done": {
-			"title": "完成",
-			"message": "完成！您的公开标识符：",
-			"quickRegisterWarning": "快速注册：您的秘密恢复助记词未被展示，也未保存在任何地方。如果丢失此设备或浏览器存储数据，将无法恢复对账户的访问。稍后可以在设置中显示助记词以进行备份。",
-			"continueButton": "进入应用"
 		},
 		"main": {
 			"navAriaLabel": "主菜单",
@@ -263,48 +355,32 @@
 			},
 			"loginForm": {
 				"passwordLabel": "此空间的密码",
+				"deviceHint": "此密码只打开已保存在这个浏览器里的账号。清除网站数据后，请用 12 个词进入。",
 				"submitButton": "登录 {{appName}}",
 				"switchAccountButton": "选择其他账户",
 				"selectAccountError": "请选择一个账户。",
 				"wrongPasswordError": "密码错误。"
 			},
 			"registerBox": {
-				"title": "创建新空间",
-				"subtitle": "账户将在此设备上本地创建。",
-				"loginLabel": "请选择一个唯一的昵称",
-				"passwordLabel": "主密码（用于加密您的数据）",
-				"submitButton": "注册",
+				"loginLabel": "登录名",
+				"passwordLabel": "密码",
 				"loginRequiredError": "请输入登录名。",
 				"passwordTooShortError": "密码太短（至少 {{min}} 个字符）。",
 				"passwordMismatchError": "两次输入的密码不一致。"
 			},
-			"otherWays": {
-				"title": "其他方式",
-				"subtitle": "适用于高级用户。",
-				"createWithPhrase": "创建并显示恢复助记词",
-				"importMnemonic": "使用恢复助记词登录",
-				"importKey": "使用密钥登录（nsec）"
-			},
 			"hero": {
-				"title": "温馨的通讯工具",
-				"lead": "消息、通话和频道。\n无需手机号，也不依赖单一服务器。"
+				"title": "无限畅聊，无限通话",
+				"lead": "不需要手机号。在这台设备上用登录名和密码。新浏览器或清除数据后，需要那 12 个单词。",
+				"titleBack": "欢迎回来"
 			},
 			"footer": {
-				"tagline": "{{appName}} —— 私密即时通讯工具。",
+				"tagline": "{{appName}} 是基于开放协议 Nostr 的私密即时通讯应用",
 				"alphaNotice": "内测阶段。数据使用由您的主密码派生的密钥加密，并在此设备上本地存储。"
 			},
 			"sidebarAriaLabel": "账户与访问管理",
 			"navTempChat": "Quick Connect",
-			"modes": {
-				"login": "登录",
-				"create": "创建"
-			},
 			"recentBadge": "最近",
 			"orDivider": "或",
-			"quickCard": {
-				"title": "快速连接",
-				"subtitle": "无需账户的房间 · 通过链接或口令"
-			},
 			"helpLink": "帮助",
 			"logoHomeAria": "首页",
 			"create": {
@@ -317,7 +393,7 @@
 				"summaryChecking": "正在检查…",
 				"summaryBad": "有无法访问的服务",
 				"intro": "此设备的服务地址。粘贴 URL 后会立即开始检查。",
-				"relayLabel": "Relay",
+				"relayLabel": "中继",
 				"blossomLabel": "Blossom",
 				"turnLabel": "TURN",
 				"relayPlaceholder": "ws://127.0.0.1:7777",
@@ -330,11 +406,14 @@
 				"latency": "响应 {{ms}} 毫秒",
 				"hintBad": "请检查地址以及服务是否已启动",
 				"hintIdle": "粘贴 URL — 检查会立即开始",
+				"turnAfterLogin": "登录后检查",
 				"resetDefaults": "恢复默认地址",
 				"invalidRelay": "不像是 Relay 地址",
 				"invalidBlossom": "不像是 Blossom 地址",
 				"invalidTurn": "不像是 TURN 地址",
-				"ariaLabel": "连接地址"
+				"ariaLabel": "连接地址",
+				"recheck": "重新检查地址",
+				"viaBackup": "通过备用地址"
 			},
 			"accountMeta": {
 				"today": "登录：今天",
@@ -346,6 +425,104 @@
 					"other": "登录：{{count}} 天前"
 				},
 				"date": "登录：{{date}}"
+			},
+			"downloadLink": "下载",
+			"downloadHint": "有 {{platform}} 版应用——下载",
+			"downloadHintIos": "可以把 Ugolok 添加到 iPhone 主屏幕——查看方法"
+		},
+		"start": {
+			"firstTitle": "我是第一次来",
+			"firstText": "一分钟创建账号",
+			"haveTitle": "我已有账号",
+			"haveText": "用 12 个单词登录",
+			"quickLink": "无需账号，快速沟通",
+			"returning": {
+				"create": "创建新账号",
+				"restore": "用 12 个单词登录"
+			},
+			"steps": {
+				"label": "步骤",
+				"account": "账号",
+				"phrase": "12 个单词",
+				"check": "验证",
+				"words": "12 个单词",
+				"key": "密钥",
+				"login": "用户名和密码",
+				"done": "已完成"
+			},
+			"passwordHint": "至少 {{min}} 个字符",
+			"create": {
+				"title": "设置用户名和密码",
+				"text": "你将用它们在此设备上登录，无需手机号。"
+			},
+			"phrase": {
+				"title": "请保存这 12 个单词",
+				"text": "这是你账号的钥匙，可在任何设备上登录。请按顺序抄下这些单词。",
+				"warn": "没有这些单词就无法找回账号：我们不保存它们，也无法帮你恢复。",
+				"saved": "我已保存单词"
+			},
+			"check": {
+				"title": "确认一下你已保存",
+				"text": "请输入指定序号的单词。",
+				"wordLabel": "第 {{n}} 个单词",
+				"done": "完成，登录",
+				"again": "再次显示单词",
+				"mismatch": "单词不匹配，请对照你的记录再试一次。"
+			},
+			"restore": {
+				"title": "输入你的 12 个单词",
+				"text": "创建账号时你保存的那些单词。",
+				"label": "12 个单词",
+				"placeholder": "单词1 单词2 单词3 …",
+				"keyLink": "用密钥（nsec）登录",
+				"help": "单词之间用空格或换行分隔。它们不会离开此设备。"
+			},
+			"device": {
+				"title": "此设备的用户名和密码",
+				"text": "现在设置好，下次登录会更快。",
+				"submit": "登录"
+			},
+			"status": {
+				"checking": "正在检查连接…",
+				"good": "一切正常",
+				"slow": "连接较慢",
+				"slowHint": "消息能送达，但会有延迟",
+				"files": "文件和照片暂不可用",
+				"filesHint": "消息正常，文件无法上传",
+				"calls": "通话暂不可用",
+				"callsHint": "消息和文件正常",
+				"bad": "无法连接服务器",
+				"badHint": "点按查看详情"
+			},
+			"sheet": {
+				"title": "Ugolok 状态",
+				"server": "服务器：{{host}}",
+				"messages": "消息",
+				"files": "文件和照片",
+				"calls": "通话",
+				"okMs": "正常 · {{ms}} 毫秒",
+				"slowMs": "较慢 · {{ms}} 毫秒",
+				"down": "不可用",
+				"checking": "检查中…",
+				"later": "登录后再检查",
+				"remeasure": "重新测量",
+				"otherServer": "其他服务器…"
+			},
+			"server": {
+				"text": "输入服务器地址，所有设置会自动获取。",
+				"label": "服务器地址",
+				"placeholder": "chat.example.org",
+				"finding": "正在查找服务器设置…",
+				"foundCalls": "找到服务器“{{name}}”：消息、文件和通话",
+				"foundNoCalls": "找到服务器“{{name}}”：消息和文件，未配置通话",
+				"connect": "连接",
+				"check": "检查地址",
+				"reset": "恢复为 {{host}}",
+				"errEmpty": "请输入服务器地址",
+				"errInvalid": "这看起来不是服务器地址",
+				"errUnreachable": "服务器没有响应，请检查地址和网络。",
+				"errNotConfig": "该地址下没有 Ugolok 设置（config.json）。",
+				"errIncomplete": "服务器设置不完整：缺少服务地址。"
 			}
 		}
 	},
@@ -359,7 +536,7 @@
 		"filterAria": "按分类筛选",
 		"markAllRead": "标记为已读",
 		"markOneRead": "标记为已读",
-		"dueButton": "Today",
+		"dueButton": "今天",
 		"showMoreDay": "显示{{date}}的更多内容",
 		"today": "今天",
 		"yesterday": "昨天",
@@ -386,7 +563,8 @@
 			"calls": "通话",
 			"moderation": "管理",
 			"inbox": "请求",
-			"discovery": "发现"
+			"discovery": "发现",
+			"files": "文件"
 		},
 		"category": {
 			"messages": "消息",
@@ -396,10 +574,13 @@
 			"calls": "通话",
 			"moderation": "管理",
 			"inbox": "陌生人",
-			"discovery": "发现"
+			"discovery": "发现",
+			"files": "文件"
 		},
 		"strangerRequestTitle": "陌生人发来新请求",
 		"strangerRequestBody": "{{username}} 想给您发消息",
+		"staleWelcomeTitle": "用旧密钥做的邀请",
+		"staleWelcomeBody": "{{username}} 给您写了信，但这份邀请是用这台设备已经没有的密钥做成的。",
 		"reportTitle": "频道“{{channel}}”中有新举报",
 		"newPostTitle": "频道“{{channel}}”中有新帖子",
 		"newCommentTitle": "频道“{{channel}}”中有新评论",
@@ -417,7 +598,9 @@
 		"contactAcceptedTitle": "{{username}} 接受了您的请求",
 		"contactRejectedTitle": "{{username}} 拒绝了您的请求",
 		"contactCrossedTitle": "{{username}} ——你们现在是联系人了，请求相互匹配",
-		"incomingCallTitle": "来自 {{username}} 的来电"
+		"incomingCallTitle": "来自 {{username}} 的来电",
+		"sharedFolderTitle": "文件夹“{{folder}}”已与您共享",
+		"sharedFolderBody": "来自 {{username}} 的共享文件夹，已在“文件”中。"
 	},
 	"discovery": {
 		"noOwnChannels": "您还没有自己的频道。",
@@ -463,7 +646,6 @@
 		"emptyTitle": "现在“发现”里没有人",
 		"emptyBody": "只有在他们自己选择的时间内,人们才会出现在这里。",
 		"emptyTitleSelfVisible": "目前这里只有你",
-		"emptyConfigureButton": "设置可见性",
 		"reportReasonLabel": "举报原因",
 		"timeRemainingBadge": "剩余{{time}}",
 		"channelsHeading": "频道",
@@ -541,31 +723,35 @@
 		"settings": {
 			"visibilityLabel": "可见性（群组）",
 			"deleteButton": "删除频道",
-			"groupAppearance": "Appearance",
-			"groupAppearanceHint": "Name, description, rules and avatar — visible to all subscribers.",
-			"chooseAvatarButton": "Choose image",
-			"avatarHint": "Square image, up to 5 MB.",
-			"nameHint": "Shown in the channel list and header.",
-			"groupRules": "Rules",
-			"groupRulesHint": "What's allowed for channel members.",
-			"allowChatAttachmentsHint": "Members will be able to attach files and media to messages in the shared chat.",
-			"dirtyNotice": "Unsaved changes",
-			"savedNotice": "All changes saved",
-			"deleteTitle": "Delete channel",
-			"deleteExplain": "The channel will disappear for all subscribers. This is irreversible.",
-			"deleteTypeName": "Type \"{{name}}\" to confirm deletion"
+			"groupAppearance": "外观",
+			"groupAppearanceHint": "名称、简介、规则和头像——所有订阅者可见。",
+			"chooseAvatarButton": "选择图片",
+			"avatarHint": "正方形图片，不超过 5 MB。",
+			"nameHint": "显示在频道列表和页眉中。",
+			"groupRules": "规则",
+			"groupRulesHint": "频道成员可以做什么。",
+			"allowChatAttachmentsHint": "成员可以在公共聊天的消息中附加文件和媒体。",
+			"dirtyNotice": "有未保存的更改",
+			"savedNotice": "所有更改已保存",
+			"deleteTitle": "删除频道",
+			"deleteExplain": "频道将对所有订阅者消失，此操作不可撤销。",
+			"deleteTypeName": "输入“{{name}}”以确认删除"
 		},
 		"composer": {
 			"newPostTitle": "新帖子",
 			"postTextLabel": "帖子内容",
 			"attachButton": "添加附件",
-			"attachFromStorageButton": "From storage",
+			"attachFromStorageButton": "从存储中选择",
 			"publishingButton": "发布中…",
 			"publishButton": "发布",
 			"tooLongError": "文本过长（上限 {{max}} 字符）",
-			"titleLabel": "Title (optional)",
+			"titleLabel": "标题（可选）",
 			"newPostHeading": "新帖子",
-			"editPostHeading": "编辑帖子"
+			"editPostHeading": "编辑帖子",
+			"fullscreenEnter": "全屏编辑",
+			"fullscreenExit": "退出全屏",
+			"tooLargeError": "帖子超出单条中继消息上限（含格式和附件最多 64 KB），请缩短",
+			"sizeMeter": "已使用帖子容量的 {{percent}}%"
 		},
 		"commentComposer": {
 			"ariaLabel": "新评论",
@@ -577,7 +763,8 @@
 		"comment": {
 			"authorBadge": "作者",
 			"replyButton": "回复",
-			"moreActionsAria": "对 {{name}} 的更多操作"
+			"moreActionsAria": "对 {{name}} 的更多操作",
+			"likeAria": "赞：{{count}}"
 		},
 		"repliesCount": {
 			"one": "{{count}} 条回复",
@@ -599,32 +786,40 @@
 			"chat": "频道聊天",
 			"moderation": "管理",
 			"editChannelWithName": "编辑频道“{{name}}”",
-			"settings": "Settings"
+			"settings": "设置"
 		},
 		"writePostButton": "撰写帖子",
 		"loadOlderButton": "加载更早的帖子",
-		"postPageTitle": "Post",
-		"postUnavailable": "This post is unavailable.",
-		"sortNewestFirst": "newest first",
-		"moreComments": "More comments",
+		"postPageTitle": "帖子",
+		"postUnavailable": "该帖子不可用。",
+		"sortNewestFirst": "最新在前",
+		"moreComments": "更多评论",
 		"feedCommentCount": "{{count}}",
-		"backToFeed": "Back to channel",
-		"updatedLabel": "updated {{date}}",
-		"aboutToggle": "About channel",
-		"channelActionsAria": "Channel actions for \"{{name}}\"",
-		"feedUnreadAria": "Unread",
-		"emptyPostsTitle": "No posts yet",
-		"emptyPostsOwnerHint": "Write your first post — it will show up in the channel feed.",
-		"emptyPostsGuestHint": "The channel owner hasn't published anything yet.",
+		"backToFeed": "返回频道",
+		"updatedLabel": "更新于 {{date}}",
+		"aboutToggle": "关于频道",
+		"channelActionsAria": "频道“{{name}}”的操作",
+		"feedUnreadAria": "未读",
+		"emptyPostsTitle": "暂无帖子",
+		"emptyPostsOwnerHint": "写下第一篇帖子——它会出现在频道动态中。",
+		"emptyPostsGuestHint": "频道所有者尚未发布任何内容。",
 		"kicker": {
-			"owner": "your channel",
-			"subscriber": "subscriber",
-			"available": "available"
+			"owner": "我的频道",
+			"subscriber": "已订阅",
+			"available": "可订阅"
 		},
 		"reactions": {
-			"addAria": "Add reaction",
-			"pickerAria": "Reaction picker"
-		}
+			"addAria": "添加表情回应",
+			"pickerAria": "选择表情回应"
+		},
+		"subscribersCount": {
+			"one": "{{count}} 位订阅者",
+			"few": "{{count}} 位订阅者",
+			"many": "{{count}} 位订阅者",
+			"other": "{{count}} 位订阅者"
+		},
+		"moreDetails": "详情",
+		"detailsAria": "{{name}} 的详情"
 	},
 	"contacts": {
 		"openChatAria": "与 {{name}} 开始聊天",
@@ -680,7 +875,9 @@
 		},
 		"groupsPrefix": "分组：",
 		"newGroupOk": "确定",
-		"groupsIntro": "分组不只是用来区分联系人。之后您将用分组决定谁能看到哪个频道：Ugolok 没有公开频道——频道只对您开放的联系人分组可见。"
+		"groupsIntro": "分组不只是用来区分联系人。之后您将用分组决定谁能看到哪个频道：Ugolok 没有公开频道——频道只对您开放的联系人分组可见。",
+		"queuedOfflineTitle": "稍后发送",
+		"queuedOfflineBody": "服务器没有响应：该操作已保存在队列中，连接恢复后会自动发送。"
 	},
 	"chat": {
 		"list": {
@@ -688,6 +885,7 @@
 			"noInboxRequests": "没有来自陌生人的新聊天请求。",
 			"chatsHeading": "聊天（{{count}}）",
 			"noChatsYet": "您还没有任何聊天——请从“{{contactsLabel}}”部分的联系人昵称开始对话。",
+			"rejoining": "这台设备正在接入已有的对话。历史已经在这里。对方上线后，新消息就会打开——不必再邀请一次。",
 			"unreadAria": "未读：{{count}}",
 			"composeButton": "写消息",
 			"composeTitle": "写消息",
@@ -700,14 +898,16 @@
 				"title": "删除与 {{name}} 的对话？",
 				"body": "该对话将从此设备上永久删除。对方不会收到通知，其副本仍会保留。若你们任何一方再次发消息，该聊天会重新出现在列表中。",
 				"confirm": "删除对话"
-			}
+			},
+			"startOver": "重新开始",
+			"startOverBusy": "正在重新开始…"
 		},
 		"window": {
 			"clearHistoryButton": "清空聊天记录",
 			"recordingStatus": "正在录制语音消息…",
 			"deleteRecordingButton": "删除录音",
 			"uploadingAttachment": "正在上传附件…",
-			"awaitingCommitter": "对话尚未建立。对方上线后消息将会发送。",
+			"awaitingCommitter": "对话尚未创建。对方创建对话后，消息就会发出。",
 			"awaitingCommitterDurationSeconds": "(不到一分钟)",
 			"awaitingCommitterDurationMinutes": "({{minutes}} 分钟)",
 			"awaitingCommitterDurationHours": "({{hours}} 小时)",
@@ -718,17 +918,29 @@
 			"recordVoiceAria": "录制语音消息",
 			"messageLabel": "消息",
 			"loadOlderButton": "加载更早的消息",
+			"newMessages": {
+				"one": "{{count}} 条新消息",
+				"few": "{{count}} 条新消息",
+				"many": "{{count}} 条新消息",
+				"other": "{{count}} 条新消息"
+			},
 			"noMessagesYet": "暂无消息——写下第一条吧！",
 			"messageTooLong": "消息过长（最多 {{max}} 个字符）",
 			"clearHistoryConfirm": "清空聊天记录？消息仅会从您这里删除——对方仍会保留全部内容。",
 			"fileKeyNotFoundError": "未找到文件密钥——该文件可能尚未完全同步。",
 			"sendAttachmentConfirm": "文件将作为附件发送——发送后密钥将交给接收方，无法撤销。是否继续？",
-			"chatMenuAria": "Chat actions",
-			"searchChatMenu": "Search in chat",
-			"searchChatSoon": "Coming soon",
-			"clearHistoryMenu": "Clear history",
+			"chatMenuAria": "聊天操作",
+			"searchChatMenu": "在聊天中搜索",
+			"searchChatSoon": "即将推出",
+			"clearHistoryMenu": "清空聊天记录",
 			"emojiMenuItem": "表情",
-			"emojiBack": "返回"
+			"emojiBack": "返回",
+			"awaitingCommitterResendFailed": "发送失败，请重试",
+			"awaitingOwnDevice": "此浏览器尚未连接到该对话。请在您的另一台设备上打开 Ugolok——它会自动连接此浏览器。",
+			"recoverChat": "恢复对话",
+			"recoverChatBusy": "正在恢复…",
+			"recoverChatFailed": "未成功，请重试",
+			"pendingInvite": "这个人的邀请在这台设备上还打不开。如果「接受」不行，请重新开始对话——对方会收到一份针对当前密钥的新邀请。"
 		},
 		"voiceMessageName": "语音消息"
 	},
@@ -768,9 +980,9 @@
 		"loadingVoice": "正在加载语音消息…",
 		"downloading": "下载中…",
 		"download": "下载",
-		"saveToStorage": "Save to storage",
-		"saving": "Saving…",
-		"savedToStorage": "Saved to storage",
+		"saveToStorage": "保存到我的存储",
+		"saving": "正在保存…",
+		"savedToStorage": "已保存到存储",
 		"imageLoadError": "图片加载失败：{{error}}",
 		"loadingImage": "正在加载图片…",
 		"statusDecrypting": "正在解密…",
@@ -786,18 +998,20 @@
 		"openVideoAria": "打开视频 {{name}}",
 		"openAudioAria": "打开音频 {{name}}",
 		"openAria": "打开附件 {{name}}",
-		"layoutGroup": "Attachment layout",
+		"layoutGroup": "附件布局",
 		"layoutDuo": "2",
 		"layoutTrio": "3",
 		"layoutQuad": "4",
-		"layoutHero": "Hero",
-		"layoutStack": "Stack",
-		"layoutHint": "Layout is saved in the message and shown the same way to the other person",
-		"videoBadge": "video",
+		"layoutHero": "大图",
+		"layoutStack": "纵向排列",
+		"layoutHint": "布局会保存在消息中，对方看到的效果相同",
+		"captionLabel": "说明",
+		"captionPlaceholder": "添加说明",
+		"videoBadge": "视频",
 		"moreCount": "+{{count}}",
-		"actionsMenuAria": "Message actions",
-		"downloadNamed": "Download {{name}}",
-		"saveNamed": "Save to storage {{name}}",
+		"actionsMenuAria": "消息操作",
+		"downloadNamed": "下载 {{name}}",
+		"saveNamed": "将 {{name}} 保存到我的存储",
 		"copyKeyMissing": "未找到已保存副本的密钥。",
 		"progress": {
 			"downloading": "下载中 · {{percent}}%",
@@ -806,7 +1020,9 @@
 			"speed": "{{speed}}/秒",
 			"eta": "约剩 {{sec}} 秒",
 			"estimate": "约 {{sec}} 秒"
-		}
+		},
+		"sentShort": "已发送",
+		"receivedShort": "已接收"
 	},
 	"media": {
 		"buttons": {
@@ -827,9 +1043,12 @@
 			"repeatOff": "重复：关闭",
 			"repeatAll": "重复：全部",
 			"repeatOne": "重复：单曲",
+			"shuffleOff": "随机播放：关",
+			"shuffleOn": "随机播放：开",
 			"autoplay": "自动播放",
 			"zoomIn": "放大",
-			"zoomOut": "缩小"
+			"zoomOut": "缩小",
+			"seek": "进度"
 		},
 		"classNames": {
 			"audio": "音频",
@@ -851,7 +1070,10 @@
 			"orphaned": "已移动到此处（父文件夹已删除）",
 			"renamed": "已重命名（同步后名称冲突）"
 		},
+		"uploadRetrying": "连接中断 — {{s}} 秒后重试（第 {{n}}/{{max}} 次）",
+		"uploadWaitingNetwork": "无网络 — 恢复后继续",
 		"uploadFailedError": "“{{name}}”：上传失败（网络不可用？）。",
+		"uploadFailedReason": "“{{name}}”：{{reason}}",
 		"uploadEntryError": "“{{name}}”：{{message}}",
 		"shareFailedGeneric": "无法共享该文件夹。",
 		"networkUnavailable": "网络不可用——请稍后重试。",
@@ -883,6 +1105,24 @@
 		"rowActionsAria": "对“{{name}}”的操作",
 		"manageAccessButton": "管理访问权限",
 		"shareButton": "共享",
+		"sendMenu": "发送",
+		"sendDialogTitle": "发送「{{name}}」",
+		"sendHint": "这不是「共享」。此文件的密钥会永远交给对方，无法收回。",
+		"sendSearchLabel": "按名称搜索",
+		"sendSearchPlaceholder": "名称",
+		"sendChannelsHeading": "我的频道",
+		"sendContactsHeading": "联系人",
+		"sendNoChannels": "没有自己的频道。",
+		"sendNoContacts": "没有联系人。",
+		"sendNoMatches": "没有找到。",
+		"sendCaptionLabel": "说明",
+		"sendStatusWaiting": "等待",
+		"sendStatusSent": "已发送",
+		"sendStatusError": "失败",
+		"sendRetry": "重试",
+		"sendSubmit": "发送（{{count}}）",
+		"sendDoneToast": "文件已发送。",
+		"sendSizeMeter": "已用上限的 {{percent}}%",
 		"shareDialogHint": "所选联系人将获得该文件夹内容的读取权限，并能看到之后的更改。",
 		"uploading": "上传中…",
 		"noAccessGranted": "尚未授予任何人访问权限。",
@@ -898,37 +1138,37 @@
 		"moveManyToTrashConfirm": "将 {{count}} 个对象移动到回收站？",
 		"purgeConfirm": "永久删除？此操作不可撤销。",
 		"sharedFolderDefaultName": "共享文件夹（{{pubkey}}）",
-		"typeAll": "All",
-		"typeImages": "Images",
-		"typeVideo": "Video",
-		"typeAudio": "Audio",
-		"typeDocs": "Documents",
-		"viewListAria": "List",
-		"viewGridAria": "Tiles",
-		"viewToggleAria": "View",
-		"playSequential": "Play all",
-		"watchSequential": "Watch all",
-		"watch": "View",
-		"clearTypeFilterAria": "Show all",
-		"typeEmpty": "No files of this type",
-		"searchPlaceholder": "Search in this folder",
-		"fileInfoTitle": "File info",
-		"fileInfoCloseAria": "Close",
+		"typeAll": "全部",
+		"typeImages": "图片",
+		"typeVideo": "视频",
+		"typeAudio": "音频",
+		"typeDocs": "文档",
+		"viewListAria": "列表",
+		"viewGridAria": "平铺",
+		"viewToggleAria": "视图",
+		"playSequential": "全部播放",
+		"watchSequential": "全部观看",
+		"watch": "观看",
+		"clearTypeFilterAria": "显示全部",
+		"typeEmpty": "没有此类文件",
+		"searchPlaceholder": "在此文件夹中搜索",
+		"fileInfoTitle": "文件信息",
+		"fileInfoCloseAria": "关闭",
 		"kindPdf": "PDF",
-		"kindSheet": "Spreadsheet",
-		"kindDocument": "Document",
+		"kindSheet": "电子表格",
+		"kindDocument": "文档",
 		"fileCount": {
-			"one": "{{count}} file",
-			"few": "{{count}} files",
-			"many": "{{count}} files",
-			"other": "{{count}} files"
+			"one": "{{count}} 个文件",
+			"few": "{{count}} 个文件",
+			"many": "{{count}} 个文件",
+			"other": "{{count}} 个文件"
 		},
-		"breadcrumbAria": "Path",
+		"breadcrumbAria": "路径",
 		"objectCount": {
-			"one": "{{count}} item",
-			"few": "{{count}} items",
-			"many": "{{count}} items",
-			"other": "{{count}} items"
+			"one": "{{count}} 项",
+			"few": "{{count}} 项",
+			"many": "{{count}} 项",
+			"other": "{{count}} 项"
 		},
 		"pasteInto": "粘贴",
 		"pasteHere": "粘贴到此处",
@@ -936,6 +1176,7 @@
 		"clipboardCut": "已剪切：{{count}}",
 		"freedFromServer": "已从服务器删除",
 		"freedOpenHint": "“{{name}}”已从服务器释放，无法再打开。如不需要，请从列表中移除。",
+		"goneHidden": "“{{name}}”已不在服务器上——文件已从列表中移除。",
 		"shareProgress": "正在为读者复制：第 {{done}} / {{total}} 个文件 · {{percent}}% · {{name}}",
 		"shareProgressStart": "正在为读者准备文件…",
 		"columnPreview": "图标",
@@ -944,14 +1185,42 @@
 		"columnActions": "操作",
 		"columnSelect": "选择",
 		"columnSize": "大小",
+		"columnAdded": "添加时间",
 		"columnAccess": "访问",
 		"kindFolder": "文件夹",
 		"sortBy": "排序：{{label}}",
+		"shareSending": "正在发送给共享文件夹的读者：“{{name}}” · {{percent}}%",
 		"shareSyncFailedTitle": "无法更新共享文件夹",
 		"shareSyncFailedBody": "您的更改已保存，但有权访问的人尚未收到。请检查网络并重新进行更改。",
 		"resyncButton": "为查看者更新",
 		"resyncHint": "文件夹现已实时同步：新的更改会自动送达查看者。此按钮会一次性发送您之前添加或删除的内容。",
-		"resyncDone": "完成：查看者已获得最新内容。"
+		"resyncDone": "完成：查看者已获得最新内容。",
+		"lostFoundName": "已恢复的项目",
+		"shareDialogTitle": "共享文件夹「{{name}}」",
+		"receivedFrom": "来自 {{name}}",
+		"addedAt": "添加时间：{{date}}",
+		"modifiedOriginalAt": "修改时间（原文件）：{{date}}",
+		"sharedHubButton": "共享",
+		"sharedTabToMe": "与我共享",
+		"sharedTabIShare": "我共享的",
+		"sharedTabsAria": "共享文件夹",
+		"sharedNewCount": {
+			"one": "{{count}} 个新的",
+			"few": "{{count}} 个新的",
+			"many": "{{count}} 个新的",
+			"other": "{{count}} 个新的"
+		},
+		"iShareEmpty": "你还没有共享任何文件夹。打开文件夹菜单并选择“共享”。",
+		"sharedSince": "自 {{date}} 起",
+		"accessSheetTitle": "{{name}} · 访问权限",
+		"accessNote": "仅可读取。已下载文件的人在访问关闭后仍会保留这些文件。",
+		"accessRevokeAria": "移除 {{name}} 的访问权限",
+		"accessRevokeConfirm": "移除 {{name}} 的访问权限？对方将不再收到该文件夹的新变更；已下载的内容仍会保留。",
+		"accessAddPeople": "添加成员",
+		"accessSendChanges": "向他们发送更改",
+		"accessCloseAll": "对所有人关闭访问",
+		"accessCloseAllConfirm": "对所有人关闭“{{name}}”的访问？他们将不再收到新变更；已下载的内容仍会保留。",
+		"unmountButton": "从我的列表中移除"
 	},
 	"profile": {
 		"server": {
@@ -999,6 +1268,7 @@
 		"identifierHint": "您可以使用此密钥让其他用户添加您。",
 		"avatarColumnAria": "头像",
 		"avatarNotSetAria": "未设置头像",
+		"openAvatarAria": "打开头像",
 		"replaceAvatarLabel": "更换",
 		"chooseFromStorageButton": "从存储中选择",
 		"aboutMeLegend": "关于我",
@@ -1015,6 +1285,8 @@
 		"menuAria": "账户菜单",
 		"favAdd": "将「{{name}}」加入收藏",
 		"favRemove": "将「{{name}}」移出收藏",
+		"favAddChat": "将聊天加入收藏",
+		"favInList": "已收藏",
 		"menuJournal": "动态",
 		"keyCopied": "密钥已复制",
 		"keyCopyFailed": "无法复制密钥"
@@ -1023,14 +1295,14 @@
 		"openPhotoAria": "打开头像照片",
 		"editProfileButton": "编辑个人资料",
 		"photoAlt": "头像照片",
-		"accountMenuAria": "Account menu",
+		"accountMenuAria": "账户菜单",
 		"storageMenuItem": "文件",
 		"menuProfile": "头像或简介",
-		"menuSettings": "Settings",
-		"menuTheme": "Theme",
+		"menuSettings": "设置",
+		"menuTheme": "主题",
 		"menuMnemonic": "密钥与恢复",
-		"menuHelp": "Help",
-		"menuDiagnostics": "Diagnostics"
+		"menuHelp": "帮助",
+		"menuDiagnostics": "诊断"
 	},
 	"themeStatus": {
 		"panelAria": "主题",
@@ -1060,8 +1332,6 @@
 		"endedWithReason": "通话已结束：{{reason}}",
 		"incomingAria": "来电",
 		"outgoingAria": "去电",
-		"incomingFrom": "来自 {{name}} 的来电",
-		"callingTo": "正在呼叫 {{name}}…",
 		"connectingTo": "正在连接 {{name}}…",
 		"reconnectingTitle": "正在重新连接…",
 		"reconnectingLong": "通话保持中，将自动恢复。",
@@ -1078,7 +1348,18 @@
 			"remoteHangup": "已被对方结束",
 			"connectionLost": "连接已断开",
 			"peerGone": "对方已离开",
-			"safetyCap": "无法恢复连接"
+			"safetyCap": "无法恢复连接",
+			"micUnavailable": "麦克风未开启"
+		},
+		"callingLabel": "正在呼叫…",
+		"mic": {
+			"title": "麦克风未开启！",
+			"denied": "浏览器阻止了麦克风——请在网站设置中允许后重新拨打。",
+			"noDevice": "未找到麦克风——请检查连接后重新拨打。",
+			"busy": "无法打开麦克风——可能被其他应用占用。",
+			"unknown": "麦克风未开启——请检查连接和浏览器权限。",
+			"listenOnly": "麦克风未开启——对方听不到你的声音。",
+			"indicator": "麦克风未开启"
 		}
 	},
 	"moderation": {
@@ -1088,15 +1369,15 @@
 		},
 		"banConfirm": "封禁此成员？该成员将失去对频道的访问权限，其内容对其他人隐藏。此操作不可撤销（没有解封功能）。",
 		"markAllViewed": "全部标记为已查看",
-		"statUnviewed": "unviewed",
-		"statTotal": "total",
-		"statBanned": "banned",
-		"filterUnviewed": "Unviewed ({{count}})",
-		"filterAll": "All ({{count}})",
-		"filterReports": "Reports",
-		"filterIgnores": "Ignores",
-		"emptyTitle": "Nothing here",
-		"emptyHint": "Reports and ignores from this channel's members will show up here.",
+		"statUnviewed": "未查看",
+		"statTotal": "总计",
+		"statBanned": "已封禁",
+		"filterUnviewed": "未查看（{{count}}）",
+		"filterAll": "全部（{{count}}）",
+		"filterReports": "举报",
+		"filterIgnores": "屏蔽",
+		"emptyTitle": "这里什么都没有",
+		"emptyHint": "此频道成员的举报和屏蔽将显示在这里。",
 		"newLabel": "新",
 		"fromLabel": "举报人：",
 		"toLabel": "对象：",
@@ -1147,7 +1428,7 @@
 			"other": "{{count}} 个文件 · {{size}}"
 		},
 		"collectionMoreTile": "还有{{count}}个",
-		"editButton": "Edit"
+		"editButton": "编辑"
 	},
 	"recordKind": {
 		"task": "任务",
@@ -1157,11 +1438,11 @@
 		"note": "笔记"
 	},
 	"today": {
-		"title": "Today",
-		"overdueGroup": "Overdue",
-		"todayGroup": "Today",
-		"laterGroup": "Later",
-		"empty": "No open due items."
+		"title": "今天",
+		"overdueGroup": "已逾期",
+		"todayGroup": "今天",
+		"laterGroup": "稍后",
+		"empty": "没有带截止日期的待办事项。"
 	},
 	"markdownToolbar": {
 		"boldAria": "粗体",
@@ -1184,16 +1465,40 @@
 		"codeAria": "代码",
 		"bulletListAria": "项目符号列表",
 		"orderedListAria": "编号列表",
-		"linkPrompt": "请输入链接地址",
-		"linkRejected": "不支持此链接（仅允许 https、http、mailto 和相对地址）"
+		"linkRejected": "不支持此链接：请使用 https、http 或 mailto 地址",
+		"undoAria": "撤销",
+		"redoAria": "重做",
+		"moreAria": "更多格式",
+		"moreTitle": "格式",
+		"toolbarAria": "格式工具栏",
+		"imageAria": "图片",
+		"linkTitle": "链接",
+		"linkUrlLabel": "地址",
+		"linkTextLabel": "文字",
+		"linkRemove": "移除",
+		"linkDone": "完成",
+		"room": {
+			"exit": "退出",
+			"exitAria": "离开安静房间 (Esc)",
+			"focusAria": "聚焦当前段落",
+			"outlineTitle": "文本地图",
+			"outlineEmpty": "标题会显示在这里，点击即可跳转",
+			"fillAria": "已用",
+			"words": {
+				"one": "{{count}} 个词",
+				"few": "{{count}} 个词",
+				"many": "{{count}} 个词",
+				"other": "{{count}} 个词"
+			}
+		}
 	},
 	"channelChat": {
 		"messageLabel": "频道聊天消息",
 		"readOnlyNotice": "只读——订阅后才能在聊天中发言。",
-		"attachFromStorageAria": "Attach file from storage",
-		"placeholder": "Write in the chat…",
-		"emptyTitle": "It's quiet here",
-		"emptyHint": "Write the first message in the channel's chat."
+		"attachFromStorageAria": "从存储中附加文件",
+		"placeholder": "在聊天中输入…",
+		"emptyTitle": "这里还很安静",
+		"emptyHint": "在频道聊天中发送第一条消息。"
 	},
 	"filePicker": {
 		"dialogAria": "选择文件",
@@ -1249,6 +1554,9 @@
 		"filesDone": "文件——完成",
 		"complete": "同步完成"
 	},
+	"identity": {
+		"noProfile": "没有资料 · {{npub}}"
+	},
 	"errors": {
 		"blossomChunkTampered": "Blossom 服务器返回了被篡改的分片 {{chunkIndex}}（摘要不匹配）",
 		"blossomManifestTampered": "Blossom 服务器返回了被篡改的清单（摘要不匹配）",
@@ -1284,32 +1592,34 @@
 		"pairingServerRejected": "服务器拒绝了请求：{{status}}",
 		"postNotFound": "未找到帖子",
 		"relayRejected": "relay 拒绝了发布",
+		"noConnection": "没有连接。什么都没有发出。",
+		"publishTimeout": "服务器没有及时确认发送。没有被记为已发送。",
+		"connectionLost": "连接中断了。服务器没有确认发送。",
 		"selfHostedFingerprintMismatch": "服务器指纹与此前为该地址保存的指纹不同——服务器可能已被替换",
 		"tooManyAttachments": "一次最多只能添加 {{max}} 个文件",
 		"urlNotInList": "该 URL 不在列表中——请先添加",
-		"invalidReactionEmoji": "reaction emoji is not in the allowed set",
-		"invalidReactionTarget": "invalid reaction target type",
-		"onlyAuthorCanEditPost": "only the author can edit the post",
-		"cannotEditDeletedPost": "cannot edit a deleted post",
+		"invalidReactionEmoji": "该表情不能用作回应",
+		"invalidReactionTarget": "回应对象无效",
+		"onlyAuthorCanEditPost": "只有作者可以编辑帖子",
+		"cannotEditDeletedPost": "无法编辑已删除的帖子",
 		"welcomeTooLargeForDeviceCount": "该联系人的设备太多，无法在一条消息中发送邀请。请稍后再试。",
+		"noLiveKeyPackage": "此联系人没有有效的设备密钥——已发布的密钥已过期。请对方打开应用后再试一次。",
+		"welcomeForRetiredKey": "这份邀请是用旧的设备密钥做成的。这台设备打不开它——请重新开始对话。",
+		"noKeyPackage": "这个人还没有发布用于消息的密钥。请对方打开应用后再试一次。",
 		"blobGone": "该文件已不在服务器上（可能已被从服务器释放）。",
 		"fileTooLargeForServer": "“{{name}}”大小为 {{size}}，但服务器只接受不超过 {{max}} 的文件。",
 		"quotaExceeded": "“{{name}}”空间不足：需要 {{need}}，剩余 {{free}}。",
-		"storageReadonly": "存储目前为只读：无法上传新文件，已上传的内容仍可正常打开。"
+		"storageReadonly": "存储目前为只读：无法上传新文件，已上传的内容仍可正常打开。",
+		"postTooLarge": "帖子超过中继上限（{{maxKb}} KB），请缩短"
 	},
 	"quick": {
 		"anonymousNick": "Guest",
-		"exitButton": "退出",
 		"overlayAria": "Quick Connect",
 		"minimizeAria": "Minimize to sidebar",
 		"closeAria": "Close and end the call",
 		"entry": {
 			"title": "Quick Connect",
-			"lead": "A temporary room for text and voice — no registration, no key exchange beforehand. The room disappears on its own once everyone leaves.",
-			"tabsAriaLabel": "How to join",
-			"tabCreate": "Create",
-			"tabJoinLink": "By link",
-			"tabJoinPassword": "By name and password",
+			"lead": "无需注册，现在就和亲近的人说话。你会得到一个链接——发给对方，对方点开，你们就连上了。所有人离开后，对话会自动消失。",
 			"nickLabel": "Name in the room (optional)",
 			"nameLabel": "Room name",
 			"passwordLabel": "Password",
@@ -1317,49 +1627,85 @@
 			"openModeLabel": "Allow entry by name and password",
 			"openModeHintOn": "Anyone who knows the name and password can join.",
 			"openModeHintOff": "Entry is by invite link only.",
-			"createButton": "Create room",
 			"joinButton": "Join",
-			"anonymityNotice": "Entry is always anonymous, even if you're logged into the app — your main account is never revealed. The relay operator sees that the room exists and is active, but not its content."
+			"anonymityNotice": "Entry is always anonymous, even if you're logged into the app — your main account is never revealed. The relay operator sees that the room exists and is active, but not its content.",
+			"startButton": "开始对话",
+			"advancedSummary": "更多选项",
+			"nameOptionalLabel": "名称（可选）",
+			"passwordOptionalLabel": "密码（可选）",
+			"defaultRoomName": "对话",
+			"openModeNeedsBoth": "要允许通过名称和密码进入，请同时设置名称和密码。",
+			"pasteLinkAction": "粘贴链接",
+			"havePasswordAction": "我有名称和密码",
+			"backToStart": "← 返回"
+		},
+		"inviteEntry": {
+			"title": "有人邀请你通话",
+			"lead": "无需注册，在这里直接文字和语音交流。",
+			"leadNamed": "“{{name}}”——无需注册，在这里直接文字和语音交流。",
+			"joinButton": "加入对话",
+			"joining": "正在连接…",
+			"notNow": "暂不",
+			"openInApp": "这台电脑上装了 Ugolok？在应用中打开"
 		},
 		"room": {
 			"titleFallback": "Room",
 			"participantsAriaLabel": "Participants",
 			"participantsTitle": "Participants ({{count}})",
-			"selfMarker": "you",
 			"chatPlaceholder": "Message…",
 			"sendButton": "Send",
-			"copyInviteAria": "Copy invite link",
-			"inviteHint": "房间链接。发给想邀请的人，他们就能通过它加入并在这里聊天。",
-			"inviteCopiedStatus": "Copied",
 			"inviteCopyFailedStatus": "Couldn't copy — select and copy manually",
-			"raceWarning": "Someone else created a room with the same name and password at the same time. This copy is not the primary one.",
-			"reconnectButton": "Reconnect to the primary room",
 			"inVoiceMarker": "in voice",
-			"joinVoiceButton": "Connect",
-			"leaveVoiceButton": "Disconnect",
-			"voiceSectionTitle": "Voice chat",
-			"voiceConnected": "Connected {{count}} of {{max}}",
+			"joinVoiceButton": "开启语音",
+			"leaveVoiceButton": "退出语音",
 			"voiceNoSlots": "All slots taken",
-			"voiceFreeSlots": {
-				"one": "{{count}} slot free out of {{max}}",
-				"few": "{{count}} slots free out of {{max}}",
-				"many": "{{count}} slots free out of {{max}}",
-				"other": "{{count}} slots free out of {{max}}"
-			},
 			"voiceFullError": "The room's voice part is full (maximum participants reached).",
 			"voiceMicDeniedError": "Microphone access wasn't granted. You're still in the room as a listener — chat works as usual.",
 			"voiceJoinError": "Couldn't connect to voice. Check your connection and try again — chat keeps working in the meantime.",
-			"volumeLabel": "Volume",
-			"ephemeralNotice": "Messages aren't saved or loaded on join — anyone who joins later won't see the history. A message sent right when the recipient briefly drops offline is lost for good.",
-			"edgeSilentHint": "can't hear you",
-			"edgeOpeningHint": "connecting…",
-			"edgeRecoveringHint": "reconnecting",
-			"edgeBrokenHint": "can't hear you",
-			"edgeRetryButton": "Reconnect",
-			"edgeAttemptLabel": "attempt {{n}}",
-			"turnUnavailableWarning": "Relay is unavailable; you may not be able to hear everyone",
+			"edgeOpeningHint": "正在连接…",
+			"edgeBrokenHint": "听不到你",
+			"edgeRetryButton": "重试",
 			"enableSoundButton": "Enable sound",
-			"emptyChat": "No messages yet. Send the first one."
+			"emptyChat": "No messages yet. Send the first one.",
+			"aloneTitle": "目前只有你在这里",
+			"aloneHint": "把链接发给你想聊天的人。对方一打开，就会出现在这里。",
+			"copyInviteButton": "复制链接",
+			"shareText": "来聊聊吧——点这个链接：",
+			"peopleCount": {
+				"one": "{{count}} 人",
+				"few": "{{count}} 人",
+				"many": "{{count}} 人",
+				"other": "{{count}} 人"
+			},
+			"inVoiceCount": {
+				"one": "语音中 {{count}} 人",
+				"few": "语音中 {{count}} 人",
+				"many": "语音中 {{count}} 人",
+				"other": "语音中 {{count}} 人"
+			},
+			"subtitleAlone": "目前只有你",
+			"subtitleWithVoice": "{{people}} · {{voice}}",
+			"inviteButton": "邀请",
+			"linkCopied": "链接已复制",
+			"minimizeAria": "最小化窗口，对话继续",
+			"endButton": "结束",
+			"endConfirmTitle": "结束对话？",
+			"endConfirmText": "消息将会消失，无法恢复。",
+			"endConfirmYes": "结束",
+			"endConfirmStay": "留下",
+			"noticeRace": "有人在同一时刻发起了相同的对话。请切换到主对话，和大家在一起。",
+			"noticeRaceAction": "切换",
+			"noticeOffline": "连接已断开。恢复后消息会继续发送。",
+			"noticeConnecting": "正在连接对话…",
+			"noticeRelayVoice": "你的声音可能无法传给部分人：他们的网络阻止了连接。",
+			"ephemeralShort": "消息不会保存在任何地方。",
+			"ephemeralMore": "后来加入的人看不到这些消息。",
+			"selfName": "你",
+			"sendLinkButton": "发送链接",
+			"joiningVoice": "正在连接…",
+			"micButton": "麦克风",
+			"micOffButton": "麦克风已关闭",
+			"noticeAudioBlocked": "浏览器阻止了其他人的声音。"
 		},
 		"errors": {
 			"createFailed": "Couldn't create the room. Check your connection and try again.",
@@ -1403,14 +1749,20 @@
 		"metrics": {
 			"ms": "{{n}} 毫秒",
 			"noAnswer": "无响应",
+			"noAnswerWithin": "{{s}} 秒内无响应",
 			"unknown": "未知",
 			"relays": "最快中继 · {{total}} 个中有 {{online}} 个在线",
 			"deviceOf": "设备已用，共 {{total}}",
 			"ofTotal": "{{used}} / {{total}}",
 			"deviceNoQuota": "设备已用",
-			"storageUnknown": "—",
-			"storageServerHint": "文件服务器已用",
-			"problems": "需要关注"
+			"problems": "需要关注",
+			"titleLink": "连接",
+			"titleServices": "服务",
+			"titleDevice": "空间",
+			"titleProblems": "注意",
+			"servicesOk": "{{ok}} / {{total}}",
+			"openJournal": "日志 ›",
+			"openJournalAria": "打开状态日志：{{area}}"
 		},
 		"engine": {
 			"crypto": "加密",
@@ -1424,19 +1776,278 @@
 			"transport": "中继与同步"
 		},
 		"trace": {
-			"title": "Call tracing",
-			"hint": "Detailed record of call events (ICE, TURN, signaling) — for diagnosing dropped calls. No message content or private keys are recorded.",
-			"enable": "Start recording",
-			"recording": "Recording",
-			"notRecording": "Not recording",
-			"recordsCount": "Records: {{count}}",
-			"recordsEmpty": "No records yet",
+			"title": "通话追踪",
+			"hint": "通话事件（ICE、TURN、信令）的详细记录，用于诊断掉线问题。不会记录消息内容和私钥。",
+			"enable": "开始记录",
+			"recording": "正在记录",
+			"notRecording": "未在记录",
+			"recordsCount": "记录数：{{count}}",
+			"recordsEmpty": "暂无记录",
 			"period": "{{from}} — {{to}}",
-			"download": "Download file",
-			"copy": "Copy to clipboard",
-			"copied": "Copied",
-			"share": "Share",
-			"clear": "Clear recording"
+			"download": "下载文件",
+			"downloadChain": "下载通知和通话记录",
+			"chainHint": "手机上的通话和通知判断记录始终在写。不必打开通话追踪。",
+			"copy": "复制到剪贴板",
+			"copied": "已复制",
+			"share": "分享",
+			"clear": "清除记录",
+			"disable": "停止记录"
+		},
+		"selfCheck": {
+			"eventIdVector": "validateEventId：已知测试向量未通过",
+			"eventIdTamper": "validateEventId：未检测到内容篡改",
+			"mergeIdempotent": "mergeEvent：幂等性被破坏",
+			"lwwTiebreak": "lwwWinner：按 id 的平局判定错误",
+			"enqueueMissing": "enqueue：listPending 中找不到该条目",
+			"markSentPending": "markSent：条目仍在 listPending 中",
+			"nip06Priv": "mnemonicToPrivateKey：NIP-06 测试向量不匹配（privKey）",
+			"nip06Pub": "getPublicKey：NIP-06 测试向量不匹配（pubKey）",
+			"masterSecret": "deriveMasterSecret：结果不确定",
+			"dbKeyLength": "deriveDbKey：密钥长度错误",
+			"opaqueDTag": "opaqueDTag：检查未通过",
+			"keystoreRoundtrip": "密钥库：解密出的密钥与原始密钥不一致",
+			"signVerify": "sign/verify：有效事件未通过验证",
+			"verifyTamper": "verify：未检测到篡改",
+			"nip44Roundtrip": "nip44：往返结果不一致",
+			"nip59Kind": "nip59：封装不是 kind 1059",
+			"nip59Unwrap": "nip59：解封结果不一致",
+			"batchVerify": "batchVerify：结果错误 {{results}}",
+			"fileCrypto": "file-crypto：解密后的文件逐字节不一致",
+			"connTimeout": "连接未能及时进入预期状态（当前：“{{state}}”）",
+			"relayRejected": "relay 拒绝了发布（地址不在白名单中？）",
+			"bootstrapCount": "初始加载找到 {{found}} 个事件，预期 2 个",
+			"syncNotConfirmed": "同步未确认已追上 relay",
+			"okNip06": "NIP-06 测试向量",
+			"okKeys": "密钥派生与密钥库",
+			"okWorker": "batchVerify（工作线程）、文件加密"
+		},
+		"status": {
+			"checking": "检查中…",
+			"okDetail": "正常（{{detail}}）",
+			"error": "错误：{{message}}",
+			"unsupported": "不支持",
+			"skippedDev": "已跳过（开发版本）",
+			"nativeShell": "不适用（原生应用）",
+			"dbOpen": "已打开，表数量：{{count}}",
+			"swState": {
+				"active": "已激活",
+				"installing": "安装中",
+				"waiting": "等待中"
+			},
+			"swNotRegistered": "未注册",
+			"swRegistered": "已注册（{{state}}）",
+			"cacheReady": "{{name}}，已缓存文件：{{count}}",
+			"cacheEmpty": "缓存 {{name}} 已创建但为空",
+			"cacheTimeout": "缓存未能按时创建",
+			"notRun": "尚未运行",
+			"connecting": "正在连接…",
+			"publishing": "正在发布个人资料和中继列表…",
+			"bootstrap": "正在初始加载…",
+			"syncing": "正在同步…",
+			"transportOk": "正常（中继 {{relay}}，已加载事件：{{added}}，同步已确认）"
+		},
+		"units": {
+			"b": "B",
+			"kb": "KB",
+			"mb": "MB",
+			"gb": "GB"
+		},
+		"delivery": {
+			"title": "消息投递",
+			"hint": "私信发送和接收步骤的日志以及队列快照，用于查明消息为何卡住。不会记录消息正文。",
+			"download": "下载日志",
+			"snapshot": "状态快照（JSON）",
+			"undeliverable": {
+				"one": "{{count}} 条消息始终未送达（缓冲区过期，一次也没有成功）——详情见状态快照。",
+				"few": "{{count}} 条消息始终未送达（缓冲区过期，一次也没有成功）——详情见状态快照。",
+				"many": "{{count}} 条消息始终未送达（缓冲区过期，一次也没有成功）——详情见状态快照。",
+				"other": "{{count}} 条消息始终未送达（缓冲区过期，一次也没有成功）——详情见状态快照。"
+			}
+		},
+		"copyReportDone": "报告已复制",
+		"copyReportFailed": "无法复制",
+		"connStatus": "状态：{{status}}",
+		"transport": {
+			"offline": "离线",
+			"switching": "正在切换中继",
+			"connecting": "正在连接",
+			"reconnecting": "连接已断开，正在重连",
+			"logging-in": "正在登录",
+			"login-interrupted": "登录中断，将自动重试",
+			"syncing": "正在同步",
+			"sending": "在线，正在发送队列",
+			"online": "在线"
+		},
+		"bootLogAt": "+{{s}} 秒",
+		"tabsAria": "诊断分区",
+		"tabs": {
+			"overview": "概览",
+			"journal": "状态日志"
+		},
+		"journal": {
+			"now": "当前",
+			"zone": "本地时间，{{zone}}",
+			"empty": "暂无状态变化，有变化时会显示在这里。",
+			"filterAria": "显示哪些状态机",
+			"all": "全部",
+			"notChecked": "尚未检查",
+			"noPeers": "无人连接",
+			"entries": {
+				"one": "{{count}} 次变化",
+				"few": "{{count}} 次变化",
+				"many": "{{count}} 次变化",
+				"other": "{{count}} 次变化"
+			},
+			"peers": {
+				"one": "{{count}} 位对方",
+				"few": "{{count}} 位对方",
+				"many": "{{count}} 位对方",
+				"other": "{{count}} 位对方"
+			},
+			"source": {
+				"relay": "中继",
+				"login": "登录",
+				"outbox": "队列",
+				"status": "总体",
+				"health": "服务"
+			},
+			"state": {
+				"relay": {
+					"disconnected": "未连接",
+					"switching": "切换中",
+					"connecting": "连接中",
+					"connected": "已连接",
+					"reconnecting": "重连中"
+				},
+				"login": {
+					"locked": "未登录",
+					"logging-in": "登录中",
+					"ready": "已登录",
+					"login-interrupted": "已中断"
+				},
+				"outbox": {
+					"idle": "空闲",
+					"sending": "发送中",
+					"waiting-for-connection": "等待连接"
+				},
+				"health": {
+					"checking": "检查中",
+					"ok": "正常",
+					"bad": "无响应"
+				},
+				"quick": {
+					"opening": "连接中",
+					"live": "语音进行中",
+					"recovering": "恢复中",
+					"broken": "已断开",
+					"closed": "已结束",
+					"quiet": "无提示",
+					"connecting": "“正在连接…”",
+					"lost": "“听不到你”"
+				}
+			},
+			"why": {
+				"relay": {
+					"attach": "与中继建立新连接",
+					"switch": "更换中继或重新登录",
+					"stop": "已退出账号",
+					"up": "中继已响应",
+					"down": "连接中断，正在重试",
+					"closed": "套接字已关闭（{{code}}）",
+					"closedMeaning": "套接字已关闭（{{code}}：{{meaning}}）"
+				},
+				"login": {
+					"begin": "开始登录",
+					"ready": "登录完成",
+					"failed": "登录未完成：连接中断或中继无响应",
+					"resume": "连接已恢复，继续登录",
+					"reset": "会话已重置",
+					"failedTimeout": "登录未完成——中继未及时响应",
+					"failedNetwork": "登录未完成——与中继的连接中断",
+					"failedError": "登录未完成——发生错误（详情见报告）"
+				},
+				"outbox": {
+					"sending": "正在发送队列",
+					"waiting": "无连接，等待中，不消耗发送次数",
+					"linkUp": "连接已恢复，正在发送",
+					"done": "队列处理完成",
+					"stop": "会话已重置"
+				},
+				"health": {
+					"ok": "{{ms}} 毫秒内响应",
+					"bad": "连续多次无响应",
+					"checking": "重新检查"
+				},
+				"quick": {
+					"live": "语音正常",
+					"recovering": "与对方的连接变弱，正在恢复",
+					"broken": "连接已断开，稍后重连",
+					"reopen": "正在重连，第 {{count}} 次",
+					"retry": "已点击“重试”",
+					"closed": "对方已离开或通话结束",
+					"view": {
+						"quiet": "参与者列表中无提示",
+						"connecting": "参与者列表显示“正在连接…”",
+						"lost": "参与者列表显示“听不到你”和“重试”"
+					}
+				}
+			},
+			"closeCode": {
+				"c1000": "正常关闭",
+				"c1001": "服务器或标签页正在关闭",
+				"c1006": "未正常关闭即断开（网络）",
+				"c1008": "被中继策略拒绝",
+				"c1011": "服务器错误"
+			}
+		},
+		"serverStorage": "文件服务器上",
+		"advancedSummary": "高级",
+		"routes": {
+			"title": "中继地址",
+			"hint": "应用会先尝试主地址，无响应时切换到备用地址。",
+			"viaPrimary": "正通过主地址连接",
+			"viaBackup": "正通过备用地址连接",
+			"notConnected": "当前未连接",
+			"primary": "主",
+			"backup": "备用",
+			"state": {
+				"active": "使用中",
+				"ok": "可用",
+				"cooldown": "失败后暂停",
+				"failed": "最近失败",
+				"unknown": "尚未检查"
+			},
+			"checkAll": "检查所有地址",
+			"resetMemory": "清除已记住的地址",
+			"noReply": "无响应"
+		},
+		"config": {
+			"title": "配置",
+			"hint": "连接服务器的设置，已通过数字签名验证。",
+			"status": {
+				"ok": "签名已验证",
+				"stale": "签名已过期，宽限期内",
+				"error": "无法更新，正在使用已保存的副本",
+				"unsigned": "未签名文件（过渡模式）",
+				"none": "未收到配置"
+			},
+			"source": {
+				"label": "来源",
+				"origin": "本站",
+				"mirror": "镜像",
+				"cache": "已保存的副本",
+				"seed": "内置于应用",
+				"flat": "站点文件（无签名）",
+				"none": "无"
+			},
+			"version": "版本",
+			"issued": "签发",
+			"expires": "有效期至",
+			"key": "密钥",
+			"clockHint": "设备时钟似乎不准，请检查日期和时间。",
+			"restartNote": "新配置将在重启后生效。",
+			"refresh": "更新配置",
+			"refreshing": "更新中…"
 		}
 	},
 	"storage": {
@@ -1573,7 +2184,84 @@
 			"uploading": "正在上传附件 · {{percent}}%",
 			"publishing": "正在发布…",
 			"sending": "正在发送…",
-			"saving": "正在保存…"
+			"saving": "正在保存…",
+			"preparing": "准备中… · {{percent}}%",
+			"sendingBytes": "正在发送 {{done}} / {{total}}",
+			"finishing": "即将完成…"
 		}
+	},
+	"download": {
+		"title": "下载 Ugolok",
+		"versionLine": "版本 {{version}}，发布于 {{date}}",
+		"unavailable": "此服务器的安装文件尚未发布。Ugolok 可以直接在浏览器中使用——下面介绍如何把它添加到手机或电脑上。",
+		"filesMissing": "此系统的文件尚未发布。请在浏览器中打开 Ugolok——无需安装也能使用。",
+		"forYourDevice": "适合你的设备",
+		"otherSystems": "其他系统",
+		"checksumTitle": "校验文件（SHA-256）",
+		"checksumHint": "想确认文件没有被篡改，请将它的 SHA-256 指纹与这里显示的进行比对。",
+		"button": {
+			"android": "下载 Android 版 · {{size}}",
+			"windows": "下载 Windows 版 · {{size}}",
+			"macos": "下载 Mac 版 · {{size}}",
+			"linuxAppImage": "AppImage · {{size}}",
+			"linuxDeb": ".deb 软件包 · {{size}}"
+		},
+		"platform": {
+			"android": {
+				"title": "Android",
+				"note": "APK 文件——Ugolok 不在 Google Play 上，需要直接安装。",
+				"step1": "点击“下载”，等待下载完成。",
+				"step2": "从通知栏或“下载”文件夹打开文件。",
+				"step3": "如果手机询问，请允许从此来源安装并点击“安装”。如果 Google Play 保护机制提示未知应用，请点击“仍然安装”。"
+			},
+			"windows": {
+				"title": "Windows",
+				"note": "Windows 10 和 11，64 位。",
+				"step1": "下载安装程序并运行。",
+				"step2": "如果出现“Windows 已保护你的电脑”，点击“更多信息”，再点击“仍要运行”。对没有付费签名的程序，Windows 都会这样提示。",
+				"step3": "按照安装程序完成安装——Ugolok 会出现在开始菜单中。"
+			},
+			"macos": {
+				"title": "Mac",
+				"note": "仅适用于搭载 Apple 芯片的 Mac（M1 及更新机型）。",
+				"step1": "打开文件，将 Ugolok 拖到“应用程序”文件夹。",
+				"step2": "首次打开时，Mac 会提示无法验证开发者——点击“完成”。",
+				"step3": "打开“系统设置”→“隐私与安全性”，向下滚动并点击“仍要打开”。"
+			},
+			"linux": {
+				"title": "Linux",
+				"note": "64 位（x86_64）。",
+				"step1": "AppImage：允许文件运行（属性 →“允许作为程序执行”或 chmod +x），然后打开。",
+				"step2": "Debian、Ubuntu 等：用 sudo apt install ./文件名.deb 安装软件包"
+			},
+			"ios": {
+				"title": "iPhone 和 iPad",
+				"note": "没有单独的应用：Ugolok 在 Safari 中运行，可以像普通图标一样添加到主屏幕。",
+				"step1": "在 Safari 中打开 {{site}}。",
+				"step2": "点击“共享”——带向上箭头的方框。",
+				"step3": "选择“添加到主屏幕”，然后点击“添加”。"
+			},
+			"web": {
+				"title": "在浏览器中",
+				"note": "在 Chrome、Edge、Firefox 和 Safari 中无需安装即可使用——电脑和手机都行。",
+				"installButton": "从浏览器安装",
+				"step1": "直接打开 {{site}}——无需安装任何东西。",
+				"step2": "想要图标：在 Chrome 或 Edge 中打开 ⋮ 菜单，选择“安装应用”（手机上是“添加到主屏幕”）。"
+			}
+		}
+	},
+	"bootLog": {
+		"start": "启动，构建 {{hash}}",
+		"dbOpen": "数据库已打开，架构 {{schema}}",
+		"swRegistered": "离线模式就绪（Service Worker 已注册）",
+		"keysDecrypted": "密钥已解密",
+		"relayConnected": "中继：已连接",
+		"relayLost": "中继：连接已断开",
+		"syncDone": "同步完成",
+		"turnNoCreds": "TURN：无凭据，通话仅使用 STUN",
+		"syncNoEose": "同步：中继在 {{ms}} 毫秒内未响应，视为已同步",
+		"bootstrapNoEose": "初始加载：中继在 {{ms}} 毫秒内未响应，使用已收到的事件继续（{{count}}）",
+		"configLoadFailed": "平台设置加载失败，使用内置默认值：{{message}}",
+		"resumeSourcesFailed": "未能接入“连接已恢复”信号：{{message}}"
 	}
 }

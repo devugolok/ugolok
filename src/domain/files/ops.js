@@ -3,7 +3,8 @@
 // значения от вызывающей стороны (см. CONTRACTS.md: генерация случайности —
 // эффект, здесь недопустим). Предусловия — §4 TASK.md/MATH.md, ровно источник
 // unit-тестов tree-ops.test.js.
-import { TRASH_ID, liveChildrenOf, nameOwnerInDir } from "./tree.js";
+import { TRASH_ID, nameOwnerInDir, walkLiveNodes } from "./tree.js";
+import { timeFields, carriedTimes, copiedTimes } from "./node-times.js";
 
 // key/params (этап 65, i18n доменных ошибок) — опциональны, для UI-рендера
 // через errorMessage()/t(); code — как раньше, для программной проверки
@@ -28,19 +29,17 @@ function nameFree(S, parentId, name, excludeId = null) {
 }
 
 // d ∉ subtree(n): восхождением от d, а не спуском по n (ALGO.MD §7) — O(D),
-// не O(|subtree|). Предел — "жёсткий" щит от бесконечного цикла на уже
-// испорченном сыром S (ремонт ещё не применён); НЕ бросает при превышении —
-// предусловие обязано быть тотальной функцией даже на нарушенном I-ACYCLIC
-// состоянии (DESIGN.md, "Этап 53, И1").
+// не O(|subtree|). Предел — щит от бесконечного цикла на уже испорченном
+// сыром S. На исчерпании это не «предка нет»: цель считается внутри,
+// move отказывает. Иначе папка глубже предела переезжает в своё поддерево.
 // Экспортирована (этап 53 И7-довесок, drag-and-drop): §7 TASK.md п.211
-// требует ЖИВУЮ проверку d∉subtree(n) "на каждый кадр наведения" — UI
-// подсвечивает недопустимую цель ДО drop, не только ловит PreconditionError
-// постфактум. Поведение move() не меняется — чистое добавление экспорта.
-const ASCEND_LIMIT = 128;
+// требует ЖИВУЮ проверку d∉subtree(n) "на каждый кадр наведения".
+export const ASCEND_LIMIT = 128;
 export function targetInsideSubtree(S, n, d) {
 	let cur = d;
 	let steps = 0;
-	while (cur !== null && cur !== undefined && steps < ASCEND_LIMIT) {
+	while (cur !== null && cur !== undefined) {
+		if (steps >= ASCEND_LIMIT) return true;
 		if (cur === n) return true;
 		const node = S.nodes.get(cur);
 		if (!node) return false;
@@ -50,11 +49,11 @@ export function targetInsideSubtree(S, n, d) {
 	return false;
 }
 
-export function createFolder(S, parentId, name, newId, label) {
+export function createFolder(S, parentId, name, newId, label, times = null) {
 	if (!nameFree(S, parentId, name)) {
 		return new PreconditionError("NAME_TAKEN", `Имя "${name}" уже занято в этой папке`, "errors.nameTakenInFolder", { name });
 	}
-	return { type: "create", id: newId, kind: "dir", blob: null, parentId, name, origin: null, label };
+	return { type: "create", id: newId, kind: "dir", blob: null, parentId, name, origin: null, label, ...timeFields(times ?? {}) };
 }
 
 // Узел-файл — та же проверка имени, что у папки; blob — дайджест манифеста
@@ -64,12 +63,12 @@ export function createFolder(S, parentId, name, newId, label) {
 // Этап 57 — fileKeyHex (необязательный) едет ВНУТРИ уже NIP-44-самошифрованного
 // журнала операций (sync.js) — второе устройство того же владельца иначе видит
 // digest, но никогда не сможет расшифровать содержимое (найдено живой проверкой).
-export function createFile(S, parentId, name, newId, blob, label, origin = null, fileKeyHex = null, mime = null) {
+export function createFile(S, parentId, name, newId, blob, label, origin = null, fileKeyHex = null, mime = null, times = null) {
 	if (!nameFree(S, parentId, name)) {
 		return new PreconditionError("NAME_TAKEN", `Имя "${name}" уже занято в этой папке`, "errors.nameTakenInFolder", { name });
 	}
 	const fileKey = fileKeyHex !== undefined && fileKeyHex !== null ? { fileKey: fileKeyHex } : {};
-	return { type: "create", id: newId, kind: "file", blob, parentId, name, origin, label, mime, ...fileKey };
+	return { type: "create", id: newId, kind: "file", blob, parentId, name, origin, label, mime, ...fileKey, ...timeFields(times ?? {}) };
 }
 
 export function rename(S, id, name, label) {
@@ -98,17 +97,12 @@ export function move(S, id, newParentId, label) {
 // то, что делает функцию тотальной, а не PreconditionError.
 // newIds: Map<исходный NodeId, новый NodeId> — по ВСЕМУ поддереву n
 // (включая сам n), сгенерировано вызывающей стороной (случайность — эффект).
-export function copy(S, n, destId, newIds, label) {
+// now (мс) — копия «попала ко мне» сейчас (addedAt), modifiedAt оригинала едет как есть.
+export function copy(S, n, destId, newIds, label, now = null) {
 	// Снимок поддерева n по СЫРЫМ (не проецированным) live-указателям par —
 	// §3.2 MATH.md: копирование — биекция на снимке, независимая от того,
 	// что случится с оригиналом дальше.
-	const subtreeIds = [];
-	const stack = [n];
-	while (stack.length > 0) {
-		const cur = stack.pop();
-		subtreeIds.push(cur);
-		for (const id of liveChildrenOf(S, cur)) stack.push(id);
-	}
+	const subtreeIds = walkLiveNodes(S, [n]).map((item) => item.id);
 
 	const rootOriginal = S.nodes.get(n);
 	let rootName = rootOriginal.name.value;
@@ -138,6 +132,7 @@ export function copy(S, n, destId, newIds, label) {
 			name,
 			origin: node.origin.value,
 			label,
+			...(now === null ? carriedTimes({ modifiedAt: node.modifiedAt }) : copiedTimes(node, now)),
 		});
 	}
 	return ops;

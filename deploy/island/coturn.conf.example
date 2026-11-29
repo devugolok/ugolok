@@ -1,17 +1,24 @@
-# prod coturn for ugolok.tech — host network, small UDP range.
+# prod coturn for ugolok.tech — host network, полный UDP-диапазон 49152–65535.
 # Скопировать в coturn.conf и подставить пароль. chmod 644:
-# образ coturn/coturn запускается не от root, иначе -c молча падает в no-auth
-# и default 49152-65535 (UFW режет, Chromium: "TURN appears to be broken").
+# образ coturn/coturn запускается не от root, иначе -c молча падает в no-auth.
+#
+# Синхронизировано с продом 2026-10-22 (одобренная настройка). Вне этого файла на VPS нужно:
+#   1. UFW пропускает весь диапазон relay-портов (network_mode: host, docker порты не
+#      пробрасывает; закрытый диапазон = Chromium «TURN appears to be broken»):
+#        ufw allow 49152:65535/udp
+#   2. Буферы UDP ядра — /etc/sysctl.d/90-ugolok-turn.conf (применить: sysctl --system):
+#        net.core.rmem_max = 16777216
+#        net.core.wmem_max = 16777216
+#        net.core.netdev_max_backlog = 5000
 listening-ip=130.17.31.118
 relay-ip=130.17.31.118
 external-ip=130.17.31.118
 listening-port=3478
-# Диапазон согласован с квотой: устойчивая полная комната 7×6×2 = 84 UDP-аллокации;
-# 261 порт (49160–49420) ≈ 3 таких комнаты. Уже этого порта, не user-quota, —
-# жёсткий потолок UDP-relay. Открыть тот же диапазон в UFW на VPS
-# (network_mode: host, docker порты не пробрасывает).
-min-port=49160
-max-port=49420
+# Полный стандартный диапазон (16384 порта): раньше было 49160–49420 (261 порт ≈ 3 полные
+# комнаты 7×6×2 = 84 UDP-аллокации) — узкий диапазон и был жёстким потолком UDP-relay.
+# Тот же диапазон должен быть открыт в UFW (см. шапку).
+min-port=49152
+max-port=65535
 fingerprint
 use-auth-secret
 static-auth-secret=CHANGE_ME
@@ -22,6 +29,9 @@ no-dtls
 no-tlsv1
 no-tlsv1_1
 no-multicast-peers
+# no-loopback-peers в coturn 4.6 устарел (deprecated: предупреждение в журнале при старте);
+# loopback и так закрыт явным denied-peer-ip=127.0.0.0-127.255.255.255 и ::1 ниже.
+# Строку можно убрать при следующей правке прода.
 no-loopback-peers
 # TURN — это релей: любой держатель кредов (креды публичные — раздаёт
 # turncreds-server без проверки личности, этап 6) может попросить coturn
@@ -55,12 +65,14 @@ denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
 # (media-controller.js doIceRestart); lifetime coturn должен быть короче
 # каденции рестартов, иначе квота снова упрётся в висящие refresh.
 # total-quota = user-quota × MAX_VOICE_PARTICIPANTS × комнат.
-# 48 × 7 × 3 = 1008. Реальный потолок UDP — диапазон портов (~261), не эта цифра;
-# 1008 оставляет запас на TLS-аллокации turns: и пересечение рестартов.
-total-quota=1008
-user-quota=48
+# Было 48 / 1008 (под узкий диапазон 261 порт). Прод с 2026-10-22: user-quota=200 —
+# запас над расчётными 48 (несколько вкладок/устройств одного пользователя, висящие
+# refresh при частых рестартах), total-quota=2000 — ~10 одновременных полных комнат;
+# порт-диапазон 49152–65535 больше не ограничивает раньше квоты.
+total-quota=2000
+user-quota=200
 max-bps=1000000
-# AUDIT-EGOROD J1: без verbose — журнал не копит пары IP звонящих и их трафик
+# AUDIT-EGOROD J1: без verbose (на проде тоже убран 2026-10-22) — журнал не копит пары IP звонящих и их трафик
 # дольше необходимого для диагностики (включать точечно на время разбора).
 log-file=stdout
 simple-log

@@ -1,6 +1,8 @@
 import { Fragment } from "preact";
+import IconCross from "../icons/cross.jsx";
 import { useState, useEffect, useRef } from "preact/hooks";
 import { shortPubkey } from "../format.js";
+import { personLabel } from "../person-label.js";
 import { currentUser, privKeySig, dbKeySig } from "../signals/auth.js";
 import { ensureConnected, publish, fetchProfiles, refreshLiveProfileSubscription, refreshGroupMessageSubscription } from "../signals/transport.js";
 import { openChat, place } from "../signals/place.js";
@@ -51,6 +53,7 @@ import PermissionEditor from "../components/permission-editor.jsx";
 import UserCard from "../components/user-card.jsx";
 import Screen from "../components/screen.jsx";
 import { t, errorMessage } from "../signals/i18n.js";
+import Avatar from "../components/avatar.jsx";
 
 // F-CT-04: показывает никнейм/аватар/био контакта, если профиль уже подтянут
 // (см. ensureProfilesFetched), иначе — усечённый npub как раньше. onClick, если
@@ -66,7 +69,8 @@ import { t, errorMessage } from "../signals/i18n.js";
 // вместе с этим — здесь он больше никогда не был true.
 export function ContactIdentity({ pubkey, onClick, unreadCount }) {
 	const profile = profiles.value[pubkey];
-	const displayName = profile?.name || shortPubkey(pubkey);
+	const label = personLabel(pubkey, profile);
+	const displayName = label.text;
 
 	// Аватар — в <figure> (самостоятельная медиа-единица: фото ЛИБО
 	// буква-заглушка, оба варианта — форма представления личности, не
@@ -75,13 +79,7 @@ export function ContactIdentity({ pubkey, onClick, unreadCount }) {
 	// канала в .ch-card (discovery.jsx), эта дорожка не задета.
 	const avatar = (
 		<figure class="contact-avatar-figure rigid">
-			{profile?.picture ? (
-				<img src={profile.picture} alt="" width="40" height="40" class="contact-avatar" />
-			) : (
-				<div aria-hidden="true" class="contact-avatar contact-avatar-fallback row" style={{ "--align": "center", justifyContent: "center" }}>
-					{(displayName || "?").trim().charAt(0).toUpperCase()}
-				</div>
-			)}
+			<Avatar src={profile?.picture} name={displayName} size="m" />
 		</figure>
 	);
 
@@ -90,7 +88,7 @@ export function ContactIdentity({ pubkey, onClick, unreadCount }) {
 	// стилистикой). .grow — ест остаток строки (аватар рядом — .rigid).
 	const text = (
 		<div class="contact-info stack grow" style={{ "--gap": "var(--space-3xs)" }}>
-			<span class={profile?.name ? undefined : "contact-identity-npub"}>
+			<span class={label.isNpub ? "contact-identity-npub" : undefined}>
 				{displayName}
 				{/* Список чатов (chat.jsx) — непрочитанные этого собеседника в квадратных
 				    скобках рядом с именем (пользователь), вместо отдельного бейджа справа. */}
@@ -293,7 +291,7 @@ export default function Contacts() {
 			title={requestsOnly ? t("shell.navRequests") : t("nav.contacts")}
 			actions={
 				requestsOnly ? undefined : (
-					<button type="button" class="btn-soft" aria-expanded={showAdd} onClick={() => setShowAdd((v) => !v)}>
+					<button type="button" class="btn btn--secondary" aria-expanded={showAdd} onClick={() => setShowAdd((v) => !v)}>
 						{t("common.add")}
 					</button>
 				)
@@ -312,9 +310,9 @@ export default function Contacts() {
 				)}
 
 				{!requestsOnly && (
-				<div class="search-field row">
+				<div class="search">
 					<IconMagnifyingGlass aria-hidden="true" />
-					<input type="search" aria-label={t("shell.searchLabel")} placeholder={t("shell.searchPlaceholder")} value={query} onInput={(e) => setQuery(e.currentTarget.value)} />
+					<input type="search" class="search__input" aria-label={t("shell.searchLabel")} placeholder={t("shell.searchPlaceholder")} value={query} onInput={(e) => setQuery(e.currentTarget.value)} />
 				</div>
 				)}
 
@@ -363,10 +361,10 @@ export default function Contacts() {
 												value={renameValue}
 												onInput={(e) => setRenameValue(e.currentTarget.value)}
 											/>
-											<button type="submit" disabled={busy}>
+											<button class="btn btn--secondary" type="submit" disabled={busy}>
 												{t("common.save")}
 											</button>
-											<button type="button" class="btn--ghost" onClick={() => setRenamingGroupId(null)}>
+											<button type="button" class="btn btn--secondary" onClick={() => setRenamingGroupId(null)}>
 												{t("common.cancel")}
 											</button>
 										</form>
@@ -427,7 +425,7 @@ export default function Contacts() {
 								value={newGroupName}
 								onInput={(e) => setNewGroupName(e.currentTarget.value)}
 							/>
-							<button type="submit" disabled={busy}>
+							<button class="btn btn--secondary" type="submit" disabled={busy}>
 								<IconPlus /> {t("common.add")}
 							</button>
 						</form>
@@ -458,7 +456,8 @@ export default function Contacts() {
 								const memberOfGroups = groupsForContact(pubkey);
 								const isExpanded = expandedPubkey === pubkey;
 								const profile = profiles.value[pubkey];
-								const displayName = profile?.name || shortPubkey(pubkey);
+								const label = personLabel(pubkey, profile);
+								const displayName = label.text;
 								return (
 									<Fragment key={pubkey}>
 										<UserCard
@@ -468,14 +467,14 @@ export default function Contacts() {
 											metaInside
 											avatarUrl={profile?.picture}
 											name={displayName}
-											nameIsNpub={!profile?.name}
+											nameIsNpub={label.isNpub}
 											bio={profile?.about}
 											bioLines={2}
 											onOpen={() => setCardPubkey(pubkey)}
 											openLabel={t("contacts.card.openAria", { name: displayName })}
 											actions={
 												<>
-													<button type="button" class="contact-chat" onClick={() => openChat(pubkey, { backTo: { kind: "people" } })} aria-label={t("contacts.openChatAria", { name: displayName })}>
+													<button type="button" class="icon-btn contact-chat" onClick={() => openChat(pubkey, { backTo: { kind: "people" } })} aria-label={t("contacts.openChatAria", { name: displayName })}>
 														<IconChatBubble />
 													</button>
 													<ActionsMenu label={t("channel.comment.moreActionsAria", { name: displayName })}>
@@ -525,7 +524,7 @@ export default function Contacts() {
 																	)
 																}
 															>
-																×
+																<IconCross class="icon" aria-hidden="true" />
 															</button>
 														</span>
 													))}
@@ -576,7 +575,8 @@ export default function Contacts() {
 							<ul role="list" class="ucard-list ucard-list--divided stack">
 								{incomingRequests.value.map((req) => {
 									const profile = profiles.value[req.peerPubkey];
-									const displayName = profile?.name || shortPubkey(req.peerPubkey);
+									const label = personLabel(req.peerPubkey, profile);
+									const displayName = label.text;
 									return (
 										<UserCard
 											as="li"
@@ -584,15 +584,15 @@ export default function Contacts() {
 											variant="row"
 											avatarUrl={profile?.picture}
 											name={displayName}
-											nameIsNpub={!profile?.name}
+											nameIsNpub={label.isNpub}
 											bio={profile?.about}
 											bioLines={2}
 											actions={
 												<>
-													<button type="button" class="btn--ghost btn--good" disabled={busy} onClick={() => handleAcceptContactRequest(req.peerPubkey)}>
+													<button type="button" class="btn btn--secondary" disabled={busy} onClick={() => handleAcceptContactRequest(req.peerPubkey)}>
 														{t("contacts.acceptButton")}
 													</button>
-													<button type="button" disabled={busy} onClick={() => handleRejectContactRequest(req.peerPubkey)}>
+													<button class="btn btn--quiet" type="button" disabled={busy} onClick={() => handleRejectContactRequest(req.peerPubkey)}>
 														{t("contacts.rejectButton")}
 													</button>
 												</>
@@ -626,7 +626,8 @@ export default function Contacts() {
 									<ul role="list" class="ucard-list ucard-list--divided stack">
 										{outgoingRequests.value.map((req) => {
 											const profile = profiles.value[req.peerPubkey];
-											const displayName = profile?.name || shortPubkey(req.peerPubkey);
+											const label = personLabel(req.peerPubkey, profile);
+											const displayName = label.text;
 											return (
 												<UserCard
 													as="li"
@@ -634,11 +635,11 @@ export default function Contacts() {
 													variant="row"
 													avatarUrl={profile?.picture}
 													name={displayName}
-													nameIsNpub={!profile?.name}
+													nameIsNpub={label.isNpub}
 													bio={profile?.about}
 													bioLines={2}
 													actions={
-														<button type="button" disabled={busy} onClick={() => runRowAction(() => cancelContactRequestAction(req.peerPubkey))}>
+														<button class="btn btn--quiet" type="button" disabled={busy} onClick={() => runRowAction(() => cancelContactRequestAction(req.peerPubkey))}>
 															{t("contacts.cancelRequestButton")}
 														</button>
 													}
@@ -662,7 +663,8 @@ export default function Contacts() {
 									<ul role="list" class="ucard-list ucard-list--divided stack">
 										{rejectedByMe.value.map((req) => {
 											const profile = profiles.value[req.peerPubkey];
-											const displayName = profile?.name || shortPubkey(req.peerPubkey);
+											const label = personLabel(req.peerPubkey, profile);
+											const displayName = label.text;
 											return (
 												<UserCard
 													as="li"
@@ -670,13 +672,13 @@ export default function Contacts() {
 													variant="row"
 													avatarUrl={profile?.picture}
 													name={displayName}
-													nameIsNpub={!profile?.name}
+													nameIsNpub={label.isNpub}
 													bio={profile?.about}
 													bioLines={2}
 													// Отказ — не блокировка (CONTACTS-FSM.md, I6): можно передумать и
 													// написать самому тому, чью заявку отклонил(а) раньше.
 													actions={
-														<button
+														<button class="btn btn--secondary"
 															type="button"
 															disabled={busy}
 															onClick={() => runRowAction(() => sendContactRequestAction(req.peerPubkey, ""))}
@@ -706,7 +708,8 @@ export default function Contacts() {
 								<ul role="list" class="ucard-list ucard-list--divided stack">
 									{blockedContacts.value.map((pubkey) => {
 										const profile = profiles.value[pubkey];
-										const displayName = profile?.name || shortPubkey(pubkey);
+										const label = personLabel(pubkey, profile);
+										const displayName = label.text;
 										return (
 											<UserCard
 												as="li"
@@ -714,11 +717,11 @@ export default function Contacts() {
 												variant="row"
 												avatarUrl={profile?.picture}
 												name={displayName}
-												nameIsNpub={!profile?.name}
+												nameIsNpub={label.isNpub}
 												bio={profile?.about}
 												bioLines={2}
 												actions={
-													<button type="button" disabled={busy} onClick={() => runRowAction(() => unblockContactAction(pubkey))}>
+													<button class="btn btn--secondary" type="button" disabled={busy} onClick={() => runRowAction(() => unblockContactAction(pubkey))}>
 														{t("contacts.unblockButton")}
 													</button>
 												}
@@ -739,7 +742,7 @@ export default function Contacts() {
 				<ContactModal
 					pubkey={cardPubkey}
 					profile={profiles.value[cardPubkey]}
-					displayName={profiles.value[cardPubkey]?.name || shortPubkey(cardPubkey)}
+					displayName={personLabel(cardPubkey, profiles.value[cardPubkey]).text}
 					busy={busy}
 					onClose={() => setCardPubkey(null)}
 					onOpenChat={() => {
@@ -758,7 +761,7 @@ export default function Contacts() {
 					onRemove={() => {
 						const pk = cardPubkey;
 						setCardPubkey(null);
-						setRemoveTarget({ pubkey: pk, name: profiles.value[pk]?.name || shortPubkey(pk) });
+						setRemoveTarget({ pubkey: pk, name: personLabel(pk, profiles.value[pk]).text });
 					}}
 				/>
 			)}
@@ -805,7 +808,7 @@ function AddToGroupControl({ groups, excludeGroupIds, onAdd, onCreate, disabled 
 			<summary class="add-to-group-link row" style={{ "--gap": "var(--space-3xs)", "--align": "center", cursor: "pointer" }}>
 				<IconPlus aria-hidden="true" /> {t("contacts.addToGroupLabel")}
 			</summary>
-			<div class="menu-pop stack" style={{ "--gap": "2px" }}>
+			<div class="menu-pop">
 				{available.map((g) => (
 					<label key={g.id} class="menu-check">
 						<input type="checkbox" disabled={disabled} onChange={() => onAdd(g.id)} />
@@ -821,7 +824,7 @@ function AddToGroupControl({ groups, excludeGroupIds, onAdd, onCreate, disabled 
 						disabled={disabled}
 						onInput={(e) => setName(e.currentTarget.value)}
 					/>
-					<button type="submit" disabled={disabled || !name.trim()}>
+					<button class="btn btn--secondary" type="submit" disabled={disabled || !name.trim()}>
 						{t("contacts.newGroupOk")}
 					</button>
 				</form>

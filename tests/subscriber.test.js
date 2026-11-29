@@ -57,6 +57,83 @@ test("subscribe(): отправляет REQ с заданным subId и фил�
 	assert.deepEqual(ws.sent[0], ["REQ", "sub1", { kinds: [1] }]);
 });
 
+test("N8: таймер флаша не держит цикл событий", () => {
+	const { conn } = setupConnected();
+	const sub = createSubscriber(conn, {
+		batchWindowMs: 60_000,
+		verifyBatch: acceptAllVerify,
+		onBatch: async () => {},
+	});
+	sub.subscribe("sub1", [{}]);
+	const original = globalThis.setTimeout;
+	let captured;
+	globalThis.setTimeout = (fn, ms, ...rest) => {
+		captured = original(fn, ms, ...rest);
+		return captured;
+	};
+	try {
+		sub.handleMessage(["EVENT", "sub1", ev("a")]);
+	} finally {
+		globalThis.setTimeout = original;
+	}
+	assert.equal(captured.hasRef(), false);
+	sub.unsubscribe("sub1");
+	conn.close();
+});
+
+test("R8: новая подписка того же subId ждёт хвост старого flush", async () => {
+	let release = () => {};
+	const gate = new Promise((resolve) => {
+		release = resolve;
+	});
+	const batches = [];
+	const { conn } = setupConnected();
+	const sub = createSubscriber(conn, {
+		batchSize: 1,
+		verifyBatch: async (events) => {
+			if (events[0]?.id === "hung") await gate;
+			return events.map(() => true);
+		},
+		onBatch: async (events) => batches.push(events[0].id),
+	});
+	sub.subscribe("sub1", [{}]);
+	sub.handleMessage(["EVENT", "sub1", ev("hung")]);
+	await flushMicrotasks();
+	sub.unsubscribe("sub1");
+	sub.subscribe("sub1", [{}]);
+	sub.handleMessage(["EVENT", "sub1", ev("next")]);
+	try {
+		await flushMicrotasks();
+		assert.deepEqual(batches, []);
+		release();
+		await flushMicrotasks();
+		assert.deepEqual(batches, ["hung", "next"]);
+	} finally {
+		release();
+	}
+});
+
+test("повторный REQ не теряет событие, которое ещё сидит в батче", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const batches = [];
+	const { conn } = setupConnected();
+	const sub = createSubscriber(conn, {
+		batchSize: 100,
+		batchWindowMs: 200,
+		verifyBatch: acceptAllVerify,
+		onBatch: async (evs) => batches.push(evs.map((event) => event.id)),
+	});
+	sub.subscribe("group-messages", [{ kinds: [445] }]);
+	sub.handleMessage(["EVENT", "group-messages", ev("fresh")]);
+	assert.equal(batches.length, 0);
+	// Welcome переподписывает тот же subId, пока событие ещё не сброшено в onBatch.
+	// Пул это id уже видел и с нового REQ не отдаст.
+	sub.subscribe("group-messages", [{ kinds: [445] }]);
+	await flushMicrotasks();
+	assert.deepEqual(batches, [["fresh"]]);
+	t.mock.timers.reset();
+});
+
 test("unsubscribe(): отправляет CLOSE с subId", () => {
 	const { conn, ws } = setupConnected();
 	const sub = createSubscriber(conn, { verifyBatch: acceptAllVerify, onBatch: async () => {} });
@@ -247,6 +324,33 @@ test("две независимые подписки НЕ блокируют д�
 	releaseA();
 	await new Promise((resolve) => setTimeout(resolve, 0));
 	assert.deepEqual(order, ["subA-start", "subB-start", "subB-end", "subA-end"]);
+});
+
+test("N3: подписчик двигает since только у события с годной подписью", async () => {
+	FakeWebSocket.instances = [];
+	const conn = createRelayConnection("ws://test", { WebSocketImpl: FakeWebSocket, autoReconnect: false });
+	conn.connect();
+	FakeWebSocket.instances[0]._open();
+	const sub = createSubscriber(conn, {
+		batchSize: 1,
+		verifyBatch: (events) => events.map((e) => e.id !== "bad"),
+		onBatch: async () => {},
+	});
+	sub.subscribe("live", [{ kinds: [1] }]);
+	sub.handleMessage(["EVENT", "live", { ...ev("bad"), created_at: 9_000_000_000 }]);
+	await flushMicrotasks();
+
+	FakeWebSocket.instances[0].close();
+	conn.connect();
+	FakeWebSocket.instances[1]._open();
+	assert.equal(FakeWebSocket.instances[1].sent[0][2].since, undefined);
+
+	sub.handleMessage(["EVENT", "live", { ...ev("good"), created_at: 1500 }]);
+	await flushMicrotasks();
+	FakeWebSocket.instances[1].close();
+	conn.connect();
+	FakeWebSocket.instances[2]._open();
+	assert.equal(FakeWebSocket.instances[2].sent[0][2].since, 1500);
 });
 
 test("onEose не обязателен (options без него) — EOSE всё равно флашит батч без ошибки", async () => {

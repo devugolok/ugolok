@@ -31,6 +31,10 @@ import { createMeshSupervisor } from "./adapters/mesh-supervisor.js";
 import { CALL_SIGNAL_KIND } from "../calls/signaling-adapter.js";
 
 const HEARTBEAT_INTERVAL_MS = 15000; // δ
+// strfry отдаёт REQ от новых created_at к старым. Чат и presence, пришедшие
+// раньше объявления с солью, без этого буфера выбрасывались: сессия ещё не
+// ready, а повторно relay их уже не пришлёт.
+const EARLY_ROOM_EVENT_CAP = 500;
 const PRESENCE_TAU_MS = 45000; // τ — тот же τ используется как окно И9-тайбрейка (ROOMS-MATH §1.4)
 const TRICKLE_I_MIN_MS = 15000;
 const TRICKLE_I_MAX_MS = 60000;
@@ -160,14 +164,26 @@ async function openSession({
 		return transport.publish(event).catch(() => {});
 	}
 
+	const earlyRoomEvents = [];
+
+	function flushEarlyRoomEvents() {
+		const queued = earlyRoomEvents.splice(0, earlyRoomEvents.length);
+		for (const event of queued) handleEvent(event);
+	}
+
 	function becomeReady(salt, t) {
 		currentSalt = salt;
 		kSess = deriveSessionKey(kRv, salt);
 		ready = true;
 		lastHeartbeatAt = -Infinity; // первый sweep-тик после готовности сразу шлёт heartbeat
+		flushEarlyRoomEvents();
 	}
 
 	function handleEvent(event) {
+		if (!ready && (event.kind === ROOM_PRESENCE_KIND || event.kind === ROOM_CHAT_KIND)) {
+			if (earlyRoomEvents.length < EARLY_ROOM_EVENT_CAP) earlyRoomEvents.push(event);
+			return;
+		}
 		switch (event.kind) {
 			case ROOM_ANNOUNCE_KIND: {
 				const payload = parseRoomAnnounceEvent(event, kRv);
@@ -372,6 +388,7 @@ async function openSession({
 
 	return {
 		getPubkeyHex: () => identity.pubkeyHex,
+		getPrivKey: () => identity.privKey,
 		getSuffix: () => suffix,
 		isReady: () => ready,
 		getPresent: () => present(presenceState, now(), PRESENCE_TAU_MS),
@@ -387,6 +404,9 @@ async function openSession({
 		},
 		joinVoice,
 		leaveVoice,
+		// Макет А2 — заглушить себя без разрыва соединений (mesh-supervisor.js).
+		setMicEnabled: (on) => meshSupervisor?.setMicEnabled(on),
+		isMicEnabled: () => (meshSupervisor ? meshSupervisor.isMicEnabled() : true),
 		getRaceOutcome: () => raceOutcome,
 		sendChat: (text) => {
 			if (!ready) return Promise.reject(new Error("room-session: sendChat до готовности сессии (salt ещё не известен)"));

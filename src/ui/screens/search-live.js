@@ -13,8 +13,9 @@
 import { searchState } from "../signals/search.js";
 import { currentUser, dbKeySig } from "../signals/auth.js";
 import { profiles } from "../signals/contacts.js";
-import { shortPubkey } from "../format.js";
+import { personLabel } from "../person-label.js";
 import { currentLocale, t } from "../signals/i18n.js";
+import { formatInLocalZone } from "../format-clock.js";
 import { parseQuery } from "../../domain/search/matching.js";
 import { searchOverSources, SOURCES_IN_ORDER } from "../../domain/search/engine.js";
 import { db } from "../../core/store/database.js";
@@ -45,8 +46,8 @@ function isStale(myRunId) {
 }
 
 function formatTime(unixSeconds) {
-	if (!unixSeconds) return "";
-	return new Date(unixSeconds * 1000).toLocaleString(currentLocale.value, { dateStyle: "short", timeStyle: "short" });
+	if (typeof unixSeconds !== "number" || !Number.isFinite(unixSeconds) || unixSeconds === 0) return "";
+	return formatInLocalZone(unixSeconds * 1000, currentLocale.value, { dateStyle: "short", timeStyle: "short" });
 }
 
 function initial(name) {
@@ -58,7 +59,7 @@ function initial(name) {
 // у контактов/каналов автора нет вовсе).
 function who(pubkey, ownerPubkey) {
 	if (pubkey === ownerPubkey) return t("search.you");
-	return profiles.value[pubkey]?.name || shortPubkey(pubkey);
+	return personLabel(pubkey, profiles.value[pubkey]).text;
 }
 
 // Живой фидбек: аватары (включая свой собственный) в выдаче не

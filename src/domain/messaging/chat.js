@@ -1,8 +1,9 @@
-import { isBeforeChatDeletion, isBeforeChatDeletionByGroup } from "./chat-tombstone.js";
+import { isBeforeChatDeletion, isBeforeChatDeletionByGroup, getChatTombstone, welcomeIsOldDeletedChat } from "./chat-tombstone.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { generateSecretKey } from "nostr-tools/pure";
 import { sign } from "../../core/crypto/sign.js";
+import { groupEventTemplate } from "../push/self-tag.js";
 import { encrypt as nip44Encrypt, decrypt as nip44Decrypt, MAX_PLAINTEXT_BYTES } from "../../core/crypto/nip44.js";
 import { wrap as nip59Wrap } from "../../core/crypto/nip59.js";
 import {
@@ -10,22 +11,29 @@ import {
 	createGroup,
 	addMember,
 	addMembers,
+	isKeyPackageLive,
 	joinFromWelcome,
 	encryptApplicationMessage,
 	decryptApplicationMessage,
 	deriveNostrEnvelopeKeys,
 	serializeState,
 	deserializeState,
+	keyPackageDeviceId,
+	keyPackageCredentialPubkey,
 } from "../../core/crypto/mls-session.js";
 import { deriveMasterSecret, deriveMirrorKey } from "../../core/crypto/derivation.js";
+import { bytesToBase64 as encodeBase64 } from "../../core/crypto/bytes-base64.js";
 import { buildMirrorEvent } from "./mirror.js";
 import { db } from "../../core/store/database.js";
+import { maxOf } from "../../core/sync/lamport.js";
+import { getMlsDeviceId } from "./mls-device-id.js";
 import { getOrCreateDeviceId } from "../identity/device.js";
 import { enqueue, markSent, markFailed } from "../../core/store/outbox.js";
 import { toEncryptedRow, fromEncryptedRow } from "../../core/store/encrypted-table.js";
 import { OWN_KEY_PACKAGE_PLAINTEXT_FIELDS, MLS_GROUPS_PLAINTEXT_FIELDS, MESSAGES_PLAINTEXT_FIELDS, PENDING_OUTGOING_MESSAGES_PLAINTEXT_FIELDS, PROCESSED_GROUP_EVENTS_PLAINTEXT_FIELDS, UNDELIVERABLE_PLAINTEXT_FIELDS } from "../../core/store/table-fields.js";
 import { DomainError } from "../errors.js";
 import { isKnownContact } from "./inbox-requests.js";
+import { isRetiredKeyWelcomeError } from "./welcome-error.js";
 import { withGroupLock } from "../../core/store/mls-lock.js";
 import { touchChatActivity } from "./chat-activity.js";
 import { notePeerActivity } from "./peer-presence.js";
@@ -46,26 +54,25 @@ import { transitionMessage } from "./machine.js";
 import { sanitizeReplyTo } from "./reply.js";
 import { isControlText } from "./control-markers.js";
 
-// Этап 74 — T2.3 (CONTRACTS.md/DESIGN.md "Этап 74"): по прецеденту
-// pendingUndecryptedByGroup/UNDECRYPTED_RETRY_TTL_MS (transport.js) — 5 минут,
-// sweep при каждой записи, не scheduled-таймер.
-const PROCESSED_EVENT_TTL_MS = 5 * 60 * 1000;
+// Свой kind 445 без строки в messages (явный ACK, commit устройства) и любой
+// уже принятый kind 445. firstSeenAt далеко впереди: relay хранит событие,
+// и повторный вход иначе снова кормит шифртекст в ратчет («gen in the past»)
+// до ложного «переписка разъехалась». Раньше успешные id жили 5 минут —
+// этого хватало на одну сессию, не на следующий вход.
+const OUTGOING_GROUP_EVENT_STICKY_AT = Number.MAX_SAFE_INTEGER;
 
-async function markEventProcessed(ownerPubkey, eventId, dbKey) {
-	const now = Date.now();
+export async function rememberOutgoingGroupEvent(ownerPubkey, eventId, dbKey) {
 	await db.table("processedGroupEvents").put(
-		toEncryptedRow({ ownerPubkey, eventId, firstSeenAt: now }, PROCESSED_GROUP_EVENTS_PLAINTEXT_FIELDS, dbKey),
+		toEncryptedRow(
+			{ ownerPubkey, eventId, firstSeenAt: OUTGOING_GROUP_EVENT_STICKY_AT },
+			PROCESSED_GROUP_EVENTS_PLAINTEXT_FIELDS,
+			dbKey,
+		),
 	);
-	const stale = await db
-		.table("processedGroupEvents")
-		.where("[ownerPubkey+firstSeenAt]")
-		.between([ownerPubkey, 0], [ownerPubkey, now - PROCESSED_EVENT_TTL_MS])
-		.primaryKeys();
-	if (stale.length > 0) await db.table("processedGroupEvents").bulkDelete(stale);
 }
 
-function encodeBase64(bytes) {
-	return btoa(String.fromCharCode.apply(null, bytes));
+async function markEventProcessed(ownerPubkey, eventId, dbKey) {
+	await rememberOutgoingGroupEvent(ownerPubkey, eventId, dbKey);
 }
 
 function decodeBase64(str) {
@@ -125,12 +132,20 @@ export async function requirePublishOk(publish, event) {
 export async function upsertMessage(row, dbKey, source = "live") {
 	// Удалённая переписка («удалить контакт и переписку»): сообщение, отправленное ДО удаления,
 	// не возвращается ни живым путём, ни зеркалом собственных устройств при перезапуске.
-	if (typeof row.sentAt === "number" && (await isBeforeChatDeletion(row.ownerPubkey, row.chatId, row.sentAt))) return;
+	// true — строка появилась впервые. false — удаление или повтор (включая починку
+	// senderPubkey зеркалом). Повтор не должен тикать часы: receive() всегда делает +1.
+	// Нет sentAt у уже удалённой переписки — старое зеркало или служебный повтор.
+	// Новым сообщением это не считается: иначе чат возвращается в список.
+	const coveredByTombstone = typeof row.sentAt === "number"
+		? await isBeforeChatDeletion(row.ownerPubkey, row.chatId, row.sentAt)
+		: (await getChatTombstone(row.ownerPubkey, row.chatId)) != null;
+	if (coveredByTombstone) return false;
 	try {
 		await db.table("messages").add(toEncryptedRow(row, MESSAGES_PLAINTEXT_FIELDS, dbKey));
+		return true;
 	} catch (e) {
 		if (e.name !== "ConstraintError") throw e;
-		if (source !== "mirror") return; // живой дубликат — тихий no-op, не дубль, история не переписывается
+		if (source !== "mirror") return false; // живой дубликат — тихий no-op, не дубль, история не переписывается
 		const existing = await db
 			.table("messages")
 			.where("[ownerPubkey+chatId+msgId]")
@@ -145,6 +160,7 @@ export async function upsertMessage(row, dbKey, source = "live") {
 				.equals([row.ownerPubkey, row.chatId, row.msgId])
 				.modify({ senderPubkey: row.senderPubkey });
 		}
+		return false;
 	}
 }
 
@@ -160,42 +176,86 @@ async function mirrorBestEffort(privKey, publish, payload, groupIdHex) {
 	}
 }
 
-export async function ensureOwnKeyPackagePublished(ownerPubkey, privKey, dbKey, publish) {
-	traceDelivery("ownkp.enter", {});
-	const existing = await db.table("ownKeyPackage").get(ownerPubkey);
-	if (existing) {
-		traceDelivery("ownkp.already-exists", {});
-		return;
+function storedKeyPackageIsLive(row, dbKey) {
+	try {
+		const wireBytes = fromEncryptedRow(row, dbKey)?.wireBytes;
+		return !!wireBytes && isKeyPackageLive(wireBytes);
+	} catch {
+		return false;
 	}
+}
 
-	const deviceId = await getOrCreateDeviceId();
-	traceDelivery("ownkp.device-id", { deviceId });
-	const t0 = Date.now();
-	const ownKeyPackage = await createOwnKeyPackage(ownerPubkey, deviceId);
-	traceDelivery("ownkp.keypackage-created", { elapsed: Date.now() - t0, wireBytesLen: ownKeyPackage.wireBytes.length });
-	await db.table("ownKeyPackage").put(
-		toEncryptedRow(
-			{
-				ownerPubkey,
-				publicPackage: ownKeyPackage.publicPackage,
-				privatePackage: ownKeyPackage.privatePackage,
-				wireBytes: ownKeyPackage.wireBytes,
-			},
-			OWN_KEY_PACKAGE_PLAINTEXT_FIELDS,
-			dbKey,
-		),
-	);
-	traceDelivery("ownkp.db-persisted", {});
+// Мультиустройство (FEATURE-SPECS/MULTIDEVICE.md, A.2): тег ["retires", <старый id>] в
+// kind 443 — «лист этой identity с таким deviceId мёртв, его состояние потеряно». Ставит
+// его ТОЛЬКО устройство без единой MLS-группы, отказываясь от прежнего id (метки браузера,
+// с которой старые версии входили всегда). Другие устройства, добавляя новое, убирают
+// мёртвый лист тем же commit'ом (Remove+Add). Отказ от id необратим — живой лист с ним
+// у ЭТОГО владельца на ЭТОМ браузере невозможен: групп нет, значит и состояния нет.
+export const DEVICE_RETIRES_TAG = "retires";
 
-	const event = sign(
+async function ownGroupCount(ownerPubkey) {
+	return db.table("mlsGroups").where("ownerPubkey").equals(ownerPubkey).count();
+}
+
+export function buildOwnKeyPackageAnnounce(privKey, deviceId, wireBytes, retiresDeviceId) {
+	return sign(
 		{
 			kind: 443,
-			tags: [["device", deviceId]],
-			content: encodeBase64(ownKeyPackage.wireBytes),
+			tags: [["device", deviceId], ...(retiresDeviceId && retiresDeviceId !== deviceId ? [[DEVICE_RETIRES_TAG, retiresDeviceId]] : [])],
+			content: encodeBase64(wireBytes),
 			created_at: Math.floor(Date.now() / 1000),
 		},
 		privKey,
 	);
+}
+
+function freshDeviceId() {
+	return bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+}
+
+export async function ensureOwnKeyPackagePublished(ownerPubkey, privKey, dbKey, publish) {
+	traceDelivery("ownkp.enter", {});
+	const existing = await db.table("ownKeyPackage").get(ownerPubkey);
+	const isEmpty = (await ownGroupCount(ownerPubkey)) === 0;
+	const legacyId = isEmpty ? await getOrCreateDeviceId() : null;
+	let existingRow = null;
+	if (existing) {
+		try {
+			existingRow = fromEncryptedRow(existing, dbKey);
+		} catch {
+			existingRow = null;
+		}
+	}
+	const existingId = existingRow ? keyPackageDeviceId(existingRow.wireBytes) : null;
+	// Устаревшее состояние (живой случай 66bb): групп нет, а пакет — с id браузера. Такой
+	// пакет никто не может добавить: в группах уже сидит мёртвый лист с той же identity.
+	const legacyStuck = isEmpty && existingId !== null && existingId === legacyId;
+	// Строка пишется ПОСЛЕ успешной публикации. Иначе обрыв релея оставлял
+	// пакет в базе и следующий вход молча выходил — kind 443 на реле так и не появлялся.
+	// Просроченный пакет (ts-mls держит его ~15 суток) публикуем заново тем же device id:
+	// fetch у собеседника оставляет самый свежий created_at. Пока пакет жив — не трогаем,
+	// иначе входящий Welcome, зашифрованный на старый ключ, будет нечем открыть.
+	if (existing && storedKeyPackageIsLive(existing, dbKey) && !legacyStuck) {
+		traceDelivery("ownkp.already-exists", {});
+		return;
+	}
+	if (existing) traceDelivery(legacyStuck ? "ownkp.retire-legacy" : "ownkp.renew", {});
+
+	let deviceId;
+	let retiresDeviceId;
+	if (isEmpty) {
+		// Без групп — либо продолжаем свой (не браузерный) id из пакета, либо новый.
+		deviceId = existingId && existingId !== legacyId ? existingId : freshDeviceId();
+		retiresDeviceId = existingRow?.retiresDeviceId ?? legacyId;
+	} else {
+		deviceId = await getMlsDeviceId(ownerPubkey, dbKey);
+	}
+	traceDelivery("ownkp.device-id", { deviceId });
+	const t0 = Date.now();
+	const ownKeyPackage = await createOwnKeyPackage(ownerPubkey, deviceId);
+	traceDelivery("ownkp.keypackage-created", { elapsed: Date.now() - t0, wireBytesLen: ownKeyPackage.wireBytes.length });
+
+	const event = buildOwnKeyPackageAnnounce(privKey, deviceId, ownKeyPackage.wireBytes, retiresDeviceId);
 	traceDelivery("ownkp.signed", { eventId: event.id });
 	const t1 = Date.now();
 	try {
@@ -205,6 +265,20 @@ export async function ensureOwnKeyPackagePublished(ownerPubkey, privKey, dbKey, 
 		traceDelivery("ownkp.publish-error", { elapsed: Date.now() - t1, message: String(err?.message ?? err), code: err?.code });
 		throw err;
 	}
+	await db.table("ownKeyPackage").put(
+		toEncryptedRow(
+			{
+				ownerPubkey,
+				publicPackage: ownKeyPackage.publicPackage,
+				privatePackage: ownKeyPackage.privatePackage,
+				wireBytes: ownKeyPackage.wireBytes,
+				...(retiresDeviceId && retiresDeviceId !== deviceId ? { retiresDeviceId } : {}),
+			},
+			OWN_KEY_PACKAGE_PLAINTEXT_FIELDS,
+			dbKey,
+		),
+	);
+	traceDelivery("ownkp.db-persisted", {});
 }
 
 // DESIGN.md, этап 24, п.3 — установление 1:1-разговора. Своя (не из NIP-EE
@@ -275,18 +349,67 @@ async function doEnsureChatEstablished(ownerPubkey, privKey, dbKey, contactPubke
 // это НАПРЯМУЮ, под тем же локом, обходя гейты (см. комментарий у И4 выше) —
 // единственное отличие от обычного establish-пути в том, ЧТО именно вызвало
 // эту функцию, не в том, что она делает.
-async function createGroupAndSendWelcome(ownerPubkey, privKey, dbKey, contactPubkey, publish, fetchDeviceKeyPackages, groupId, groupIdHex) {
+// includeOwnSiblings (вариант B, «Восстановить переписку», FEATURE-SPECS/MULTIDEVICE.md):
+// в новую группу сразу входят и мои другие устройства с живым пакетом — иначе после
+// пересоздания они остались бы в старой (мёртвой) группе. Обычное первое установление
+// их не добавляет (как раньше): там они догоняют через sibling-sync (devices.js).
+async function createGroupAndSendWelcome(ownerPubkey, privKey, dbKey, contactPubkey, publish, fetchDeviceKeyPackages, groupId, groupIdHex, { includeOwnSiblings = false } = {}) {
 	traceDelivery("keypackages.req", { peer: contactPubkey });
 	const t0 = Date.now();
-	const theirDevices = await fetchDeviceKeyPackages(contactPubkey);
+	// Пустой ответ fetch ("нет опубликованного ключа") — сырой Error. Без key
+	// UI показывает его как есть. Это тот же тупик, что просроченный пакет
+	// ниже: собеседнику не на что собрать приглашение.
+	let theirDevices;
+	try {
+		theirDevices = await fetchDeviceKeyPackages(contactPubkey);
+	} catch (err) {
+		if (err?.key) throw err;
+		const message = String(err?.message ?? "");
+		if (message.includes("ключа")) {
+			throw new DomainError("у контакта нет опубликованного ключа для сообщений", "errors.noKeyPackage");
+		}
+		throw err;
+	}
 	traceDelivery("keypackages.eose", { count: theirDevices.size, elapsed: Date.now() - t0 });
+	// addMembers кладёт все пакеты в один commit и падает целиком, если хоть один
+	// не декодируется или его lifetime не содержит «сейчас» (ts-mls: Current time
+	// not within Lifetime). Старые kind 443 на реле не удаляются. Берём только живые.
+	const liveDevices = new Map();
+	for (const [deviceId, device] of theirDevices) {
+		if (isKeyPackageLive(device?.wireBytes)) liveDevices.set(deviceId, device);
+	}
+	traceDelivery("keypackages.live", { total: theirDevices.size, live: liveDevices.size });
+	if (liveDevices.size === 0) {
+		throw new DomainError(
+			"у контакта нет действующего ключа устройства — опубликованные ключи просрочены",
+			"errors.noLiveKeyPackage",
+			{ deviceCount: theirDevices.size },
+		);
+	}
 
 	// Свежий KeyPackage — для СОЗДАНИЯ именно этой группы, не переиспользует
 	// опубликованный "приглашающий" ownKeyPackage (тот — для входящих Welcome от других).
-	const myDeviceId = await getOrCreateDeviceId();
+	const myDeviceId = await getMlsDeviceId(ownerPubkey, dbKey);
+
+	const liveSiblings = new Map();
+	if (includeOwnSiblings) {
+		let mine = new Map();
+		try {
+			mine = await fetchDeviceKeyPackages(ownerPubkey);
+		} catch (e) {
+			traceDelivery("keypackages.siblings-error", { message: String(e?.message ?? e) });
+		}
+		for (const [deviceId, device] of mine ?? []) {
+			if (deviceId === myDeviceId) continue;
+			if (keyPackageCredentialPubkey(device?.wireBytes) !== ownerPubkey) continue;
+			if (isKeyPackageLive(device?.wireBytes)) liveSiblings.set(deviceId, device);
+		}
+		traceDelivery("keypackages.siblings", { live: liveSiblings.size });
+	}
+
 	const ownKeyPackage = await createOwnKeyPackage(ownerPubkey, myDeviceId);
 	const state = await createGroup(ownerPubkey, ownKeyPackage, groupId);
-	const { newSessionState, welcomeWireBytes } = await addMembers(state, Array.from(theirDevices.values(), (d) => d.wireBytes));
+	const { newSessionState, welcomeWireBytes } = await addMembers(state, [...Array.from(liveDevices.values(), (d) => d.wireBytes), ...Array.from(liveSiblings.values(), (d) => d.wireBytes)]);
 	// commitWireBytes сознательно отброшен — некому его слать (DESIGN.md п.3.4):
 	// у новой группы нет других СУЩЕСТВУЮЩИХ участников кроме новых, которые
 	// узнают состояние из Welcome, не из коммита.
@@ -303,9 +426,9 @@ async function createGroupAndSendWelcome(ownerPubkey, privKey, dbKey, contactPub
 	const MAX_SAFE_WELCOME_WIRE_BYTES = 20000;
 	if (welcomeWireBytes.length > MAX_SAFE_WELCOME_WIRE_BYTES) {
 		throw new DomainError(
-			`слишком много устройств у контакта (${theirDevices.size}) для одного приглашения — попробуйте ещё раз позже`,
+			`слишком много устройств у контакта (${liveDevices.size}) для одного приглашения — попробуйте ещё раз позже`,
 			"errors.welcomeTooLargeForDeviceCount",
-			{ deviceCount: theirDevices.size },
+			{ deviceCount: liveDevices.size },
 		);
 	}
 
@@ -326,13 +449,24 @@ async function createGroupAndSendWelcome(ownerPubkey, privKey, dbKey, contactPub
 	// Этап 39 — contactPubkey/state теперь sensitive (шифруются dbKey), ownerPubkey/groupId
 	// остаются plaintext (составной PK, нужен для .get([ownerPubkey, groupIdHex])).
 	await db.table("mlsGroups").put(
-		toEncryptedRow({ ownerPubkey, groupId: groupIdHex, contactPubkey, state: serializeState(newSessionState), generation }, MLS_GROUPS_PLAINTEXT_FIELDS, dbKey),
+		toEncryptedRow(
+			{
+				ownerPubkey,
+				groupId: groupIdHex,
+				contactPubkey,
+				state: serializeState(newSessionState),
+				generation,
+				installedAt: Math.floor(Date.now() / 1000),
+			},
+			MLS_GROUPS_PLAINTEXT_FIELDS,
+			dbKey,
+		),
 	);
 
 	// Бухгалтерия для реактивной досинхронизации (devices.js, handleDeviceAnnounce) —
 	// эти устройства контакта УЖЕ добавлены сейчас, повторно добавлять не нужно.
 	// Не шифруется (тот же прецедент, что knownDevices) — публичный KeyPackage.
-	for (const [theirDeviceId, device] of theirDevices) {
+	for (const [theirDeviceId, device] of liveDevices) {
 		await db.table("knownContactDevices").put({ ownerPubkey, contactPubkey, deviceId: theirDeviceId, wireBytes: device.wireBytes });
 	}
 
@@ -342,6 +476,21 @@ async function createGroupAndSendWelcome(ownerPubkey, privKey, dbKey, contactPub
 		contactPubkey,
 	);
 	await requirePublishOk(publish, welcomeEvent);
+
+	// Копия того же Welcome — себе (мои другие устройства): тег contact, как у sibling-
+	// Welcome в devices.js, и gen — чтобы устройство со СТАРОЙ группой её заменило.
+	if (liveSiblings.size > 0) {
+		const siblingWelcome = nip59Wrap(
+			{ kind: 444, content: encodeBase64(welcomeWireBytes), tags: [["contact", contactPubkey], ["gen", String(generation)]] },
+			privKey,
+			ownerPubkey,
+		);
+		try {
+			await requirePublishOk(publish, siblingWelcome);
+		} catch (e) {
+			traceDelivery("welcome.siblings-error", { message: String(e?.message ?? e) });
+		}
+	}
 }
 
 // Вызывается диспетчером входящих gift wrap (transport.js) на rumor.kind===444.
@@ -358,6 +507,7 @@ export async function acceptWelcome(ownerPubkey, dbKey, welcomeSenderPubkey, wel
 	// Этап 74 — T2.2 (RC-3): гонка "две вкладки одновременно принимают один
 	// Welcome" — существует (DESIGN.md "Этап 74"), лок ЦЕЛИКОМ вокруг get→put.
 	return withGroupLock(ownerPubkey, groupIdHex, async () => {
+		if (await welcomeIsOldDeletedChat(ownerPubkey, welcomeSenderPubkey, incomingGeneration)) return;
 		const existingRaw = await db.table("mlsGroups").get([ownerPubkey, groupIdHex]);
 		if (existingRaw) {
 			// Этап 5 (З5.7) — раньше ЛЮБОЙ Welcome при уже существующей локальной
@@ -384,14 +534,38 @@ export async function acceptWelcome(ownerPubkey, dbKey, welcomeSenderPubkey, wel
 			privatePackage: ownKeyPackageRow.privatePackage,
 		};
 
-		const state = await joinFromWelcome(ownKeyPackage, welcomeWireBytes);
+		let state;
+		try {
+			state = await joinFromWelcome(ownKeyPackage, welcomeWireBytes);
+		} catch (err) {
+			if (!isRetiredKeyWelcomeError(err)) throw err;
+			// Слот секрета в Welcome выписан на другой KeyPackage. Локально лежит
+			// только текущий ownKeyPackage — приватную половину старого пакета
+			// это устройство уже не хранит (свежая установка, смена deviceId,
+			// пакет с тегом retires). Повторять join бессмысленно.
+			throw new DomainError(
+				"приглашение собрано на старый ключ этого устройства — открыть его здесь нельзя",
+				"errors.welcomeForRetiredKey",
+			);
+		}
 		await db.table("mlsGroups").put(
 			toEncryptedRow(
-				{ ownerPubkey, groupId: groupIdHex, contactPubkey: welcomeSenderPubkey, state: serializeState(state), generation: incomingGeneration },
+				{
+					ownerPubkey,
+					groupId: groupIdHex,
+					contactPubkey: welcomeSenderPubkey,
+					state: serializeState(state),
+					generation: incomingGeneration,
+					installedAt: Math.floor(Date.now() / 1000),
+				},
 				MLS_GROUPS_PLAINTEXT_FIELDS,
 				dbKey,
 			),
 		);
+		// Мультиустройство: поколение пары знает и это устройство — иначе его собственное
+		// «Восстановить переписку» выдало бы поколение НЕ больше уже действующего у
+		// собеседника, и тот проигнорировал бы новый Welcome.
+		await raiseChatGeneration(ownerPubkey, welcomeSenderPubkey, incomingGeneration);
 	});
 }
 
@@ -496,6 +670,8 @@ async function prepareOutgoingMessage(ownerPubkey, privKey, dbKey, contactPubkey
 				state: serializeState(newSessionState),
 				consecutiveDecryptFailures: row.consecutiveDecryptFailures ?? 0,
 				desynced: row.desynced ?? false,
+				installedAt: row.installedAt,
+				...(row.generation !== undefined ? { generation: row.generation } : {}),
 			},
 			MLS_GROUPS_PLAINTEXT_FIELDS,
 			dbKey,
@@ -510,7 +686,7 @@ async function prepareOutgoingMessage(ownerPubkey, privKey, dbKey, contactPubkey
 	// группы теряет смысл при переиспользовании, см. DESIGN.md/CONTRACTS.md этапа 24.
 	const ephemeralPriv = generateSecretKey();
 	const event = sign(
-		{ kind: 445, tags: [["h", groupIdHex]], content, created_at: Math.floor(Date.now() / 1000) },
+		groupEventTemplate(privKey, groupIdHex, content),
 		ephemeralPriv,
 	);
 	traceDelivery("event.signed", { msgId, eventId: event.id, groupIdHex });
@@ -715,6 +891,11 @@ async function doReceiveGroupMessageEvent(ownerPubkey, privKey, dbKey, event, pu
 	// лок вообще призван устранить.
 	const alreadyProcessed = await db.table("processedGroupEvents").get([ownerPubkey, event.id]);
 	if (alreadyProcessed) return null;
+	// Строка с этим event.id уже лежит в messages: своё эхо (ратчет сдвинут
+	// отправкой) или чужое сообщение, которое этот владелец уже расшифровал.
+	// Повторный вход не должен кормить тот же шифртекст в ратчет.
+	const stored = await db.table("messages").where("id").equals(event.id).filter((row) => row.ownerPubkey === ownerPubkey).first();
+	if (stored) return null;
 	// Событие удалённой переписки (до момента удаления) — не обрабатываем: группы больше нет,
 	// а если разговор начат заново, старые сообщения чужой эпохи расшифровать всё равно нельзя.
 	if (await isBeforeChatDeletionByGroup(ownerPubkey, groupIdHex, event.created_at)) return null;
@@ -729,15 +910,52 @@ async function doReceiveGroupMessageEvent(ownerPubkey, privKey, dbKey, event, pu
 
 	const state = deserializeState(row.state);
 	const { privateKey, publicKey } = await deriveNostrEnvelopeKeys(state);
-	const wireBytes = decodeBase64(nip44Decrypt(event.content, privateKey, bytesToHex(publicKey)));
+	// Конверт заперт ключом экспортёра текущей эпохи. Kind 445 поколения не несёт.
+	// installedAt — локальные часы в момент Welcome, не created_at события.
+	// Пока устройство было офлайн, commit новой эпохи и сообщения могли лечь
+	// на реле раньше, чем мы приняли Welcome: их created_at меньше installedAt,
+	// а ключ эпохи ещё не установлен (реле отдаёт от новых к старым). Раньше
+	// такой провал помечался обработанным и сообщение пропадало. Теперь он
+	// бросает StaleEpochEnvelopeError: транспорт держит событие в буфере и
+	// повторит после commit, а в desync этот провал не входит.
+	let wireBytes;
+	try {
+		wireBytes = decodeBase64(nip44Decrypt(event.content, privateKey, bytesToHex(publicKey)));
+	} catch (error) {
+		if (typeof row.installedAt === "number" && typeof event.created_at === "number" && event.created_at < row.installedAt) {
+			throw new StaleEpochEnvelopeError();
+		}
+		throw error;
+	}
 
-	const result = await decryptApplicationMessage(state, wireBytes);
+	let result;
+	try {
+		result = await decryptApplicationMessage(state, wireBytes);
+	} catch (error) {
+		// ts-mls: ratchet.generation уже впереди, и этой генерации нет в окне
+		// unusedGenerations. Повтор ack/commit (у них нет строки в messages)
+		// и сообщение, выпавшее из окна, расшифровать уже нельзя. Повтор на
+		// следующем входе только копил бы ложный desync. Пропущенное, которое
+		// ещё в окне, сюда не попадает — оно расшифровывается.
+		if (!String(error?.message ?? error).includes("gen in the past")) throw error;
+		await markEventProcessed(ownerPubkey, event.id, dbKey);
+		return null;
+	}
 	// Этап 73.5 — М6: единственная точка сброса — успешный приём ЛЮБОГО kind:445
 	// этой группы (control-commit или обычное сообщение) прямое доказательство
 	// "группа сейчас в порядке", даже если раньше были единичные потери.
 	await db.table("mlsGroups").put(
 		toEncryptedRow(
-			{ ownerPubkey, groupId: groupIdHex, contactPubkey, state: serializeState(result.newSessionState), consecutiveDecryptFailures: 0, desynced: false },
+			{
+				ownerPubkey,
+				groupId: groupIdHex,
+				contactPubkey,
+				state: serializeState(result.newSessionState),
+				consecutiveDecryptFailures: 0,
+				desynced: false,
+				installedAt: row.installedAt,
+				...(row.generation !== undefined ? { generation: row.generation } : {}),
+			},
 			MLS_GROUPS_PLAINTEXT_FIELDS,
 			dbKey,
 		),
@@ -787,7 +1005,7 @@ async function doReceiveGroupMessageEvent(ownerPubkey, privKey, dbKey, event, pu
 	// сама (обратная совместимость, L-2).
 	const senderPubkey = parsed.senderPubkey === ownerPubkey ? ownerPubkey : contactPubkey;
 
-	await upsertMessage({
+	const inserted = await upsertMessage({
 		ownerPubkey,
 		chatId: contactPubkey,
 		lamportTs: parsed.lamportTs,
@@ -798,6 +1016,14 @@ async function doReceiveGroupMessageEvent(ownerPubkey, privKey, dbKey, event, pu
 		msgId: parsed.msgId,
 		...extra,
 	}, dbKey);
+	// Надгробие отвергло строку. Свежесть всё равно ставилась «сейчас» — удалённый
+	// чат всплывал в списке без единого нового сообщения.
+	if (inserted === false) {
+		const covered = typeof extra.sentAt === "number"
+			? await isBeforeChatDeletion(ownerPubkey, contactPubkey, extra.sentAt)
+			: (await getChatTombstone(ownerPubkey, contactPubkey)) != null;
+		if (covered) return null;
+	}
 	// Редизайн интерфейса, этап 5 (CONTRACTS.md) — свежесть переписки для
 	// ПОЛУЧАТЕЛЯ. lastFrom — уже вычисленный senderPubkey (T1.2, тот же
 	// принцип, что upsertMessage выше). extra.sentAt отсутствует у старого
@@ -851,7 +1077,10 @@ export async function hasAnyMessagesFor(ownerPubkey, contactPubkey) {
 			.table("messages")
 			.where("[ownerPubkey+chatId]")
 			.equals([ownerPubkey, contactPubkey])
-			.filter((r) => r.status !== "queued")
+			// failed — тоже не доказательство переписки: жёсткий сбой установления
+			// (нет живого ключа, реле) помечает placeholder именно так. Иначе
+			// следующая попытка упирается в И4 и зависает в очереди навсегда.
+			.filter((r) => r.status !== "queued" && r.status !== "failed")
 			.count()) > 0
 	);
 }
@@ -875,6 +1104,17 @@ export async function getChatHistory(ownerPubkey, contactPubkey, dbKey) {
 		return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 	});
 	return rows;
+}
+
+// nip44 не открылся, а created_at события раньше локального installedAt.
+// Это ещё не доказательство старой эпохи: Welcome могли принять только что,
+// а commit и сообщения новой эпохи уже лежали на реле. Вызывающий код
+// (transport.js) кладёт такое событие в буфер и не зовёт recordGroupDecryptFailure.
+export class StaleEpochEnvelopeError extends Error {
+	constructor() {
+		super("конверт группы старше установки и пока не открывается");
+		this.name = "StaleEpochEnvelopeError";
+	}
 }
 
 // Этап 73.5 — М6 (детект расхождения). Порог — 3 ПОДРЯД без единого успешного
@@ -903,6 +1143,9 @@ export async function recordGroupDecryptFailure(ownerPubkey, groupIdHex, dbKey) 
 					state: row.state,
 					consecutiveDecryptFailures,
 					desynced: consecutiveDecryptFailures >= DESYNC_THRESHOLD,
+					installedAt: row.installedAt,
+					...(row.generation !== undefined ? { generation: row.generation } : {}),
+				...(row.generation !== undefined ? { generation: row.generation } : {}),
 				},
 				MLS_GROUPS_PLAINTEXT_FIELDS,
 				dbKey,
@@ -928,7 +1171,7 @@ async function lastReceivedLamportTs(ownerPubkey, contactPubkey) {
 		.filter((r) => r.senderPubkey === contactPubkey)
 		.toArray();
 	if (rows.length === 0) return undefined;
-	return Math.max(...rows.map((r) => r.lamportTs));
+	return maxOf(rows.map((r) => r.lamportTs));
 }
 
 async function lastReadIncomingLamport(ownerPubkey, contactPubkey) {
@@ -942,7 +1185,7 @@ async function lastReadIncomingLamport(ownerPubkey, contactPubkey) {
 		.filter((r) => r.senderPubkey === contactPubkey && r.lamportTs <= lastRead)
 		.toArray();
 	if (rows.length === 0) return undefined;
-	return Math.max(...rows.map((r) => r.lamportTs));
+	return maxOf(rows.map((r) => r.lamportTs));
 }
 
 async function getOutgoingReceipts(ownerPubkey, contactPubkey, dbKey) {
@@ -1029,6 +1272,9 @@ export async function sendExplicitAck(ownerPubkey, privKey, dbKey, contactPubkey
 					state: serializeState(newSessionState),
 					consecutiveDecryptFailures: row.consecutiveDecryptFailures ?? 0,
 					desynced: row.desynced ?? false,
+					installedAt: row.installedAt,
+					...(row.generation !== undefined ? { generation: row.generation } : {}),
+				...(row.generation !== undefined ? { generation: row.generation } : {}),
 				},
 				MLS_GROUPS_PLAINTEXT_FIELDS,
 				dbKey,
@@ -1037,9 +1283,10 @@ export async function sendExplicitAck(ownerPubkey, privKey, dbKey, contactPubkey
 		const { privateKey, publicKey } = await deriveNostrEnvelopeKeys(newSessionState);
 		const content = nip44Encrypt(encodeBase64(wireBytes), privateKey, bytesToHex(publicKey));
 		const ephemeralPriv = generateSecretKey();
-		return sign({ kind: 445, tags: [["h", groupIdHex]], content, created_at: Math.floor(Date.now() / 1000) }, ephemeralPriv);
+		return sign(groupEventTemplate(privKey, groupIdHex, content), ephemeralPriv);
 	});
 	if (!event) return;
+	await rememberOutgoingGroupEvent(ownerPubkey, event.id, dbKey);
 
 	try {
 		await requirePublishOk(publish, event);
@@ -1099,10 +1346,30 @@ async function getChatGeneration(ownerPubkey, contactPubkey) {
 	return row?.generation ?? 0;
 }
 
+export { getChatGeneration };
+
+// Мультиустройство (FEATURE-SPECS/MULTIDEVICE.md, B.2): было local+1. Новое устройство
+// не знает поколения пары (оно жило только на других устройствах) — его +1 давало 1,
+// а у собеседника уже 1 или больше: Welcome молча игнорировался. Теперь поколение —
+// не меньше «миллисекунды×2 + бит коммиттера»: монотонно между устройствами при
+// нормальных часах и всегда больше старых счётчиков (0, 1, 2…). Бит коммиттера
+// разводит одновременное пересоздание с двух сторон в одну миллисекунду: выигрывает
+// группа коммиттера, у второй стороны поколение меньше — она примет чужой Welcome.
+export function nextChatGeneration(ownerPubkey, contactPubkey, current, nowMs = Date.now()) {
+	const stamp = nowMs * 2 + (isCommitter(ownerPubkey, contactPubkey) ? 1 : 0);
+	return Math.max((Number(current) || 0) + 1, stamp);
+}
+
 export async function bumpChatGeneration(ownerPubkey, contactPubkey) {
-	const next = (await getChatGeneration(ownerPubkey, contactPubkey)) + 1;
+	const next = nextChatGeneration(ownerPubkey, contactPubkey, await getChatGeneration(ownerPubkey, contactPubkey));
 	await db.table("chatGeneration").put({ ownerPubkey, contactPubkey, generation: next });
 	return next;
+}
+
+async function raiseChatGeneration(ownerPubkey, contactPubkey, generation) {
+	const g = Number(generation) || 0;
+	if (g <= (await getChatGeneration(ownerPubkey, contactPubkey))) return;
+	await db.table("chatGeneration").put({ ownerPubkey, contactPubkey, generation: g });
 }
 
 // Этап 5 (MESSAGE-DELIVERY-TZ.md, З5.7) — раньше эта функция ТОЛЬКО забывала
@@ -1130,7 +1397,7 @@ export async function recreateChatConversation(ownerPubkey, privKey, contactPubk
 	await db.table("mlsGroups").delete([ownerPubkey, groupIdHex]);
 	await db.table("knownContactDevices").where("[ownerPubkey+contactPubkey]").equals([ownerPubkey, contactPubkey]).delete();
 	await withGroupLock(ownerPubkey, groupIdHex, () =>
-		createGroupAndSendWelcome(ownerPubkey, privKey, dbKey, contactPubkey, publish, fetchDeviceKeyPackages, groupId, groupIdHex),
+		createGroupAndSendWelcome(ownerPubkey, privKey, dbKey, contactPubkey, publish, fetchDeviceKeyPackages, groupId, groupIdHex, { includeOwnSiblings: true }),
 	);
 	// Этап 73.3, тот же принцип, что sendChatMessageAction (chats.js) после
 	// ensureChatEstablished — набор groupId'ов, за которыми следит live-подписка,

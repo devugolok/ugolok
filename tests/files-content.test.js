@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateFileKey, encryptChunk, decryptChunk, deriveChunkNonce } from "../src/domain/files/crypto.js";
-import { putStream, getManifest, getRange, getChunk, mapPool, DEFAULT_CHUNK_SIZE, clearManifestCache } from "../src/domain/files/content.js";
+import { putStream, getManifest, getRange, getChunk, mapPool, DEFAULT_CHUNK_SIZE, clearManifestCache, coalesceRuns, COALESCE_BYTES } from "../src/domain/files/content.js";
 
 const ALICE_PRIV = new Uint8Array(32).fill(1);
 
@@ -392,11 +392,38 @@ test("манифест несёт v; манифест БЕЗ v (залитый �
 
 test("манифест новее известной версии -> честный отказ, а не битое чтение", async () => {
 	const { fetchImpl, store } = makeFakeBlossom();
-	const future = new TextEncoder().encode(JSON.stringify({ v: 2, size: 1, chunkSize: 1, chunks: ["x"], blobSha256: "y", mime: "a/b", name: "n", keyId: "k" }));
+	const future = new TextEncoder().encode(JSON.stringify({ v: 3, size: 1, chunkSize: 1, chunks: ["x"], blobSha256: "y", mime: "a/b", name: "n", keyId: "k" }));
 	const { sha256 } = await import("@noble/hashes/sha2.js");
 	const { bytesToHex } = await import("@noble/hashes/utils.js");
 	const digest = bytesToHex(sha256(future));
 	store.set(digest, future);
 	clearManifestCache();
 	await assert.rejects(() => getManifest(digest, { serverUrl: "https://blossom.test", fetchImpl }), (e) => e.key === "errors.manifestTooNew");
+});
+
+// Склейка запросов (замер на проде: 244 Range по 64 КБ — 19.8 с против 16
+// по 1 МБ — 4.3 с на том же файле): соседние чанки — одним Range.
+test("coalesceRuns: подряд идущие индексы — одна группа, разрыв или предел байт — новая", () => {
+	const manifest = { size: 10 * 100, chunkSize: 100, chunks: new Array(10).fill("x") };
+	assert.deepEqual(coalesceRuns(manifest, [0, 1, 2, 5, 6, 9]), [[0, 1, 2], [5, 6], [9]]);
+	// 116 байт шифротекста на чанк: в 300 байт влезает два
+	assert.deepEqual(coalesceRuns(manifest, [0, 1, 2, 3, 4], 300), [[0, 1], [2, 3], [4]]);
+	assert.deepEqual(coalesceRuns(manifest, []), []);
+	assert.equal(COALESCE_BYTES, 1024 * 1024);
+});
+
+test("getRange: весь файл из 10 чанков — ОДИН Range-запрос (склейка), байты совпадают", async () => {
+	const { fetchImpl } = makeFakeBlossom();
+	const original = new Uint8Array(3000);
+	crypto.getRandomValues(original);
+	const { manifest, fileKey } = await putStream(original, { name: "x", mime: "application/octet-stream", chunkSize: 300, serverUrl: "https://blossom.test", privateKey: ALICE_PRIV, fetchImpl });
+
+	const ranges = [];
+	const spy = async (url, opts = {}) => {
+		if (opts.headers?.Range) ranges.push(opts.headers.Range);
+		return fetchImpl(url, opts);
+	};
+	const got = await getRange(manifest, fileKey, 0, original.length, { serverUrl: "https://blossom.test", fetchImpl: spy });
+	assert.deepEqual(got, original);
+	assert.deepEqual(ranges, [`bytes=0-${10 * (300 + 16) - 1}`]);
 });

@@ -103,7 +103,7 @@ export default function ContactModal({ pubkey, profile, displayName, busy, onClo
 				tabindex={-1}
 				onClick={(e) => e.stopPropagation()}
 			>
-				<button type="button" class="contact-modal__close icon-btn" onClick={onClose} aria-label={t("common.close")}>
+				<button type="button" class="icon-btn contact-modal__close" onClick={onClose} aria-label={t("common.close")}>
 					<IconCross aria-hidden="true" />
 				</button>
 
@@ -121,10 +121,10 @@ export default function ContactModal({ pubkey, profile, displayName, busy, onClo
 					</header>
 
 					<div class="contact-modal__primary">
-						<button type="button" class="contact-modal__call" onClick={onCall}>
+						<button type="button" class="btn btn--secondary contact-modal__call" onClick={onCall}>
 							<IconPhoneCall aria-hidden="true" /> {t("common.call")}
 						</button>
-						<button type="button" class="contact-modal__chat" onClick={onOpenChat}>
+						<button type="button" class="btn btn--primary contact-modal__chat" onClick={onOpenChat}>
 							<IconChatBubble aria-hidden="true" /> {t("contacts.card.openChat")}
 						</button>
 					</div>
@@ -169,13 +169,13 @@ export default function ContactModal({ pubkey, profile, displayName, busy, onClo
 				</div>
 
 				<footer class="contact-modal__footer">
-					<button type="button" class="btn--ghost" aria-expanded={showPermissions} onClick={() => setShowPermissions((v) => !v)}>
+					<button type="button" class="btn btn--secondary" aria-expanded={showPermissions} onClick={() => setShowPermissions((v) => !v)}>
 						<IconGear aria-hidden="true" /> {showPermissions ? t("contacts.hidePermissions") : t("contacts.showPermissions")}
 					</button>
-					<button type="button" class="btn--ghost btn--warn" disabled={busy} onClick={onBlock}>
+					<button type="button" class="btn btn--secondary" disabled={busy} onClick={onBlock}>
 						<IconLockClosed aria-hidden="true" /> {t("contacts.blockAction")}
 					</button>
-					<button type="button" class="btn--ghost btn--danger" disabled={busy} onClick={onRemove}>
+					<button type="button" class="btn btn--danger" disabled={busy} onClick={onRemove}>
 						<IconTrash aria-hidden="true" /> {t("common.delete")}
 					</button>
 				</footer>

@@ -78,6 +78,7 @@ dependencies {
     // Э-PUSH П2.1/П2.4 — ProcessLifecycleOwner (UgolokPushService: "если
     // интерфейс приложения сейчас на экране — ничего не показывать").
     implementation "androidx.lifecycle:lifecycle-process:2.6.2"
+    implementation "androidx.biometric:biometric:1.1.0"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { db } from "../src/core/store/database.js";
 import { getPublicKey } from "../src/core/crypto/keys.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { createChannel, receiveChannelKeyGrant, receiveChannelMetadata, receiveAllowlistUpdate } from "../src/domain/content/channel.js";
+import { createChannel, receiveChannelKeyGrant, receiveChannelMetadata, receiveAllowlistUpdate, countChannelSubscribers } from "../src/domain/content/channel.js";
 import { handleIncomingSubscribeRequest } from "../src/domain/content/channel-access.js";
 import { CHANNEL_BAN_KIND } from "../src/domain/content/moderation.js";
 import {
@@ -54,6 +54,7 @@ beforeEach(async () => {
 	await db.table("events").clear();
 	await db.table("bannedMembers").clear();
 	await db.table("posts").clear();
+	await db.table("channelViewRevocations").clear();
 	groups.value = [];
 });
 
@@ -452,7 +453,9 @@ test("revokeViewFromMember: отправляет ПРИВАТНОЕ (gift-wrap) 
 	assert.ok(unviewWrap, "Боб обязан получить gift-wrapped уведомление об отзыве");
 	const rumor = nip59Unwrap(unviewWrap, BOB_PRIV);
 	assert.equal(rumor.pubkey, ALICE_PUB, "уведомление подписано реальным владельцем канала");
-	assert.deepEqual(JSON.parse(rumor.content), { channelId });
+	// revokedThrough — последняя версия, которая этому человеку больше не действует.
+	// Канал создан на версии 1, отзыв ротирует ключ до 2, поэтому пол — 1.
+	assert.deepEqual(JSON.parse(rumor.content), { channelId, revokedThrough: 1 });
 
 	// Mallory (остаётся читателем) НЕ должна получить это уведомление.
 	const mallorySeesIt = giftWraps.some((e) => {
@@ -525,6 +528,81 @@ test("applyChannelUnviewRumor: канал уже неизвестен локал
 
 test("applyChannelUnviewRumor: битый content (не JSON) -> no-op, не бросает", async () => {
 	await assert.doesNotReject(() => applyChannelUnviewRumor(BOB_PUB, DB_KEY, { pubkey: ALICE_PUB, content: "не json{{{", kind: CHANNEL_UNVIEW_KIND }));
+});
+
+// NAY-64. Слух отзыва остаётся на relay. При перезапуске дедуп пустой, и тот же
+// слух приходил ПОСЛЕ нового гранта и снова стирал канал. Номер версии в слухе
+// это закрывает: грант новее отзыва канал не сносит, старый грант канал не возвращает.
+test("возврат в группу переживает повтор того же слуха отзыва и повтор старого гранта", async () => {
+	await db.table("groups").add({ owner: ALICE_PUB, id: "friends", name: "Друзья" });
+	await db.table("groupMembers").add({ groupId: "friends", pubkey: BOB_PUB });
+	const created = [];
+	const { channelId } = await createChannel(ALICE_PUB, ALICE_PRIV, DB_KEY, { name: "К", description: "d", rules: "" }, ["friends"], capturingPublish(created));
+	const grantV1 = created.find((e) => e.kind === 30053 && e.tags.find((t) => t[0] === "p")?.[1] === BOB_PUB);
+	await receiveChannelKeyGrant(BOB_PUB, BOB_PRIV, DB_KEY, ALICE_PUB, grantV1);
+	await handleIncomingSubscribeRequest(ALICE_PUB, ALICE_PRIV, DB_KEY, channelId, BOB_PUB, capturingPublish([]));
+	assert.equal(await countChannelSubscribers(ALICE_PUB, DB_KEY, channelId), 1);
+
+	const revokePublished = [];
+	await revokeViewFromMember(ALICE_PUB, ALICE_PRIV, DB_KEY, channelId, BOB_PUB, capturingPublish(revokePublished));
+	assert.equal(await countChannelSubscribers(ALICE_PUB, DB_KEY, channelId), 0, "после исключения подписчик уходит из счётчика");
+	const unviewWrap = revokePublished.find((e) => {
+		try {
+			return nip59Unwrap(e, BOB_PRIV).kind === CHANNEL_UNVIEW_KIND;
+		} catch {
+			return false;
+		}
+	});
+	const rumor = nip59Unwrap(unviewWrap, BOB_PRIV);
+	await applyChannelUnviewRumor(BOB_PUB, DB_KEY, rumor);
+	assert.equal(await db.table("channels").get([BOB_PUB, channelId]), undefined);
+
+	const readd = [];
+	await grantIfNewlyVisible(ALICE_PUB, ALICE_PRIV, DB_KEY, BOB_PUB, "friends", capturingPublish(readd));
+	const grantV2 = readd.find((e) => e.kind === 30053 && e.tags.find((t) => t[0] === "p")?.[1] === BOB_PUB);
+	assert.ok(grantV2, "возврат в группу выдаёт новый ключ");
+	assert.ok(await receiveChannelKeyGrant(BOB_PUB, BOB_PRIV, DB_KEY, ALICE_PUB, grantV2));
+
+	// Перезапуск: тот же слух и старый грант приходят снова, в любом порядке.
+	await applyChannelUnviewRumor(BOB_PUB, DB_KEY, rumor);
+	assert.ok(await db.table("channels").get([BOB_PUB, channelId]), "слух старой версии не стирает канал, выданный заново");
+	assert.equal(await receiveChannelKeyGrant(BOB_PUB, BOB_PRIV, DB_KEY, ALICE_PUB, grantV1), null, "старый грант после отзыва не применяется");
+	const meta = fromEncryptedRow(await db.table("channelKeyMeta").get([BOB_PUB, channelId]), DB_KEY);
+	assert.equal(meta.currentVersion, 2);
+	assert.equal(await db.table("channelKeys").get([BOB_PUB, channelId, 1]), undefined, "ключ до отзыва не возвращается — старые комментарии им не открыть");
+	assert.ok(await db.table("channelKeys").get([BOB_PUB, channelId, 2]));
+});
+
+// Уже лежащий на relay слух отзыва версии не несёт (его отправил старый код).
+// Тогда сравниваем время: грант новее слуха канал оставляет, грант старше — нет.
+test("старый слух без номера версии не стирает грант, выданный позже, и не пускает грант, выданный раньше", async () => {
+	await db.table("groups").add({ owner: ALICE_PUB, id: "friends", name: "Друзья" });
+	await db.table("groupMembers").add({ groupId: "friends", pubkey: BOB_PUB });
+	const created = [];
+	const { channelId } = await createChannel(ALICE_PUB, ALICE_PRIV, DB_KEY, { name: "К", description: "d", rules: "" }, ["friends"], capturingPublish(created));
+	const grantV1 = created.find((e) => e.kind === 30053 && e.tags.find((t) => t[0] === "p")?.[1] === BOB_PUB);
+	await receiveChannelKeyGrant(BOB_PUB, BOB_PRIV, DB_KEY, ALICE_PUB, { ...grantV1, created_at: 1_000 });
+
+	await revokeViewFromMember(ALICE_PUB, ALICE_PRIV, DB_KEY, channelId, BOB_PUB, capturingPublish([]));
+	const legacyUnview = { pubkey: ALICE_PUB, kind: CHANNEL_UNVIEW_KIND, created_at: 1_500, content: JSON.stringify({ channelId }) };
+	await applyChannelUnviewRumor(BOB_PUB, DB_KEY, legacyUnview);
+	assert.equal(await db.table("channels").get([BOB_PUB, channelId]), undefined);
+
+	const readd = [];
+	await grantIfNewlyVisible(ALICE_PUB, ALICE_PRIV, DB_KEY, BOB_PUB, "friends", capturingPublish(readd));
+	const grantV2 = readd.find((e) => e.kind === 30053 && e.tags.find((t) => t[0] === "p")?.[1] === BOB_PUB);
+	assert.ok(await receiveChannelKeyGrant(BOB_PUB, BOB_PRIV, DB_KEY, ALICE_PUB, { ...grantV2, created_at: 2_000 }));
+
+	await applyChannelUnviewRumor(BOB_PUB, DB_KEY, legacyUnview);
+	assert.ok(await db.table("channels").get([BOB_PUB, channelId]), "слух старше нового гранта канал не стирает");
+	assert.equal(await receiveChannelKeyGrant(BOB_PUB, BOB_PRIV, DB_KEY, ALICE_PUB, { ...grantV1, created_at: 1_000 }), null);
+
+	const newerUnview = { pubkey: ALICE_PUB, kind: CHANNEL_UNVIEW_KIND, created_at: 2_500, content: JSON.stringify({ channelId }) };
+	await applyChannelUnviewRumor(BOB_PUB, DB_KEY, newerUnview);
+	assert.equal(await db.table("channels").get([BOB_PUB, channelId]), undefined, "слух новее гранта канал снимает");
+	assert.equal(await receiveChannelKeyGrant(BOB_PUB, BOB_PRIV, DB_KEY, ALICE_PUB, { ...grantV2, created_at: 2_000 }), null, "грант старше нового слуха канал не возвращает");
+	assert.ok(await receiveChannelKeyGrant(BOB_PUB, BOB_PRIV, DB_KEY, ALICE_PUB, { ...grantV2, created_at: 3_000 }));
+	assert.ok(await db.table("channels").get([BOB_PUB, channelId]));
 });
 
 // --- CHANNEL_VISIBILITY_SYNC_KIND self-sync (этап 74, найдено живой проверкой:

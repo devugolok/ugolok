@@ -88,7 +88,7 @@ export function ComposeAttachButtons({ tray, voice, disabled, onError, onSendEmo
 			<ActionsMenu
 				label={t("chat.window.attachFileAria")}
 				icon={IconPlus}
-				summaryClass="message-compose-tool-btn composer-plus"
+				summaryClass="composer__tool"
 				popClass={`menu-pop--up${emojiView ? " emoji-picker-pop" : ""}`}
 				closeOn="button:not([data-keep-open])"
 				onClose={() => setEmojiView(false)}
@@ -127,7 +127,7 @@ export function ComposeAttachButtons({ tray, voice, disabled, onError, onSendEmo
 			{voice && (
 				<button
 					type="button"
-					class="message-compose-tool-btn composer-mic"
+					class="composer__tool composer__mic"
 					onClick={handleStartRecording}
 					disabled={disabled || !voice.isIdle || tray.items.length > 0}
 					aria-label={t("chat.window.recordVoiceAria")}
@@ -145,12 +145,12 @@ export function ComposeAttachButtons({ tray, voice, disabled, onError, onSendEmo
 export function VoiceRecordingStatus({ voice }) {
 	if (voice.recordingState === "recording") {
 		return (
-			<p class="row recording-status" style={{ "--gap": "var(--space-s)", "--align": "center" }} role="status">
-				<span class="recording-dot" aria-hidden="true" /> {t("chat.window.recordingStatus")}
-				<button type="button" onClick={voice.stop}>
+			<p class="recording-status" role="status">
+				<span class="dot dot--bad dot--pulse" aria-hidden="true" /> {t("chat.window.recordingStatus")}
+				<button class="btn btn--secondary" type="button" onClick={voice.stop}>
 					<IconStop /> {t("common.stop")}
 				</button>
-				<button type="button" onClick={voice.cancel}>
+				<button class="btn btn--secondary" type="button" onClick={voice.cancel}>
 					<IconCross /> {t("contacts.cancelRequestButton")}
 				</button>
 			</p>
@@ -158,11 +158,11 @@ export function VoiceRecordingStatus({ voice }) {
 	}
 	if (voice.recordingState === "recorded" && voice.recordedVoiceUrl) {
 		return (
-			<p class="row recording-status" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
+			<p class="recording-status">
 				<div class="audio-shell">
 					<audio controls src={voice.recordedVoiceUrl} />
 				</div>
-				<button type="button" onClick={voice.discard}>
+				<button class="btn btn--danger" type="button" onClick={voice.discard}>
 					<IconCross /> {t("chat.window.deleteRecordingButton")}
 				</button>
 			</p>

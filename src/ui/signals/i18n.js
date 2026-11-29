@@ -12,6 +12,7 @@ import pl from "../i18n/locales/pl.json" with { type: "json" };
 import tr from "../i18n/locales/tr.json" with { type: "json" };
 import zh from "../i18n/locales/zh.json" with { type: "json" };
 import { SUPPORTED_LOCALES, DEFAULT_LOCALE, detectSystemLocale } from "../../domain/settings/locale-detection.js";
+import { isRetiredKeyWelcomeError } from "../../domain/messaging/welcome-error.js";
 
 export { SUPPORTED_LOCALES, DEFAULT_LOCALE, detectSystemLocale };
 
@@ -43,7 +44,7 @@ export function t(key, vars) {
 
 // Blossom ответил 404 на чтение: байтов на сервере нет (их «освободили» с сервера или блоб пропал).
 // Показывать сырое «Blossom download failed: 404» человеку незачем.
-function isBlobGone(err) {
+export function isBlobGone(err) {
 	const msg = String(err?.message ?? "");
 	return /Blossom/i.test(msg) && (err?.status === 404 || /failed: 404|получен 404/.test(msg));
 }
@@ -54,9 +55,21 @@ function isBlobGone(err) {
 // разбросанного err?.message || String(err). key есть -> перевод в текущей
 // локали; key нет (ошибка не из "переводимого" списка — например, чужой
 // текст от relay) -> message как раньше, без изменений в поведении.
+// PublisherError — нижний слой (core/transport/publisher.js): .message русский и для журнала,
+// человеку его не показывают. Код различает два случая, у них разные фразы:
+// timeout — сокет ещё считался живым, OK не пришёл; disconnected — сокет уже закрыт.
+const PUBLISHER_ERROR_KEYS = {
+	timeout: "errors.publishTimeout",
+	disconnected: "errors.connectionLost",
+};
+
 export function errorMessage(err) {
 	if (err?.key) return t(err.key, err.params);
+	if (err?.name === "PublisherError" && PUBLISHER_ERROR_KEYS[err.code]) return t(PUBLISHER_ERROR_KEYS[err.code]);
 	if (isBlobGone(err)) return t("errors.blobGone");
+	// Страховка: joinGroup бросает сырой английский текст библиотеки. Даже если
+	// вызывающий не обернул его в DomainError, человеку не показываем "No matching secret found".
+	if (isRetiredKeyWelcomeError(err)) return t("errors.welcomeForRetiredKey");
 	return err?.message || String(err);
 }
 

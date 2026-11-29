@@ -10,6 +10,21 @@ ugolok.tech, www.ugolok.tech {
 	handle /api/turn-credentials {
 		reverse_proxy 127.0.0.1:8090
 	}
+	# Экран «Скачать» — пакеты последнего релиза под своим доменом
+	# (scripts/sync-downloads.sh по cron пользователя ugolok). Лежат в
+	# /var/www/ugolok/dl: туда ugolok пишет без sudo (группа caddy), а
+	# deploy-env.sh исключает /dl/ из rsync --delete. Отдельный handle — чтобы
+	# несуществующий файл давал 404, а не index.html из try_files ниже. Тот же
+	# каталог у prod и test — пакеты одни на оба стенда.
+	handle_path /dl/* {
+		root * /var/www/ugolok/dl
+		file_server
+	}
+	# NAY-47: file_server отдаёт реальные файлы из dist (llms.txt, help/*.html,
+	# robots.txt) ДО try_files. Без файла в dist путь вроде /llms.txt уходил
+	# бы в SPA-фолбэк на 3,9 МБ index.html. Общий фолбэк для неизвестных
+	# путей без расширения пока оставляем (клиентские /r и т.п.); сужать
+	# только после явного «да» Андрея.
 	handle {
 		root * /var/www/ugolok
 		file_server
@@ -20,12 +35,21 @@ ugolok.tech, www.ugolok.tech {
 		Strict-Transport-Security "max-age=31536000"
 		Referrer-Policy strict-origin-when-cross-origin
 		X-Frame-Options DENY
+		# Скрипты режет мета-политика сборки (хеш инлайн-бандла). Здесь только
+		# то, что не зависит от содержимого index.html.
+		Content-Security-Policy "base-uri 'self'; object-src 'none'; frame-ancestors 'none'"
 	}
 	header /service-worker.js Cache-Control "no-cache"
 	header / Cache-Control "no-cache"
 	header /index.html Cache-Control "no-cache"
 	header /config.json Cache-Control "no-cache"
 	header /api/turn-credentials Cache-Control "no-store"
+	header /dl/latest.json Cache-Control "no-cache"
+	# Имена пакетов с версией — файл под одним именем не меняется.
+	header /dl/ugolok-* Cache-Control "public, max-age=86400"
+	header /dl/ugolok-* Content-Disposition attachment
+	# Без этого типа Android-браузер не предлагает установку сразу после загрузки.
+	header /dl/*.apk Content-Type application/vnd.android.package-archive
 	# SEO-BRAND-TZ.md, проверка п.2 — .webmanifest не входит во встроенную
 	# таблицу MIME Caddy (file_server отдавал бы его вовсе без Content-Type).
 	header /site.webmanifest Content-Type "application/manifest+json"
@@ -63,6 +87,12 @@ relay.ugolok.tech {
 	handle /push/register {
 		reverse_proxy 127.0.0.1:8091
 	}
+	# notify-webhook: /push/webhook и /push/webhook/test — тоже мост, не ntfy
+	# (иначе ntfy принял бы "webhook" за имя топика). Пока на мосту нет
+	# PUSH_WEBHOOK_ENABLED=1, мост отвечает на них простым 404.
+	handle /push/webhook* {
+		reverse_proxy 127.0.0.1:8091
+	}
 	handle_path /push/* {
 		reverse_proxy 127.0.0.1:2586
 	}
@@ -93,6 +123,14 @@ blossom.ugolok.tech {
 	request_body {
 		max_size 512MB
 	}
+	# GET / — проба здоровья у клиентов до 2026-10-20 (новые ходят на /.well-known/health):
+	# 404 в журнале каждые 45 с от каждого клиента. Переписываем на health самого Blossom —
+	# 200 с CORS от Gin, без отдельного ответа Caddy (respond 204 потерял бы CORS-заголовки).
+	@root {
+		method GET HEAD
+		path /
+	}
+	rewrite @root /.well-known/health
 	@blob {
 		method GET HEAD
 		path_regexp blobhash ^/([0-9a-f]{2})([0-9a-f]{62})$

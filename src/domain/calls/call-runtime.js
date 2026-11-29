@@ -23,10 +23,11 @@ const TIMER_EVENT_BY_NAME = {
 const MEDIA_COMMAND_TYPES = new Set(["ACQUIRE_MIC", "CREATE_OFFER", "CREATE_ANSWER", "SET_REMOTE", "ADD_ICE", "DO_ICE_RESTART", "CLOSE_PC"]);
 const SIGNAL_COMMAND_TYPES = new Set(["SEND_OFFER", "SEND_ANSWER", "SEND_ICE", "SEND_HEARTBEAT"]);
 const RETRIABLE_SIGNAL_TYPES = new Set(["SEND_OFFER", "SEND_ANSWER", "SEND_ICE"]);
-// Согласовано явно: CONNECT_TIMEOUT=15с, publisher timeout=8с, reconnect backoff от 1с.
-// Бюджет 10с — успевает дождаться реконнекта и одну полную публикацию, не съедая
-// CONNECT_TIMEOUT. Поллинг 400мс — чаще минимального backoff релея.
-const SIGNAL_RETRY_BUDGET_MS = 10000;
+// Согласовано явно: publisher timeout=8с, reconnect backoff от 1с.
+// Бюджет 25с — первая публикация может упереться в зомби-сокет (8с без OK),
+// сокет закрывается, вторая попытка идёт уже по новому соединению (NAY-77).
+// Поллинг 400мс — чаще минимального backoff релея. Гудок при этом 60с.
+const SIGNAL_RETRY_BUDGET_MS = 25000;
 const SIGNAL_RETRY_POLL_MS = 400;
 
 // TZ-recovery-policy.md §2.2 — разброс ±30% на реальном таймере (не в чистом
@@ -57,6 +58,8 @@ const HANGUP_RETRY_INTERVAL_MS = 3000;
 // закрыт тем же fix'ом). Короткая пауза даёт пользователю увидеть причину.
 const ENDED_AUTO_RESET_MS = 3000;
 
+const ABORT_TRANSITION = Symbol("abort-transition");
+
 function idleState() {
 	return { name: "IDLE", role: null, sessionId: null, peerPubkey: null, polite: null, restartCount: 0, reason: null };
 }
@@ -72,6 +75,10 @@ export function createCallRuntime(options = {}) {
 		publish,
 		hTopic, // Rooms, этап 4 (ROOMS-SPEC §5.3) — undefined для обычных 1:1-звонков, тег h не добавляется
 		onStateChange = () => {},
+		// Микрофон не достался: { role, micError }. caller — звонок уже
+		// завершён (reason mic_unavailable), callee — разговор идёт без
+		// нашего голоса. UI показывает предупреждение.
+		onMicUnavailable = () => {},
 		createMediaController = defaultCreateMediaController,
 		signalingAdapter = defaultSignalingAdapter,
 		setTimeoutImpl = (...args) => setTimeout(...args),
@@ -118,6 +125,49 @@ export function createCallRuntime(options = {}) {
 	// разу его не теряли в этом эпизоде".
 	let reconnectingStartedAt = null;
 	let lastPeerAliveAt = null;
+	// Холодный старт (живой прогон 12.11.2026, NAY-75): приложение ещё в IDLE,
+	// а trickle-кандидаты kind 20075 приходят на несколько миллисекунд раньше
+	// offer. needsSessionCheck в call-fsm.js выкидывает REMOTE_ICE с чужим
+	// (ещё не созданным) sessionId. MediaController их не видит, после answer
+	// iceState остаётся new и срабатывает CONNECT_TIMEOUT. Держим кандидаты
+	// по sessionId, пока не появится своя сессия, и тогда отдаём их в ADD_ICE
+	// уже после SET_REMOTE. Чужую сессию к текущему звонку не примешиваем.
+	const EARLY_ICE_MAX_PER_SESSION = 64;
+	const EARLY_ICE_MAX_SESSIONS = 8;
+	const earlyIce = new Map();
+
+	function pruneEarlyIce(now) {
+		for (const [sid, list] of earlyIce) {
+			const fresh = list.filter((item) => now - item.at < RING_TIMEOUT);
+			if (fresh.length === 0) earlyIce.delete(sid);
+			else earlyIce.set(sid, fresh);
+		}
+	}
+
+	function rememberEarlyIce(sessionId, candidate) {
+		if (candidate == null) return;
+		const now = Date.now();
+		pruneEarlyIce(now);
+		let list = earlyIce.get(sessionId);
+		if (!list) {
+			while (earlyIce.size >= EARLY_ICE_MAX_SESSIONS) {
+				const oldest = earlyIce.keys().next().value;
+				earlyIce.delete(oldest);
+			}
+			list = [];
+			earlyIce.set(sessionId, list);
+		}
+		list.push({ candidate, at: now });
+		if (list.length > EARLY_ICE_MAX_PER_SESSION) list.splice(0, list.length - EARLY_ICE_MAX_PER_SESSION);
+	}
+
+	function takeEarlyIce(sessionId) {
+		const list = earlyIce.get(sessionId);
+		earlyIce.delete(sessionId);
+		if (!list) return [];
+		const now = Date.now();
+		return list.filter((item) => now - item.at < RING_TIMEOUT).map((item) => item.candidate);
+	}
 
 	function resetToIdle() {
 		if (endedResetTimerId !== null) {
@@ -193,6 +243,14 @@ export function createCallRuntime(options = {}) {
 			});
 		}
 
+		// Кандидат раньше сессии — не в reduce (там он станет ignore). Буфер
+		// по sessionId, применение — когда сессия наконец совпадёт.
+		if (event.type === "REMOTE_ICE" && event.sessionId && event.sessionId !== state.sessionId) {
+			rememberEarlyIce(event.sessionId, event.candidate);
+			trace("early-ice", { sessionId: event.sessionId, buffered: true });
+			return;
+		}
+
 		const result = reduce(state, event);
 		state = result.state;
 		if (state.sessionId && state.sessionId !== prevState.sessionId) {
@@ -220,7 +278,19 @@ export function createCallRuntime(options = {}) {
 			restartCount: state.restartCount,
 		});
 		for (const command of result.commands) {
-			await executeCommand(command);
+			if ((await executeCommand(command)) === ABORT_TRANSITION) break;
+		}
+
+		// Сессия только что появилась (offer после ранних ICE, в том числе
+		// glare на чужой sessionId). Повторный dispatch встаёт в ту же очередь
+		// следом за этим переходом: SET_REMOTE уже дождались, ADD_ICE видит
+		// remoteDescription. Не await'им — иначе очередь dispatch замкнётся
+		// сама на себя.
+		if (state.sessionId && state.sessionId !== prevState.sessionId) {
+			const queued = takeEarlyIce(state.sessionId);
+			for (const candidate of queued) {
+				void dispatch({ type: "REMOTE_ICE", sessionId: state.sessionId, candidate });
+			}
 		}
 	}
 
@@ -397,10 +467,14 @@ export function createCallRuntime(options = {}) {
 				await mediaController.execute(command);
 				trace("command", { name: command.type, phase: "ok", sessionId: state.sessionId, ...extraFields });
 			} catch (e) {
-				// НЕ ЧИНИТЬ (TZ §0.1) — по-прежнему только console.warn, команда
-				// по-прежнему теряется. Трассировка только НАБЛЮДАЕТ этот путь.
+				// TZ-diag-trace §0.1 запрещал чинить сбои медиа-команд В РАМКАХ
+				// задачи трассировки (чтобы замер видел их). Трассировка сбоя
+				// сохранена как есть; прочие команды по-прежнему только warn.
 				trace("command", { name: command.type, phase: "error", sessionId: state.sessionId, ...extraFields, errorMessage: String(e?.message ?? e) });
 				console.warn(`call-runtime: медиа-команда ${command.type} упала`, e);
+				// Исключение — микрофон (живой случай 2026-10-20): молча
+				// проглоченный сбой давал offer без аудио и 15 с «соединения».
+				if (command.type === "ACQUIRE_MIC") return handleMicUnavailable(e);
 			}
 			return;
 		}
@@ -425,9 +499,30 @@ export function createCallRuntime(options = {}) {
 		}
 	}
 
+	function handleMicUnavailable(e) {
+		const micError = e?.micError ?? "unknown";
+		const role = state.role;
+		trace("mic-unavailable", { sessionId: state.sessionId, role, micError });
+		try {
+			onMicUnavailable({ role, micError });
+		} catch {
+			// UI-колбэк не должен ломать звонок
+		}
+		if (role === "caller") {
+			// Остаток перехода (CREATE_OFFER, ring-таймер, EMIT) не исполняем —
+			// собеседнику не должен уйти offer без нашего голоса. Событие
+			// встаёт в очередь dispatch следом за текущим переходом.
+			void dispatch({ type: "MIC_UNAVAILABLE", micError, sessionId: state.sessionId });
+			return ABORT_TRANSITION;
+		}
+		// callee: CREATE_ANSWER идёт дальше — ответ с recvonly audio, разговор
+		// работает в одну сторону (мы слышим собеседника).
+		return undefined;
+	}
+
 	// --- Публичный API: пользовательские действия (Σ_in-A, §1.3 VOICE.md) ---
 	function placeCall(peerPubkey) {
-		return dispatch({ type: "USER_PLACE_CALL", peerPubkey, myPubkey, safetyCapMs });
+		return dispatch({ type: "USER_PLACE_CALL", peerPubkey, myPubkey, safetyCapMs, sessionId: crypto.randomUUID() });
 	}
 	function accept() {
 		return dispatch({ type: "USER_ACCEPT", sessionId: state.sessionId });

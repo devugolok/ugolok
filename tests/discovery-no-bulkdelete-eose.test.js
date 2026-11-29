@@ -1,17 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
-
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+import { transportFunctionSource } from "./helpers/transport-source.js";
 
 test("fetchDiscoveryProfiles не делает bulkDelete по снимку EOSE (регрессия T3)", () => {
-	const src = readFileSync(join(root, "src/ui/signals/transport.js"), "utf8");
-	const start = src.indexOf("export async function fetchDiscoveryProfiles");
-	assert.ok(start >= 0);
-	const end = src.indexOf("let discoveryLiveSubscriber", start);
-	const fn = src.slice(start, end);
+	const fn = transportFunctionSource("fetchDiscoveryProfiles");
 	assert.equal(fn.includes(".bulkDelete("), false, "T3: реконсиляция удалением по первому EOSE запрещена");
-	assert.match(fn, /\.put\(/);
+	// удаление по снимку — только через planDiscoverySnapshot и только при полном
+	// снимке (одно read-реле), см. tests/discovery-snapshot.test.js
+	assert.match(fn, /complete: isCompleteDiscoverySnapshot\((?:ctx\.)?connection, events\)/);
+	assert.match(fn, /applyDiscoveryPlan\(/);
 });

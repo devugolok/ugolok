@@ -138,7 +138,8 @@ server/coturn/run.sh     # поднимает stun/turn на 127.0.0.1:3478
 ### Конфигурация (`turnserver.conf`)
 
 - `listening-ip`/`relay-ip`/`external-ip` = `127.0.0.1` — только localhost.
-- `listening-port=3478`, relay-порты `49160–49200`.
+- `listening-port=3478`, relay-порты `49152–65535`, `total-quota=2000`, `user-quota=200` —
+  как на проде (`deploy/island/coturn.conf.example`).
 - `lt-cred-mech` + `user=ugolok:ugolok-dev` — статические dev-креды, не
   продакшен `use-auth-secret` агента (`agent/compose/coturn.conf.tmpl`).
 - `no-tls`/`no-dtls`/`no-cli` — без TLS и без admin CLI.

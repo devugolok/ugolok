@@ -65,6 +65,10 @@ func OpenStore(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("pushbridge: миграция: %w", err)
 	}
+	if err := migrateWebhooks(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 
 	return &Store{db: db}, nil
 }

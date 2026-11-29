@@ -3,6 +3,7 @@ import { sign } from "../../core/crypto/sign.js";
 import { encryptChannelContent, decryptChannelContent } from "../../core/crypto/channel-key.js";
 import { toEncryptedRow, fromEncryptedRow } from "../../core/store/encrypted-table.js";
 import { COMMENTS_PLAINTEXT_FIELDS } from "../../core/store/table-fields.js";
+import { isNewerVersion } from "../../core/sync/lww.js";
 import { ChannelContentNotReadyError } from "./channel-content-errors.js";
 import { DomainError } from "../errors.js";
 import { sanitizeReplyTo } from "../messaging/reply.js";
@@ -108,6 +109,17 @@ export async function receiveComment(ownerPubkey, dbKey, event) {
 	if (!dTag) return false;
 	const commentId = dTag[1].slice(dTag[1].indexOf(":") + 1);
 
+	// NAY-87. Тот же LWW, что у постов: старая доставка того же d-tag не затирает текст.
+	// createdAt — место в треде, его не двигает повтор. Поле зашифровано, на сырой
+	// строке его нет: читаем расшифрованную, иначе правка ставит место по created_at
+	// новой ревизии (NAY-89). Старая строка без пары lastEvent* принимает первое событие.
+	const existingRaw = await db.table("comments").get([ownerPubkey, commentId]);
+	const existing = existingRaw ? fromEncryptedRow(existingRaw, dbKey) : undefined;
+	if (existing && !isNewerVersion({ createdAt: event.created_at, id: event.id }, { createdAt: existing.lastEventCreatedAt, id: existing.lastEventId })) {
+		return false;
+	}
+	const createdAt = typeof existing?.createdAt === "number" ? existing.createdAt : event.created_at;
+
 	await db.table("comments").put(
 		toEncryptedRow(
 			{
@@ -121,7 +133,9 @@ export async function receiveComment(ownerPubkey, dbKey, event) {
 				attachments: parsed.attachments,
 				...(sanitizeReplyTo(parsed.replyTo) ? { replyTo: sanitizeReplyTo(parsed.replyTo) } : {}),
 				keyVersion: meta.currentVersion,
-				createdAt: event.created_at,
+				createdAt,
+				lastEventCreatedAt: event.created_at,
+				lastEventId: event.id,
 				deleted: false,
 			},
 			COMMENTS_PLAINTEXT_FIELDS,
@@ -144,11 +158,20 @@ export function compareComments(a, b) {
 	return a.id < b.id ? -1 : 1;
 }
 
-function buildTree(comments, parentId) {
+function buildTree(comments, parentId, seen = new Set()) {
 	return comments
-		.filter((c) => c.parentId === parentId)
+		.filter((c) => c.parentId === parentId && !seen.has(c.id))
 		.sort(compareComments)
-		.map((c) => ({ ...c, replies: buildTree(comments, c.id) }));
+		.map((c) => {
+			// id уже на пути: ответ, который указывает на предка или на себя.
+			// В узел заходим один раз, детей этого захода не раскрываем повторно.
+			seen.add(c.id);
+			try {
+				return { ...c, replies: buildTree(comments, c.id, seen) };
+			} finally {
+				seen.delete(c.id);
+			}
+		});
 }
 
 export async function getCommentsTree(ownerPubkey, dbKey, postId) {

@@ -20,12 +20,16 @@
 //   извлечения digest'а, сознательно вне периметра этого прохода.
 import { db } from "../../core/store/database.js";
 import { unregisterPushForAccount } from "../push/registration.js";
+import { unregisterWebhookForAccount } from "../push/webhook.js";
 import { buildProfileEvent } from "./profile.js";
 import { getProfile } from "../../core/crypto/keystore.js";
 import { listOwnedChannels, deleteChannel } from "../content/channel.js";
 import { loadTreeState } from "../files/store.js";
-import { getManifest } from "../files/content.js";
+import { contentBlobHashes, getManifest } from "../files/content.js";
 import { deleteBlob } from "../files/blob.js";
+import { buildMuteListEvent } from "../contacts/contacts.js";
+import { buildDecisionsEvent, CONTACT_DECISIONS_KIND, CONTACT_DECISIONS_D } from "../contacts/decisions.js";
+import { buildAddressableDeletionEvent } from "../events/handlers.js";
 
 // Таблицы, owner-scoped полем "ownerPubkey" (этапы 25-53 — см. database.js).
 const OWNER_PUBKEY_TABLES = [
@@ -62,6 +66,7 @@ const OWNER_PUBKEY_TABLES = [
 	"files_shares",
 	"files_shareKeys",
 	"files_shareGrantees",
+	"files_shareRevocations",
 	"files_mountKeys",
 	"files_mount_nodes",
 	"files_mount_file_meta",
@@ -69,6 +74,9 @@ const OWNER_PUBKEY_TABLES = [
 	"uploadBatches",
 	"uploadSync",
 	"uploadFreed",
+	"postDrafts",
+	"channelViewRevocations",
+	"journalReadCursor",
 ];
 
 // Таблицы, owner-scoped полем "owner" (легаси-именование, этапы 11-50 —
@@ -124,7 +132,7 @@ async function deleteOwnedChannels(ownerPubkey, privKey, dbKey, publish, serverU
 		if (channelRow.avatar?.manifestDigest) {
 			try {
 				const manifest = await getManifest(channelRow.avatar.manifestDigest, { serverUrl, ...opts });
-				await deleteBlob(serverUrl, manifest.blobSha256, privKey, opts);
+				for (const hash of contentBlobHashes(manifest)) await deleteBlob(serverUrl, hash, privKey, opts);
 			} catch {
 				// best-effort — сервер недоступен/блоб уже отсутствует, не блокирует остальное
 			}
@@ -141,20 +149,38 @@ async function deleteOwnedChannels(ownerPubkey, privKey, dbKey, publish, serverU
 	}
 }
 
-// Best-effort — собственные файлы из "Файлы": у КАЖДОГО файла (не папки)
-// два блоба на Blossom (содержимое + манифест, content.js's putStream) —
-// удаляем оба. Ключ расшифровки НЕ нужен для удаления (BUD-02 delete-auth
-// проверяет только подпись pubkey исходного загрузчика).
+// Best-effort — собственные файлы из "Файлы": у каждого файла блоб манифеста
+// и блобы содержимого (один у v1, по куску у v2). Ключ расшифровки НЕ нужен
+// для удаления (BUD-02 delete-auth проверяет только подпись pubkey загрузчика).
 async function deleteOwnFileBlobs(ownerPubkey, privKey, serverUrl, opts) {
 	const treeState = await loadTreeState(ownerPubkey);
 	for (const node of treeState.nodes.values()) {
 		if (node.kind !== "file" || !node.blob) continue;
 		try {
 			const manifest = await getManifest(node.blob, { serverUrl, ...opts });
-			await deleteBlob(serverUrl, manifest.blobSha256, privKey, opts);
+			for (const hash of contentBlobHashes(manifest)) await deleteBlob(serverUrl, hash, privKey, opts);
 		} catch {}
 		try {
 			await deleteBlob(serverUrl, node.blob, privKey, opts);
+		} catch {}
+	}
+}
+
+// Best-effort — закрытые решения по контактам (kind 30078) и закрытый список
+// блокировок (kind 10000) заменяются пустыми, документ решений ещё и
+// удаляется kind 5. Содержимое и так зашифровано себе, но пустая замена не
+// оставляет на реле даже объёма. created_at — строго новее своих копий.
+async function clearContactDecisions(ownerPubkey, privKey, publish) {
+	const own = await db.table("events").filter((e) => e.pubkey === ownerPubkey && (e.kind === CONTACT_DECISIONS_KIND || e.kind === 10000)).toArray();
+	const newest = own.reduce((max, e) => Math.max(max, e.created_at || 0), 0);
+	const createdAt = Math.max(Math.floor(Date.now() / 1000), newest + 1);
+	for (const event of [
+		buildDecisionsEvent(privKey, new Map(), createdAt),
+		buildMuteListEvent(privKey, [], createdAt),
+		buildAddressableDeletionEvent(privKey, CONTACT_DECISIONS_KIND, CONTACT_DECISIONS_D),
+	]) {
+		try {
+			await publish(event);
 		} catch {}
 	}
 }
@@ -182,6 +208,9 @@ async function wipeLocalData(ownerPubkey) {
 	// pubkey (только [pubkey+kind]) — полный скан таблицы, приемлемо для
 	// объёма персонального мессенджера.
 	await db.table("events").filter((e) => e.pubkey === ownerPubkey).delete();
+	// Расшифрованный ключ сессии браузера лежит отдельно от keystore. Стереть
+	// вместе с аккаунтом, иначе следующий заход поднял бы его без пароля.
+	await db.table("unlockSession").delete(ownerPubkey);
 	await db.table("keystore").delete(ownerPubkey);
 }
 
@@ -196,6 +225,9 @@ export async function deleteAccountEverywhere(ownerPubkey, privKey, dbKey, login
 		await unregisterPushForAccount(ownerPubkey, privKey);
 	} catch {}
 	try {
+		await unregisterWebhookForAccount(ownerPubkey, privKey);
+	} catch {}
+	try {
 		await tombstoneProfile(ownerPubkey, login, privKey, publish);
 	} catch {}
 	try {
@@ -203,6 +235,9 @@ export async function deleteAccountEverywhere(ownerPubkey, privKey, dbKey, login
 	} catch {}
 	try {
 		await deleteOwnFileBlobs(ownerPubkey, privKey, serverUrl, opts);
+	} catch {}
+	try {
+		await clearContactDecisions(ownerPubkey, privKey, publish);
 	} catch {}
 	await wipeLocalData(ownerPubkey);
 }

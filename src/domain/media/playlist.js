@@ -65,6 +65,16 @@ export function stepInClass(pl, position, delta) {
 	return arr[r];
 }
 
+// «Случайный порядок»: случайная другая позиция того же класса. rand ∈ [0,1)
+// приходит снаружи (Math.random в signals/media.js) — функция чистая и
+// проверяется тестами. В классе один файл — он же.
+export function randomInClass(pl, position, rand) {
+	const arr = pl.idx[CLASS_NAMES[pl.cls[position]]];
+	if (!arr || arr.length <= 1) return position;
+	const others = arr.filter((p) => p !== position);
+	return others[Math.min(others.length - 1, Math.floor(rand * others.length))];
+}
+
 export function firstOfClass(pl, cls) {
 	const arr = pl.idx[cls];
 	if (!arr || arr.length === 0) return -1;

@@ -1,6 +1,5 @@
 import { useState, useEffect } from "preact/hooks";
 import { t } from "../signals/i18n.js";
-import IconChevronDown from "../icons/chevron-down.jsx";
 import {
 	readBootstrapEndpoints,
 	writeBootstrapEndpoints,
@@ -11,6 +10,7 @@ import {
 	iceUrlFromServers,
 	resolveCallIceServers,
 	isLoopbackHost,
+	hasTurnAuthKey,
 } from "../../domain/settings/bootstrap-endpoints.js";
 import { loadRuntimeConfig, getRuntimeConfig } from "../../domain/settings/runtime-config.js";
 import { probeRelay, probeBlossom, probeIce, withRetry } from "../../core/transport/endpoint-health.js";
@@ -74,12 +74,6 @@ function cachedHealthFor(cache, kind, value) {
 	return { state: "idle", ms: null };
 }
 
-function shortHost(url) {
-	return String(url || "")
-		.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "")
-		.replace(/^[a-z]+:/i, "");
-}
-
 function latencyClass(ms) {
 	if (ms == null) return "";
 	if (ms < 50) return "endpoint-latency--good";
@@ -94,90 +88,37 @@ function statusKey(state) {
 	return "unlock.main.connection.statusIdle";
 }
 
-// Живой пере-опрос — только для relay/blossom (то, от чего зависит сводная
-// плашка), только пока вкладка видима, с джиттером и экспоненциальным
-// backoff при неудаче. TURN сюда намеренно не включён: самая тяжёлая
-// проверка (config.json + TURN-креды + реальная ICE-аллокация на coturn) и
-// с прошлого фикса уже не влияет на сводный статус — гонять её в фоне для
-// тысяч одновременно открытых вкладок смысла нет.
-const POLL_BASE_MS = 45_000;
-const POLL_JITTER_MS = 15_000;
-const POLL_MAX_MS = 5 * 60_000;
-
-function pollDelay(backoffMs) {
-	return backoffMs + Math.random() * POLL_JITTER_MS;
-}
-
-function isVisible() {
-	const doc = globalThis.document;
-	return !doc || doc.visibilityState !== "hidden";
-}
-
-function useDebouncedProbe(value, parse, probe, onHealth, { poll = false } = {}) {
+// Замер — при открытии, при правке адреса и по «Замерить снова». Фонового опроса по таймеру нет
+// (решение пользователя 2026-10-22): раньше relay и Blossom дёргались раз в ~45 с в каждой вкладке.
+function useDebouncedProbe(value, parse, probe, onHealth, nonce) {
 	useEffect(() => {
 		let cancelled = false;
-		let pollTimer = null;
-		// Backoff растёт при неудаче (реже дёргаем упавший сервис, а не чаще) и
-		// сбрасывается на POLL_BASE_MS при первой же удачной проверке.
-		let backoffMs = POLL_BASE_MS;
-
-		function stopPoll() {
-			if (pollTimer) {
-				clearTimeout(pollTimer);
-				pollTimer = null;
-			}
-		}
-
-		function schedulePoll() {
-			stopPoll();
-			if (!poll || cancelled || !isVisible()) return;
-			pollTimer = setTimeout(runPoll, pollDelay(backoffMs));
-		}
-
-		async function runPoll() {
-			if (cancelled || !isVisible()) return;
-			const parsed = parse(value);
-			if (!parsed) return;
-			// Один заход за тик — без внутренних ретраев: сам интервал между
-			// тиками (плюс backoff при неудаче) уже даёт сервису право на вторую
-			// попытку, не нужно устраивать всплеск из нескольких запросов разом.
-			const result = await probe(parsed);
-			if (cancelled) return;
-			backoffMs = result.ok ? POLL_BASE_MS : Math.min(backoffMs * 2, POLL_MAX_MS);
-			onHealth({ state: result.ok ? "ok" : "bad", ms: result.ok ? result.ms : null });
-			schedulePoll();
-		}
-
-		function onVisibilityChange() {
-			// Вкладка была свёрнута, пока таймер молчал — пользователь мог не
-			// увидеть, что сервис успел упасть и подняться; перепроверяем сразу
-			// при возврате, а не ждём остаток интервала вслепую.
-			if (isVisible() && !pollTimer && !cancelled) runPoll();
-		}
-
 		const timer = setTimeout(async () => {
 			const parsed = parse(value);
 			if (!parsed) {
-				if (!cancelled) onHealth({ state: String(value).trim() ? "bad" : "idle", ms: null, invalid: Boolean(String(value).trim()) });
+				if (!cancelled)
+					onHealth({
+						state: String(value).trim() ? "bad" : "idle",
+						ms: null,
+						invalid: Boolean(String(value).trim()),
+					});
 				return;
 			}
 			onHealth({ state: "checking", ms: null });
-			const result = await withRetry(() => probe(parsed), { isCancelled: () => cancelled });
+			const result = await withRetry(() => probe(parsed), {
+				isCancelled: () => cancelled,
+			});
 			if (cancelled) return;
-			backoffMs = result.ok ? POLL_BASE_MS : Math.min(POLL_BASE_MS * 2, POLL_MAX_MS);
-			onHealth({ state: result.ok ? "ok" : "bad", ms: result.ok ? result.ms : null });
-			schedulePoll();
+			onHealth({
+				state: result.ok ? "ok" : "bad",
+				ms: result.ok ? result.ms : null,
+			});
 		}, DEBOUNCE_MS);
-
-		if (poll) globalThis.document?.addEventListener?.("visibilitychange", onVisibilityChange);
-
 		return () => {
 			cancelled = true;
 			clearTimeout(timer);
-			stopPoll();
-			if (poll) globalThis.document?.removeEventListener?.("visibilitychange", onVisibilityChange);
 		};
-	}, [value]);
+	}, [value, nonce]);
 }
 
 export default function ConnectionEndpoints() {
@@ -186,6 +127,8 @@ export default function ConnectionEndpoints() {
 	const [relay, setRelay] = useState(initial.relayUrl);
 	const [blossom, setBlossom] = useState(initial.blossomUrl);
 	const [turn, setTurn] = useState(initialTurn);
+	// «Замерить снова»: тот же замер, что при открытии, по требованию.
+	const [nonce, setNonce] = useState(0);
 	const [health, setHealth] = useState(() => {
 		const cache = readHealthCache();
 		return {
@@ -245,7 +188,7 @@ export default function ConnectionEndpoints() {
 			return probeRelay(url);
 		},
 		(next) => patch("relay", next, relay),
-		{ poll: true },
+		nonce,
 	);
 	useDebouncedProbe(
 		blossom,
@@ -255,14 +198,19 @@ export default function ConnectionEndpoints() {
 			return probeBlossom(url);
 		},
 		(next) => patch("blossom", next, blossom),
-		{ poll: true },
+		nonce,
 	);
 	useEffect(() => {
 		let cancelled = false;
 		const timer = setTimeout(async () => {
 			const parsed = parseIceUrl(turn);
 			if (!parsed) {
-				if (!cancelled) patch("turn", { state: String(turn).trim() ? "bad" : "idle", ms: null, invalid: Boolean(String(turn).trim()) });
+				if (!cancelled)
+					patch("turn", {
+						state: String(turn).trim() ? "bad" : "idle",
+						ms: null,
+						invalid: Boolean(String(turn).trim()),
+					});
 				return;
 			}
 			const current = readBootstrapEndpoints();
@@ -271,6 +219,17 @@ export default function ConnectionEndpoints() {
 				writeBootstrapEndpoints({ iceServers: [parsed] });
 			}
 			if (!cancelled) patch("turn", { state: "checking", ms: null });
+			// Официальный TURN выдаёт учётки только по подписи NIP-98 ключом
+			// сеанса, а этот экран — до входа: проверять нечем. Это не «сервис
+			// недоступен», а «проверится после входа» (боковая панель проверит).
+			if (!getRuntimeConfig().turnCredentialsUrl) {
+				await loadRuntimeConfig();
+			}
+			if (cancelled) return;
+			if (getRuntimeConfig().turnCredentialsUrl && !hasTurnAuthKey()) {
+				patch("turn", { state: "idle", ms: null, afterLogin: true }, turn);
+				return;
+			}
 			// TURN-цепочка длиннее и медленнее relay/blossom (config.json → TURN-
 			// креды → реальная ICE-аллокация на coturn), поэтому именно она чаще
 			// всего "не успевала" за один заход. withRetry() перезапускает всю
@@ -304,7 +263,7 @@ export default function ConnectionEndpoints() {
 			cancelled = true;
 			clearTimeout(timer);
 		};
-	}, [turn]);
+	}, [turn, nonce]);
 
 	function handleReset() {
 		resetBootstrapEndpoints();
@@ -337,61 +296,51 @@ export default function ConnectionEndpoints() {
 
 	return (
 		<section class="unlock-conn" aria-label={t("unlock.main.connection.ariaLabel")}>
-			<details>
-				<summary>
-					<div class="unlock-conn-main">
-						<div class="unlock-conn-title">
-							{t("unlock.main.connection.title")}
-							<span class={`endpoint-status${summaryTone ? ` endpoint-status--${summaryTone}` : ""}`}>
-								<span class="endpoint-status-dot" aria-hidden="true" />
-								{t(summaryKey)}
-							</span>
-						</div>
-						<div class="unlock-conn-sub">
-							{t("unlock.main.connection.relayLabel")} · {t("unlock.main.connection.blossomLabel")} · {t("unlock.main.connection.turnLabel")}
-							{relay ? ` · ${shortHost(relay)}` : ""}
-						</div>
-					</div>
-					<span class="unlock-conn-chevron" aria-hidden="true">
-						<IconChevronDown />
-					</span>
-				</summary>
-				<div class="unlock-conn-body">
-					<p class="unlock-conn-intro">{t("unlock.main.connection.intro")}</p>
-					<EndpointField
-						kind="relay"
-						label={t("unlock.main.connection.relayLabel")}
-						placeholder={t("unlock.main.connection.relayPlaceholder")}
-						value={relay}
-						health={health.relay}
-						invalidHint={t("unlock.main.connection.invalidRelay")}
-						onInput={setRelay}
-					/>
-					<EndpointField
-						kind="blossom"
-						label={t("unlock.main.connection.blossomLabel")}
-						placeholder={t("unlock.main.connection.blossomPlaceholder")}
-						value={blossom}
-						health={health.blossom}
-						invalidHint={t("unlock.main.connection.invalidBlossom")}
-						onInput={setBlossom}
-					/>
-					<EndpointField
-						kind="turn"
-						label={t("unlock.main.connection.turnLabel")}
-						placeholder={t("unlock.main.connection.turnPlaceholder")}
-						value={turn}
-						health={health.turn}
-						invalidHint={t("unlock.main.connection.invalidTurn")}
-						onInput={setTurn}
-					/>
-					<div class="unlock-conn-reset">
-						<button type="button" onClick={handleReset}>
-							{t("unlock.main.connection.resetDefaults")}
-						</button>
-					</div>
+			<div class="unlock-conn-title">
+				{t("unlock.main.connection.title")}
+				<span class={`endpoint-status${summaryTone ? ` endpoint-status--${summaryTone}` : ""}`}>
+					<span class={`dot dot--current${summaryTone === "checking" ? " dot--pulse" : ""}`} aria-hidden="true" />
+					{t(summaryKey)}
+				</span>
+			</div>
+			<div class="unlock-conn-body">
+				<p class="t-hint">{t("unlock.main.connection.intro")}</p>
+				<EndpointField
+					kind="relay"
+					label={t("unlock.main.connection.relayLabel")}
+					placeholder={t("unlock.main.connection.relayPlaceholder")}
+					value={relay}
+					health={health.relay}
+					invalidHint={t("unlock.main.connection.invalidRelay")}
+					onInput={setRelay}
+				/>
+				<EndpointField
+					kind="blossom"
+					label={t("unlock.main.connection.blossomLabel")}
+					placeholder={t("unlock.main.connection.blossomPlaceholder")}
+					value={blossom}
+					health={health.blossom}
+					invalidHint={t("unlock.main.connection.invalidBlossom")}
+					onInput={setBlossom}
+				/>
+				<EndpointField
+					kind="turn"
+					label={t("unlock.main.connection.turnLabel")}
+					placeholder={t("unlock.main.connection.turnPlaceholder")}
+					value={turn}
+					health={health.turn}
+					invalidHint={t("unlock.main.connection.invalidTurn")}
+					onInput={setTurn}
+				/>
+				<div class="unlock-conn-reset">
+					<button type="button" class="btn btn--secondary" onClick={() => setNonce((n) => n + 1)}>
+						{t("unlock.main.connection.recheck")}
+					</button>
+					<button type="button" class="btn btn--secondary" onClick={handleReset}>
+						{t("unlock.main.connection.resetDefaults")}
+					</button>
 				</div>
-			</details>
+			</div>
 		</section>
 	);
 }
@@ -404,6 +353,7 @@ function EndpointField({ kind, label, placeholder, value, health, invalidHint, o
 		hint = <strong class={latencyClass(health.ms)}>{t("unlock.main.connection.latency", { ms: health.ms })}</strong>;
 	} else if (health.state === "bad") hint = t("unlock.main.connection.hintBad");
 	else if (health.state === "checking") hint = t("unlock.main.connection.statusChecking");
+	else if (health.afterLogin) hint = t("unlock.main.connection.turnAfterLogin");
 	else hint = t("unlock.main.connection.hintIdle");
 
 	return (
@@ -413,7 +363,7 @@ function EndpointField({ kind, label, placeholder, value, health, invalidHint, o
 					{label}
 				</label>
 				<span class={`endpoint-status${health.state !== "idle" ? ` endpoint-status--${health.state}` : ""}`}>
-					<span class="endpoint-status-dot" aria-hidden="true" />
+					<span class={`dot dot--current${health.state === "checking" ? " dot--pulse" : ""}`} aria-hidden="true" />
 					{t(statusKey(health.state))}
 				</span>
 			</div>
@@ -428,7 +378,7 @@ function EndpointField({ kind, label, placeholder, value, health, invalidHint, o
 				value={value}
 				onInput={(e) => onInput(e.currentTarget.value)}
 			/>
-			<small class="unlock-svc-meta">{hint}</small>
+			<small class="t-hint">{hint}</small>
 		</div>
 	);
 }

@@ -268,6 +268,55 @@ test("обмен сообщениями: sendChat одного доходит д
 	assert.equal(aliceMessages[0].text, "привет, Боб!");
 });
 
+test("новичок видит чат, даже если relay отдал его раньше объявления (новые created_at первыми)", async (t) => {
+	const { relay, bridge, relayUrl } = await setup();
+	t.after(() => bridge.stop());
+	const clock = makeClock(1_700_000_000_000);
+	const timerA = makeFakeTimer();
+	const alice = await createRoom({
+		name: "порядок",
+		password: "111",
+		nick: "Алиса",
+		relayUrl,
+		argon2: fakeArgon2,
+		now: clock.now,
+		random: () => 0.5,
+		setIntervalImpl: timerA.setIntervalImpl,
+		clearIntervalImpl: timerA.clearIntervalImpl,
+		onChange: () => {},
+	});
+	t.after(() => alice.close());
+	await pump(relay, clock, [timerA], { rounds: 4 });
+	const sendPromise = alice.sendChat("до входа");
+	await pump(relay, clock, [timerA], { rounds: 4 });
+	await sendPromise;
+
+	const timerB = makeFakeTimer();
+	const bob = await joinRoom({
+		name: "порядок",
+		password: "111",
+		suffix: alice.getSuffix(),
+		nick: "Боб",
+		relayUrl,
+		argon2: fakeArgon2,
+		now: clock.now,
+		random: () => 0.5,
+		setIntervalImpl: timerB.setIntervalImpl,
+		clearIntervalImpl: timerB.clearIntervalImpl,
+		onChange: () => {},
+	});
+	t.after(() => bob.close());
+	relay.reorder((a, b) => {
+		const at = a.msg[0] === "EVENT" ? a.msg[2].created_at : -1;
+		const bt = b.msg[0] === "EVENT" ? b.msg[2].created_at : -1;
+		return bt - at;
+	});
+	await pump(relay, clock, [timerA, timerB], { rounds: 8 });
+
+	assert.equal(bob.isReady(), true);
+	assert.ok(bob.getMessages().some((m) => m.text === "до входа"), "чат из бэклога не должен пропасть из-за порядка доставки");
+});
+
 test("sendChat до готовности (!isReady) — отклоняется, не публикуется вслепую", async (t) => {
 	const { relay, bridge, relayUrl } = await setup();
 	t.after(() => bridge.stop());

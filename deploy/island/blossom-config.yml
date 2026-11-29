@@ -19,6 +19,21 @@ access_control_rules:
 # S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY). Ключи в этот файл не пишутся.
 storage:
   mode: disk
+  # Пороги кэша читаются отсюда, не из blossom.env, и работают только при s3
+  # (в режиме disk вытеснения нет). Замер 2026-11-21, один раздел с test:
+  # 42163879936 байт, доступно 17429770240 (df 57%). Сторож режет запись на 92%
+  # по df — это около 3199974113 байт доступных. Потолок одного файла 314572800.
+  # Резерв: пол сторожа плюс одна заливка и одно холодное чтение такого файла,
+  # 3829119713 байт, 9.08% раздела. min_free_pct 10 — ближайшее целое вверх
+  # (10% раздела = 4216387993 байт). Ниже этого новая запись и холодное чтение
+  # отказываются (507), не доводя диск до рубильника сторожа.
+  # max_bytes — сколько байт блобов уже лежит на диске (247568807) плюс один
+  # максимальный файл (314572800), итого 562141607. Нынешний набор не вытесняется.
+  # Дальше с диска уходит только файл старше минуты, у которого remote_at заполнен,
+  # объект в R2 читается и sha256 совпадает с именем. Строка в базе остаётся.
+  cache:
+    max_bytes: 562141607
+    min_free_pct: 10
 
 # Квоты (ТЗ-04). true = квоты включены. false = поведение как до квот: /list открыт, предел файла = max_upload_size_bytes.
 # max_file_bytes должен совпадать с max_upload_size_bytes.
@@ -26,3 +41,27 @@ quota:
   enabled: true
   default_bytes: 1073741824
   max_file_bytes: 314572800
+
+# Шифротекст определяется как application/octet-stream. Рядом — типы,
+# которые клиент может залить открытыми (аватар, вложение до шифрования).
+# html, svg и javascript сюда не входят.
+allowed_mime_types:
+  - application/octet-stream
+  - image/jpeg
+  - image/png
+  - image/gif
+  - image/webp
+  - image/avif
+  - video/mp4
+  - video/webm
+  - audio/ogg
+  - audio/mpeg
+  - audio/mp4
+  - audio/webm
+  - application/pdf
+  - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+  - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+  - application/vnd.openxmlformats-officedocument.presentationml.presentation
+  - text/plain
+  - text/csv
+  - application/json

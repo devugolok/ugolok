@@ -72,25 +72,51 @@ test("I-BATCH: saveTreeState пишет ОДНОЙ транзакцией нез
 // namesInDir в tree.js/ops.js's nameFree сканировал ВСЕ узлы на каждый
 // createFolder, а applyOp клонировал ВЕСЬ nodes на каждый вызов — вместе
 // это давало Θ(n²) на последовательную вставку (10⁴ узлов — 5.7с вместо
-// единиц мс). Масштаб здесь маленький специально (не 10⁴, чтобы тест не
-// растягивал npm test и не завис БЫ на регрессии) — соотношение времени
-// при учетверении n всё равно чётко отличает Θ(n) от Θ(n²) (4× против 16×).
-test("I-NO-QUADRATIC: последовательная вставка растёт ЛИНЕЙНО по n, не квадратично", () => {
-	function timeInsert(n) {
-		let S = createInitialState();
-		const start = performance.now();
-		for (let i = 0; i < n; i++) {
-			const op = createFolder(S, ROOT_ID, `f${i}`, `id-${i}`, { counter: i + 1, deviceId: "d1" });
-			S = merge(S, [op]);
+// единиц мс).
+//
+// Раньше тест мерил время (performance.now) и иногда падал на загруженной
+// машине (CI, параллельные наборы) — шум таймера, а не регрессия. Теперь мера
+// детерминированная: сколько элементов коллекций (Map/Set/Array) прошли через
+// обход — каждое начало обхода (for…of, entries/values/keys, forEach, new Map(m))
+// добавляет размер коллекции. Оба квадратичных пути (скан S.nodes в nameFree,
+// клон nodes в applyOp) — обходы Map, их этот счётчик видит; на ручной
+// имитации регрессии (клон nodes на каждую вставку) отношение ×63 при ×8 n.
+function iterationWork(fn) {
+	let work = 0;
+	const saved = [];
+	for (const C of [Map, Set, Array]) {
+		for (const key of ["entries", "values", "keys", Symbol.iterator, "forEach"]) {
+			const orig = C.prototype[key];
+			if (typeof orig !== "function") continue;
+			saved.push([C, key, orig]);
+			C.prototype[key] = function (...args) {
+				work += this.size ?? this.length ?? 0;
+				return orig.apply(this, args);
+			};
 		}
-		return performance.now() - start;
+	}
+	try {
+		fn();
+	} finally {
+		for (const [C, key, orig] of saved) C.prototype[key] = orig;
+	}
+	return work;
+}
+
+test("I-NO-QUADRATIC: последовательная вставка растёт ЛИНЕЙНО по n, не квадратично", () => {
+	function insertWork(n) {
+		return iterationWork(() => {
+			let S = createInitialState();
+			for (let i = 0; i < n; i++) {
+				const op = createFolder(S, ROOT_ID, `f${i}`, `id-${i}`, { counter: i + 1, deviceId: "d1" });
+				S = merge(S, [op]);
+			}
+		});
 	}
 
-	const small = timeInsert(1000);
-	const large = timeInsert(8000); // 8×
-	// Θ(n) дал бы ×8, Θ(n²) — ×64 (откалибровано вручную на реальной
-	// регрессии: с квадратичным nameFree это было ×57 при тех же n). Порог
-	// ×20 — с запасом выше линейного шума, но чётко ниже квадратичного роста.
-	const ratio = large / Math.max(small, 0.01);
-	assert.ok(ratio < 20, `рост похож на квадратичный: ×${ratio.toFixed(1)} при 8-кратном росте n (small=${small.toFixed(2)}мс, large=${large.toFixed(2)}мс)`);
+	const small = insertWork(1000);
+	const large = insertWork(8000); // 8×
+	// Θ(n) даёт ×8 (сейчас ≈×7.6), Θ(n²) — ×64. Порог ×20 — как и раньше, но шума больше нет.
+	const ratio = large / Math.max(small, 1);
+	assert.ok(ratio < 20, `рост похож на квадратичный: ×${ratio.toFixed(1)} при 8-кратном росте n (small=${small}, large=${large} элементов обхода)`);
 });

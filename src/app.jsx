@@ -1,29 +1,33 @@
-import { useState, useEffect } from "preact/hooks";
-import Quick from "./ui/screens/quick.jsx";
+import { useState, useEffect, useRef } from "preact/hooks";
+import Quick from "./ui/screens/quick/index.jsx";
 import Diagnostics from "./ui/screens/diagnostics.jsx";
 import Placeholder from "./ui/screens/placeholder.jsx";
-import Unlock from "./ui/screens/unlock.jsx";
+import Unlock from "./ui/screens/unlock/index.jsx";
 import Profile from "./ui/screens/profile.jsx";
 import Contacts from "./ui/screens/contacts.jsx";
 import Discovery from "./ui/screens/discovery.jsx";
-import Chat from "./ui/screens/chat.jsx";
+import Chat from "./ui/screens/chat/index.jsx";
 import Channels from "./ui/screens/channels.jsx";
 import Settings from "./ui/screens/settings.jsx";
 import Security from "./ui/screens/security.jsx";
 import Journal from "./ui/screens/journal.jsx";
 import Today from "./ui/screens/today.jsx";
-import Files from "./ui/screens/files.jsx";
+import Files from "./ui/screens/files/index.jsx";
 import Help from "./ui/screens/help.jsx";
 import Search from "./ui/screens/search.jsx";
-import { currentUser, dbKeySig, privKeySig, onLock, lock } from "./ui/signals/auth.js";
+import { currentUser, dbKeySig, privKeySig, onLock } from "./ui/signals/auth.js";
 import { publish, ensureConnected } from "./ui/signals/transport.js";
 import { startPlayerBridge } from "./domain/files/player-bridge.js";
+import { safeExternalUrl } from "./core/markdown/sanitize.js";
 import { loadUiSettings, saveUiSettings } from "./domain/settings/ui-settings.js";
+import { setAutoDownloadMode } from "./domain/files/background-download.js";
 import { applyCustomPalette } from "./ui/theme/palette-apply.js";
 import { applyUiScale } from "./ui/theme/ui-scale.js";
 import { applyThemeMode, toggleThemeMode } from "./ui/theme/theme-mode.js";
 import { setLocale, t } from "./ui/signals/i18n.js";
 import { place, goTo, goBackOnePlace } from "./ui/signals/place.js";
+import { landOnSessionHome, sessionHomeLanded } from "./ui/signals/session-home.js";
+import { goUpFilesFolder } from "./ui/signals/files.js";
 import { pendingNavTarget, applyNavTarget } from "./ui/signals/notification-nav.js";
 import { messagingActivity } from "./ui/signals/chats.js";
 import { refreshContacts } from "./ui/signals/contacts.js";
@@ -39,12 +43,14 @@ import DiagTraceBadge from "./ui/components/diag-trace-badge.jsx";
 import MediaOverlay from "./ui/components/media/media-overlay.jsx";
 import SyncProgressBar from "./ui/components/sync-progress-bar.jsx";
 import { NOTIFICATION_SOUND_DATA_URI } from "./domain/notifications/sound-asset.js";
-import AccountCard from "./ui/components/account-card.jsx";
-import NavGroups from "./ui/components/nav-groups.jsx";
-import ServicesStatusPanel from "./ui/components/services-status-panel.jsx";
+import AccountMenu from "./ui/components/account-menu.jsx";
+import { DesktopNav, DesktopTopbar, MobileChrome, BottomNav, useSubscribedChannels } from "./ui/components/shell-nav.jsx";
+import { acquireServiceHealth } from "./ui/signals/service-health.js";
 import RoomsOverlay from "./ui/components/rooms-overlay.jsx";
-import IconExit from "./ui/icons/exit.jsx";
 import { roomsScreenActive, roomsMinimized } from "./ui/signals/rooms.js";
+import { desktopShell, startShellLayoutWatch, isListPlace, isNestedConversation, nextChromeHidden, keyboardInsetPx, prefersReducedMotion } from "./ui/signals/shell-layout.js";
+import Problems from "./ui/screens/problems.jsx";
+import Subscriptions from "./ui/screens/subscriptions.jsx";
 import "./ui/signals/uploads.js";
 import "./ui/signals/quota.js";
 import Plans from "./ui/screens/plans.jsx";
@@ -56,7 +62,9 @@ onLock(() => {
 
 function MainShell() {
 	const [themeMode, setThemeMode] = useState(null); // null="как в системе" — см. theme-mode.js
-	const [sidebarOpen, setSidebarOpen] = useState(false);
+	const [menuOpen, setMenuOpen] = useState(false);
+	const [searchOpen, setSearchOpen] = useState(false);
+	const [chromeHidden, setChromeHidden] = useState(false);
 	const ownerPubkey = currentUser.value.id;
 	const privKey = privKeySig.value;
 	const dbKey = dbKeySig.value;
@@ -79,6 +87,12 @@ function MainShell() {
 			// currentLocale's дефолтом при загрузке модуля, вместо явного выбора
 			// пользователя, сохранённого для ЭТОГО аккаунта).
 			setLocale(loaded.language);
+			setAutoDownloadMode(loaded.mediaAutoDownload);
+			// enter-app уже открыл домашнюю до первого кадра. Повторно не дёргаем
+			// место, если тот заход успел. Если нет (сбой до land) — открываем здесь.
+			if (!sessionHomeLanded(ownerPubkey)) {
+				landOnSessionHome(ownerPubkey, dbKey, loaded, { force: false }).catch(() => {});
+			}
 		});
 	}, [ownerPubkey]);
 
@@ -98,6 +112,11 @@ function MainShell() {
 	useEffect(() => {
 		ensureConnected(ownerPubkey, privKey, dbKey).catch(() => {});
 	}, [ownerPubkey]);
+
+	// Проверки relay/Blossom/TURN — у общего владельца (signals/service-health.js) на всё время
+	// сеанса, а не у боковой панели: журнал состояний и плитка «Сервисы» диагностики получают
+	// статусы, даже когда панели нет; повторный acquire пробы не дублирует.
+	useEffect(() => acquireServiceHealth(), []);
 
 	// Этап 53 И4 (задача 4.1) — обработчик сообщений SW->страница для
 	// перехвата Range (CONTRACTS.md/DESIGN.md). Один раз на приложение,
@@ -139,12 +158,24 @@ function MainShell() {
 			if (!a) return;
 			const href = a.getAttribute("href");
 			if (!href || href.startsWith("#")) return;
+			const safe = safeExternalUrl(href);
+			if (!safe) {
+				// javascript: и прочие схемы в WebView исполнились бы в приложении,
+				// где ключ уже разблокирован. Клик глотаем. Обычная относительная
+				// ссылка остаётся браузеру.
+				const raw = href.replace(/[\x00-\x1F\x7F]/g, "").trim();
+				if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) {
+					e.preventDefault();
+					e.stopPropagation();
+				}
+				return;
+			}
 			e.preventDefault();
 			// Найдено на platform.info()/config.load() (Э3, живые баги) — тот же
 			// принцип: метод адаптера может быть ещё не реализован (capacitor.js) —
 			// не даём клику по ссылке молча зависнуть необработанным исключением.
 			try {
-				Promise.resolve(getPlatform().links.openExternal(a.href)).catch(() => {});
+				Promise.resolve(getPlatform().links.openExternal(safe)).catch(() => {});
 			} catch {
 				// не реализовано на этой платформе — ссылка просто не открылась
 			}
@@ -176,10 +207,12 @@ function MainShell() {
 	useEffect(() => {
 		if (getPlatform().shell !== "capacitor") return;
 		return getPlatform().ui.setBackHandler(() => {
-			if (document.querySelector('[role="dialog"], .sidebar.sidebar-open')) {
+			if (document.querySelector('[role="dialog"]')) {
 				document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 				return true;
 			}
+			// Вложенная папка файлов — ещё не корень раздела, даже если домашняя — файлы.
+			if (place.value.kind === "storage" && goUpFilesFolder()) return true;
 			return goBackOnePlace();
 		});
 	}, []);
@@ -238,47 +271,40 @@ function MainShell() {
 	}, [ownerPubkey, messagingActivity.value]);
 
 	const unreadJournalCount = journalEntries.value.filter((e) => !e.read).length;
+	const subscribed = useSubscribedChannels();
+	const mainRef = useRef(null);
+	const scrollYRef = useRef(0);
 
-	// Адаптив (< 768px, пользователь) — сайдбар прячется в выезжающую панель
-	// поверх контента, открывается бургером в углу. Esc закрывает — тот же
-	// приём, что уже есть в ImageModal.
+	useEffect(() => startShellLayoutWatch(), []);
+
+	useEffect(() => place.subscribe(() => setMenuOpen(false)), []);
+
 	useEffect(() => {
-		if (!sidebarOpen) return;
-		function handleKeyDown(e) {
-			if (e.key === "Escape") setSidebarOpen(false);
+		const root = mainRef.current;
+		if (!root) return undefined;
+		function onScroll(e) {
+			const el = e.target;
+			if (!el?.classList?.contains("scroller")) return;
+			const y = el.scrollTop;
+			const deltaY = y - scrollYRef.current;
+			scrollYRef.current = y;
+			setChromeHidden((hidden) =>
+				nextChromeHidden({
+					hidden,
+					reducedMotion: prefersReducedMotion(),
+					keyboardOpen: keyboardInsetPx() > 40,
+					listView: isListPlace(place.value),
+					scrollTop: y,
+					deltaY,
+				}),
+			);
 		}
-		window.addEventListener("keydown", handleKeyDown);
-		return () => window.removeEventListener("keydown", handleKeyDown);
-	}, [sidebarOpen]);
-
-	// Мобильная панель: закрывать при ЛЮБОЙ смене места, в том числе когда
-	// goTo кладёт новый объект с тем же kind (повторный клик по текущему
-	// пункту). useEffect([place.value]) этого не ловил, если компаратор
-	// хука видел тот же снимок; subscribe срабатывает на каждое присвоение.
-	useEffect(() => place.subscribe(() => setSidebarOpen(false)), []);
-
-	function handleSidebarClick(e) {
-		const el = e.target.closest("button, a");
-		if (!el) return;
-		if (el.closest(".fav-toggle, .account-key, summary")) return;
-		setSidebarOpen(false);
-	}
-
-	// Редизайн интерфейса, этап 10.1 — раньше здесь был ручной сброс ЧУЖИХ
-	// сигналов (activeChatPubkey/activeChannelId), нужный из-за найденного
-	// пользователем бага (повторный клик по тому же контакту после ухода на
-	// другую вкладку не переключал её — activeChatPubkey не МЕНЯЛ значение,
-	// эффект на него не срабатывал повторно). place — ПОЛНАЯ замена объекта
-	// (goTo/place.js), кросс-сигнальной рассинхронизации структурно не
-	// бывает: id всегда однозначно относится к ТЕКУЩЕМУ kind, отдельно
-	// сбрасывать нечего.
-	function selectNavItem(id) {
-		goTo({ kind: id });
-		setSidebarOpen(false);
-	}
+		root.addEventListener("scroll", onScroll, true);
+		return () => root.removeEventListener("scroll", onScroll, true);
+	}, []);
 
 	return (
-		<div class="shell stack">
+		<div class={`shell stack${chromeHidden && !desktopShell.value ? " shell--tuck" : ""}`}>
 			<ToastHost />
 			<UpdateBanner />
 			<DiagTraceBadge />
@@ -293,81 +319,28 @@ function MainShell() {
 			    принципу, что CallOverlay: полноэкранный просмотр/свёрнутая плашка
 			    должны пережить переход между разделами (MEDIA-SPEC.md §7.5), не
 			    размонтируясь вместе с текущим экраном. z-index ниже CallOverlay
-			    (custom.css: .media-overlay 190 < .call-overlay 200 < .top-corner-actions
+			    (styles/screens: .media-overlay 190 < .call-overlay 200 < .top-corner-actions
 			    300) — звонок приоритетнее (И2 и так приостанавливает воспроизведение,
 			    но чтобы вплывающий чат-звонок не оказался ПОД просмотрщиком). */}
 			<MediaOverlay />
-			{/* Ограничение ширины на широких мониторах (пользователь: 3440px —
-			    приложение расползалось на всю ширину) + якорь позиционирования
-			    для .top-corner-actions ниже — раскладка/размер в custom.css
-			    (.app-shell-inner: не подошёл готовый composition-класс .center,
-			    там общий на проект --measure протёк бы в каждый <p> внутри). */}
+			<AccountMenu open={menuOpen} onClose={() => setMenuOpen(false)} themeMode={themeMode} onToggleTheme={handleToggleTheme} />
 			<div class="app-shell-inner stack grow">
-			{/* Угол сверху-справа — бургер адаптива (пользователь: "весь sidebar
-			    прятать в бургер-кнопку справа вверху"). Переключатель темы отсюда
-			    убран (пользователь) — переехал в сайдбар отдельной панелью
-			    (ThemeStatusPanel), над низом панели, тот же визуальный язык. */}
-			<div class="top-corner-actions row" style={{ "--gap": "var(--space-2xs)" }}>
-				<button
-					type="button"
-					class={`sidebar-toggle-btn${sidebarOpen ? " is-open" : ""}`}
-					onClick={() => setSidebarOpen((v) => !v)}
-					aria-expanded={sidebarOpen}
-					aria-controls="app-sidebar"
-					aria-label={sidebarOpen ? t("shell.closeMenu") : t("shell.openMenu")}
-				>
-					<span class="hamburger-bar" aria-hidden="true" />
-					<span class="hamburger-bar" aria-hidden="true" />
-					<span class="hamburger-bar" aria-hidden="true" />
-				</button>
-			</div>
-			<div class="app-layout grow">
-			{sidebarOpen && <div class="sidebar-backdrop" onClick={() => setSidebarOpen(false)} aria-hidden="true" />}
-			<aside
-				id="app-sidebar"
-				class={`sidebar rigid stack${sidebarOpen ? " sidebar-open" : ""}`}
-				aria-label={t("shell.sidebarAriaLabel")}
-				onClick={handleSidebarClick}
-			>
-				{/* Разметка по макету (PROCESS-DOCS/REDESIGN/ugolok-final.html) —
-				    .pane__top/.pane__body/.pane__bottom вместо одного box/scroller
-				    на весь <aside>: скроллится только середина (группы, внутри
-				    NavGroups), карточка личности сверху и низ панели остаются на
-				    месте. REGLAMENT.md §1 — единственный .scroller на этом пути
-				    теперь внутри NavGroups (.pane__body), не сам <aside>. */}
-				<div class="pane__top stack" style={{ "--gap": "var(--space-2xs)" }}>
-					{/* Карточка учётной записи — три отдельные цели клика (портрет/
-					    ключ/меню), см. account-card.jsx (ASIDE-REDESIGN/SIDEBAR-SPEC.md,
-					    этап 3). Тема — пункт меню, не отдельная ThemeStatusPanel
-					    (компонент-файл сохранён — решение CONTRACTS.md, просто больше
-					    не рендерится здесь). */}
-					<AccountCard
-						onEditProfile={() => selectNavItem("profile")}
-						onOpenSettings={() => selectNavItem("settings")}
-						onOpenSecurity={() => selectNavItem("security")}
-						onOpenHelp={() => selectNavItem("help")}
-						onOpenDiagnostics={() => selectNavItem("diagnostics")}
-						themeMode={themeMode}
-						onToggleTheme={handleToggleTheme}
-					/>
-				</div>
-				<NavGroups unreadJournalCount={unreadJournalCount} />
-				{/* Пользователь: "Добавить контакт" и "Быстрая связь" здесь были не на
-				    месте — обе переехали внутрь NavGroups (список группы "Контакты" и
-				    строка над "Знакомства" соответственно, item 1/7). Низ панели
-				    (item 8) — вместо опустевшего места теперь компактная сводка
-				    скорости трёх сервисов и ссылка "Выйти" (убрана из identity-меню,
-				    account-card.jsx, — то же действие, не дублировать). .pane__body
-				    (NavGroups) — grow, сам толкает этот блок к низу прокручиваемой
-				    колонки, margin-auto не нужен. */}
-				<div class="pane__bottom stack" style={{ "--gap": "var(--space-2xs)" }}>
-					<ServicesStatusPanel />
-					<button type="button" class="act sidebar-logout-link" onClick={lock}>
-						<IconExit /> {t("shell.logout")}
-					</button>
-				</div>
-			</aside>
-			<div class="main-content grow">
+			<div class={`app-layout grow${isNestedConversation(place.value) ? " app-layout--nested" : ""}`}>
+			{desktopShell.value && <DesktopNav subscribed={subscribed} />}
+			<div class="stack grow">
+			{desktopShell.value ? (
+				<DesktopTopbar unreadJournalCount={unreadJournalCount} onOpenMenu={() => setMenuOpen(true)} />
+			) : (
+				<MobileChrome
+					unreadJournalCount={unreadJournalCount}
+					subscribed={subscribed}
+					chromeHidden={chromeHidden}
+					searchOpen={searchOpen}
+					setSearchOpen={setSearchOpen}
+					onOpenMenu={() => setMenuOpen(true)}
+				/>
+			)}
+			<div class="main-content grow" ref={mainRef}>
 				{place.value.kind === "diagnostics" && <Diagnostics />}
 				{place.value.kind === "profile" && <Profile />}
 				{place.value.kind === "help" && <Help />}
@@ -382,12 +355,16 @@ function MainShell() {
 				{place.value.kind === "storage" && <Files />}
 				{place.value.kind === "plans" && <Plans />}
 				{place.value.kind === "search" && <Search />}
+				{place.value.kind === "problems" && <Problems />}
+				{place.value.kind === "subscriptions" && <Subscriptions />}
 				{(() => {
-					const KNOWN_KINDS = ["diagnostics", "profile", "help", "people", "discovery", "chat", "channels", "channel", "settings", "security", "journal", "today", "storage", "plans", "search"];
+					const KNOWN_KINDS = ["diagnostics", "profile", "help", "people", "discovery", "chat", "channels", "channel", "settings", "security", "journal", "today", "storage", "plans", "search", "problems", "subscriptions"];
 					if (KNOWN_KINDS.includes(place.value.kind)) return null;
 					return <Placeholder title={place.value.kind} />;
 				})()}
 			</div>
+			</div>
+			{!desktopShell.value && <BottomNav />}
 			</div>
 			</div>
 		</div>

@@ -45,8 +45,32 @@ test("foldDraft: запоздавшее СТАРОЕ событие не зат�
 	await foldDraft(buildDraftEvent(ALICE_PRIV, { chatId: BOB_PUB, text: "новый" }, 2000), ALICE_PRIV, DB_KEY);
 	await foldDraft(buildDraftEvent(ALICE_PRIV, { chatId: BOB_PUB, text: "старый" }, 1000), ALICE_PRIV, DB_KEY);
 	assert.equal(await getDraft(ALICE_PUB, DB_KEY, BOB_PUB), "новый");
-	await foldDraft(buildDraftEvent(ALICE_PRIV, { chatId: BOB_PUB, text: "тоже новый, та же секунда" }, 2000), ALICE_PRIV, DB_KEY);
-	assert.equal(await getDraft(ALICE_PUB, DB_KEY, BOB_PUB), "тоже новый, та же секунда");
+});
+
+test("R5: при равном created_at меньший id заменяет больший, а повтор большего его не возвращает", async () => {
+	const first = buildDraftEvent(ALICE_PRIV, { chatId: BOB_PUB, text: "альфа" }, 2000);
+	const second = buildDraftEvent(ALICE_PRIV, { chatId: BOB_PUB, text: "бета" }, 2000);
+	const [smaller, larger] = [first, second].sort((a, b) => (a.id < b.id ? -1 : 1));
+	assert.notEqual(smaller.id, larger.id);
+	await foldDraft(larger, ALICE_PRIV, DB_KEY);
+	assert.equal(await getDraft(ALICE_PUB, DB_KEY, BOB_PUB), parseDraftEvent(larger, ALICE_PRIV).text);
+	await foldDraft(smaller, ALICE_PRIV, DB_KEY);
+	assert.equal(await getDraft(ALICE_PUB, DB_KEY, BOB_PUB), parseDraftEvent(smaller, ALICE_PRIV).text);
+	await foldDraft(larger, ALICE_PRIV, DB_KEY);
+	assert.equal(await getDraft(ALICE_PUB, DB_KEY, BOB_PUB), parseDraftEvent(smaller, ALICE_PRIV).text);
+	const raw = await db.table("chatSyncState").get([ALICE_PUB, BOB_PUB]);
+	assert.equal("draftEventId" in raw, false);
+	assert.equal(fromEncryptedRow(raw, DB_KEY).draftEventId, smaller.id);
+});
+
+test("R5: старая строка без id при той же секунде принимает входящий черновик", async () => {
+	await db.table("chatSyncState").put(toEncryptedRow(
+		{ ownerPubkey: ALICE_PUB, chatId: BOB_PUB, draftText: "было", draftUpdatedAt: 2000 },
+		CHAT_SYNC_STATE_PLAINTEXT_FIELDS,
+		DB_KEY,
+	));
+	await foldDraft(buildDraftEvent(ALICE_PRIV, { chatId: BOB_PUB, text: "пришло" }, 2000), ALICE_PRIV, DB_KEY);
+	assert.equal(await getDraft(ALICE_PUB, DB_KEY, BOB_PUB), "пришло");
 });
 
 test("buildDraftEvent: пустой text валиден (стирание черновика)", () => {

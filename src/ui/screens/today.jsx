@@ -69,9 +69,9 @@ export default function Today({ onBack }) {
 							onOpenComments={() => goToRecord(record)}
 							onOpenMediaClass={() => goToRecord(record)}
 							onOpenAttachment={() => goToRecord(record)}
-							onToggleDone={(done) => runAction(() => setPostDone(ownerPubkey, record.id, done))}
-							onMakeTask={() => runAction(() => makePostTask(ownerPubkey, record.id))}
-							onUnmakeTask={() => runAction(() => unmakePostTask(ownerPubkey, record.id))}
+							onToggleDone={(done) => runAction(() => setPostDone(ownerPubkey, record.id, done, { privKey, dbKey, publish }))}
+							onMakeTask={() => runAction(() => makePostTask(ownerPubkey, record.id, { privKey, dbKey, publish }))}
+							onUnmakeTask={() => runAction(() => unmakePostTask(ownerPubkey, record.id, { privKey, dbKey, publish }))}
 							onSetDue={() => {
 								const input = window.prompt(t("postCard.setDuePrompt"));
 								if (input === null) return;
@@ -81,9 +81,9 @@ export default function Today({ onBack }) {
 									window.alert(t("postCard.setDueInvalid"));
 									return;
 								}
-								runAction(() => setPostDue(ownerPubkey, record.id, dueAt));
+								runAction(() => setPostDue(ownerPubkey, record.id, dueAt, { privKey, dbKey, publish }));
 							}}
-							onClearDue={() => runAction(() => clearPostDue(ownerPubkey, record.id))}
+							onClearDue={() => runAction(() => clearPostDue(ownerPubkey, record.id, { privKey, dbKey, publish }))}
 							onArchive={() => runAction(() => archivePost(ownerPubkey, privKey, dbKey, record.id, publish))}
 							onUnpublish={() => runAction(() => unpublishPost(ownerPubkey, privKey, dbKey, record.id, publish))}
 							onDelete={() => {

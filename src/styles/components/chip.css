@@ -1,0 +1,104 @@
+/* Мелкие метки: счётчик, точка, чип. Тон меняет только локальные
+   --_bg/--_fg/--_edge (как у .btn), база их применяет. */
+
+/* Счётчик непрочитанного: число на акценте. */
+.badge {
+	display: inline-grid;
+	place-items: center;
+	flex: none;
+	min-inline-size: var(--badge-h);
+	block-size: var(--badge-h);
+	padding-inline: calc(var(--badge-h) * 0.3);
+	border-radius: var(--radius-pill);
+	background-color: var(--accent);
+	color: var(--accent-contrast);
+	font-size: var(--step--1);
+	font-weight: var(--weight-semibold);
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
+}
+
+/* Срок (кнопка «Сегодня»): яркая заливка, тёмная цифра. */
+.badge--warn {
+	background-color: var(--warn);
+	color: var(--warn-contrast);
+}
+
+/* Точка: непрочитанное (акцент) или состояние (тон). Место точки —
+   дело раскладки вокруг; кольцо отделяет точку, лежащую на аватаре. */
+.dot {
+	--_size: 0.5rem;
+	--_color: var(--accent);
+	display: inline-block;
+	flex: none;
+	inline-size: var(--_size);
+	block-size: var(--_size);
+	border-radius: var(--radius-pill);
+	background-color: var(--_color);
+}
+.dot--l {
+	--_size: 0.75rem;
+}
+.dot--current {
+	--_color: currentColor;
+}
+.dot--good {
+	--_color: var(--good);
+}
+.dot--warn {
+	--_color: var(--warn);
+}
+.dot--bad {
+	--_color: var(--bad);
+}
+.dot--muted {
+	--_color: var(--muted);
+}
+.dot--ring {
+	box-shadow: 0 0 0 2px var(--bg);
+}
+/* Идёт проверка, идёт запись. */
+.dot--pulse {
+	animation: dot-pulse 1.2s ease-in-out infinite;
+}
+@keyframes dot-pulse {
+	50% {
+		opacity: 0.35;
+	}
+}
+
+/* Чип: короткая метка-пилюля (метка записи, срок, роль в чате). */
+.chip {
+	--_bg: var(--surface-raised);
+	--_fg: var(--muted);
+	--_edge: transparent;
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-3xs);
+	padding: 0.125rem var(--space-2xs);
+	border: var(--border-width) solid var(--_edge);
+	border-radius: var(--radius-pill);
+	background-color: var(--_bg);
+	color: var(--_fg);
+	font-size: var(--text-meta-size);
+	font-weight: var(--weight-medium);
+	line-height: var(--leading-snug);
+	overflow-wrap: anywhere;
+}
+.chip--outline {
+	--_bg: transparent;
+	--_edge: var(--border);
+}
+.chip--accent {
+	--_bg: transparent;
+	--_fg: var(--accent-ink);
+	--_edge: currentColor;
+}
+.chip--warn {
+	--_bg: var(--warn-surface);
+	--_fg: var(--warn-ink);
+}
+.chip--bad {
+	--_bg: var(--bad-surface);
+	--_fg: var(--bad);
+}

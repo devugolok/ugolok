@@ -19,6 +19,24 @@ function mkFolder(S, parentId, name, label) {
 // Контрпример §5.2 MATH.md: реплика A перемещает x внутрь y, реплика B
 // ОДНОВРЕМЕННО перемещает y внутрь x. После слияния — цикл, оторванный от
 // корня. Разрыв — ребро с МИНИМАЛЬНОЙ меткой (решение журнала №3).
+test("P3: длинная цепочка родителей проецируется целиком", () => {
+	let S = createInitialState();
+	let parent = ROOT_ID;
+	const ids = [];
+	for (let i = 0; i < 64; i++) {
+		let next;
+		[S, next] = mkFolder(S, parent, `n${i}`, lbl(i + 1, "a"));
+		ids.push(next);
+		parent = next;
+	}
+	const R = project(S);
+	assert.equal(R.nodes.get(ids[0]).parent, ROOT_ID);
+	for (let i = 1; i < ids.length; i++) {
+		assert.equal(R.nodes.get(ids[i]).parent, ids[i - 1]);
+	}
+	assert.equal(R.nodes.has(LOST_FOUND_ID), true);
+});
+
 test("MATH.md §5.2: взаимное перемещение x↔y даёт цикл, чинится разрывом МИНИМАЛЬНОГО ребра", () => {
 	let S = createInitialState();
 	let x, y;

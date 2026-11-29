@@ -2,10 +2,7 @@ import { chacha20poly1305 } from "@noble/ciphers/chacha.js";
 import { concatBytes } from "@noble/ciphers/utils.js";
 import { hexToBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 import { encrypt as nip44Encrypt, decrypt as nip44Decrypt } from "./nip44.js";
-
-function encodeBase64(bytes) {
-	return btoa(String.fromCharCode.apply(null, bytes));
-}
+import { bytesToBase64 as encodeBase64 } from "./bytes-base64.js";
 
 function decodeBase64(str) {
 	return Uint8Array.from(atob(str), (c) => c.charCodeAt(0));

@@ -1,7 +1,10 @@
 import { signal } from "@preact/signals";
 import { db } from "../../core/store/database.js";
 import { decode as nip19Decode } from "nostr-tools/nip19";
-import { parseContactListEvent, parseMuteListEvent } from "../../domain/contacts/contacts.js";
+import { parseContactListEvent, parseMuteListEvent, muteListHasPublicItems } from "../../domain/contacts/contacts.js";
+import { CONTACT_DECISIONS_KIND, CONTACT_DECISIONS_D } from "../../domain/contacts/decisions.js";
+import { oneShotRequest } from "../../core/transport/deadline.js";
+import { mergeEvents } from "../../core/sync/g-set.js";
 import { buildGroupEvent, addMember, removeMember, renameGroup } from "../../domain/contacts/groups.js";
 import { foldGroup, buildAddressableDeletionEvent } from "../../domain/events/handlers.js";
 import { createContactRuntime } from "../../domain/contacts/contact-runtime.js";
@@ -15,6 +18,9 @@ import { loadUiSettings } from "../../domain/settings/ui-settings.js";
 import { notifyAndLog } from "../../domain/notifications/journal.js";
 import { navigateFromNotification } from "./notification-nav.js";
 import { t } from "./i18n.js";
+import { pushToast } from "./toasts.js";
+import { recordContactDiag, contactDiagnosticsLines } from "../../domain/contacts/contact-diagnostics.js";
+import { listJournalEntries } from "../../domain/notifications/journal.js";
 import { isClean } from "../../domain/discovery/wordfilter.js";
 import stopwords from "../../domain/discovery/stopwords.json" with { type: "json" };
 import { listHiddenDiscoveryPubkeys } from "../../domain/discovery/reports.js";
@@ -32,6 +38,11 @@ export const groups = signal([]);
 export const profiles = signal({}); // pubkey -> { name?, about?, picture? } | null (запрошен, но не найден)
 
 let runtime = null;
+let outgoingPeersListener = null;
+
+export function setOutgoingPeersListener(listener) {
+	outgoingPeersListener = listener;
+}
 
 function recomputeContactSignals() {
 	if (!runtime) return;
@@ -40,6 +51,7 @@ function recomputeContactSignals() {
 	outgoingRequests.value = runtime.listPeersByState("OUTGOING_PENDING");
 	incomingRequests.value = runtime.listPeersByState("INCOMING_PENDING");
 	rejectedByMe.value = runtime.listPeersByState("REJECTED_BY_ME");
+	outgoingPeersListener?.(outgoingRequests.value.map((s) => s.peerPubkey));
 }
 
 function requireRuntime() {
@@ -49,6 +61,8 @@ function requireRuntime() {
 
 let ownerPubkeyRef = null;
 let dbKeyRef = null;
+// Только для синхронизации имён бесед с вебхуком (Н1): PUT на мост подписывается ключом.
+let privKeyRef = null;
 
 function usernameFor(pubkeyHex) {
 	const name = profiles.value[pubkeyHex]?.name?.trim();
@@ -99,20 +113,143 @@ async function notifyContactJournalEntry(entry) {
 // внутри себя мигрирует legacy-таблицы (contacts/blockedContacts/contactRequests)
 // и читает contactRelationships — см. contact-runtime.js.
 export async function configureContactRuntime({ ownerPubkey, privKey, dbKey, publish }) {
+	stopDecisionsRetry();
 	ownerPubkeyRef = ownerPubkey;
 	dbKeyRef = dbKey;
+	privKeyRef = privKey;
 	runtime = createContactRuntime({
 		ownerPubkey,
 		privKey,
 		dbKey,
 		publish,
+		// Входящие заявки/ответы ждут документ решений (syncContactDecisionsFromRelay).
+		holdUntilDecisions: true,
 		onStateChange: () => recomputeContactSignals(),
 		onJournal: (entry) => {
 			notifyContactJournalEntry(entry);
 		},
+		// Согласие/заявка/список ушли в очередь, а не собеседнику: раньше пользователь видел
+		// «готово» и не знал, что связи не было.
+		onOutbox: ({ peer, event, items }) => {
+			recordContactDiag("outbox", peer, `${event}: ${items.map((i) => `${i.command} (${i.reason})`).join(", ")}`);
+			pushToast({ title: t("contacts.queuedOfflineTitle"), body: t("contacts.queuedOfflineBody") });
+		},
 	});
 	await runtime.load();
 	recomputeContactSignals();
+}
+
+// kind 10000 → набор pubkey. Закрытая часть расшифровывается своим ключом;
+// не расшифровалась — список не применяем (иначе все блокировки «снялись бы»).
+function muteListPubkeys(event) {
+	try {
+		return new Set(parseMuteListEvent(event, privKeyRef));
+	} catch (e) {
+		recordContactDiag("mute", null, `kind 10000 не прочитан: ${String(e?.message ?? e)}`);
+		return null;
+	}
+}
+
+async function ownEvents(ownerPubkey, kind) {
+	return db.table("events").where("[pubkey+kind]").equals([ownerPubkey, kind]).toArray();
+}
+
+// --- Документ решений (kind 30078, d=ugolok/contact-decisions) ---
+// Загружается при входе прямым запросом к реле (EOSE), до этого входящие заявки
+// держатся в runtime. Таймаут — повтор с паузой 5→60 с; пока не загрузили, заявки
+// продолжают ждать (лучше позже, чем воскресить отклонённую).
+const DECISIONS_TIMEOUT_MS = 8000;
+const DECISIONS_RETRY_MIN_MS = 5000;
+const DECISIONS_RETRY_MAX_MS = 60000;
+let decisionsRetryTimer = null;
+let decisionsSyncGeneration = 0;
+
+function stopDecisionsRetry() {
+	decisionsSyncGeneration++;
+	if (decisionsRetryTimer) clearTimeout(decisionsRetryTimer);
+	decisionsRetryTimer = null;
+}
+
+export function stopContactDecisionsSync() {
+	stopDecisionsRetry();
+}
+
+// Возвращает true, если документ загружен (или подтверждено, что его нет).
+export async function syncContactDecisionsFromRelay(connection, ownerPubkey, { verifyBatch, timeoutMs = DECISIONS_TIMEOUT_MS, retryDelayMs = DECISIONS_RETRY_MIN_MS } = {}) {
+	if (!runtime) return false;
+	const rt = runtime;
+	const generation = decisionsSyncGeneration;
+	// Сначала своя локальная копия (быстро и без сети), затем реле.
+	await applyLocalContactDecisions(ownerPubkey);
+	let remote;
+	try {
+		remote = await oneShotRequest(
+			connection,
+			[
+				{ authors: [ownerPubkey], kinds: [CONTACT_DECISIONS_KIND], "#d": [CONTACT_DECISIONS_D] },
+				{ authors: [ownerPubkey], kinds: [10000] },
+			],
+			{ timeoutMs, verifyBatch },
+		);
+	} catch (e) {
+		if (generation !== decisionsSyncGeneration || rt !== runtime) return false;
+		recordContactDiag("decisions", null, `загрузка с реле не удалась: ${String(e?.message ?? e)}`);
+		const next = Math.min(retryDelayMs * 2, DECISIONS_RETRY_MAX_MS);
+		decisionsRetryTimer = setTimeout(() => {
+			decisionsRetryTimer = null;
+			if (generation !== decisionsSyncGeneration || rt !== runtime) return;
+			syncContactDecisionsFromRelay(connection, ownerPubkey, { verifyBatch, timeoutMs, retryDelayMs: next }).catch(() => {});
+		}, retryDelayMs);
+		if (typeof decisionsRetryTimer?.unref === "function") decisionsRetryTimer.unref();
+		return false;
+	}
+	if (generation !== decisionsSyncGeneration || rt !== runtime) return false;
+	const own = (remote ?? []).filter((event) => event?.pubkey === ownerPubkey);
+	try {
+		await mergeEvents(own);
+	} catch {
+		// локальная копия необязательна
+	}
+	const mutes = own.filter((event) => event.kind === 10000);
+	for (const event of mutes) await applyMuteListEvent(event);
+	await rt.applyDecisionEvents(own.filter((event) => event.kind === CONTACT_DECISIONS_KIND));
+	await rt.markDecisionsSynced();
+	await migratePublicMuteList(ownerPubkey);
+	recomputeContactSignals();
+	return true;
+}
+
+async function applyLocalContactDecisions(ownerPubkey) {
+	if (!runtime) return 0;
+	const events = await ownEvents(ownerPubkey, CONTACT_DECISIONS_KIND);
+	if (events.length === 0) return 0;
+	return runtime.applyDecisionEvents(events);
+}
+
+// Живая подписка (routes/profiles.js): документ с другого устройства.
+export async function applyContactDecisionsEvent(event) {
+	if (!runtime) return 0;
+	const changed = await runtime.applyDecisionEvents([event]);
+	if (changed > 0) recomputeContactSignals();
+	return changed;
+}
+
+// Блокировки раньше лежали в kind 10000 открытыми p-тегами. Если последний свой
+// список ещё открытый — переиздаём его закрытым (NIP-51, NIP-44 себе) тем же
+// набором. Только после загрузки с реле: набор BLOCKED уже полный.
+async function migratePublicMuteList(ownerPubkey) {
+	if (!runtime) return false;
+	const events = await ownEvents(ownerPubkey, 10000);
+	if (events.length === 0) return false;
+	const latest = pickLatest(events);
+	if (!muteListHasPublicItems(latest)) return false;
+	try {
+		await runtime.republishMuteList();
+		recordContactDiag("mute", null, "открытый kind 10000 переиздан закрытым");
+		return true;
+	} catch {
+		return false;
+	}
 }
 
 // transport.js's giftWrapSubscriber маршрутизирует сюда входящие contact-request
@@ -136,8 +273,10 @@ export async function reconcileContactsFromEventLog(ownerPubkey) {
 	const muteEvents = await db.table("events").where("[pubkey+kind]").equals([ownerPubkey, 10000]).toArray();
 	if (muteEvents.length > 0) {
 		const winner = pickLatest(muteEvents);
-		await runtime.reconcileMuteList(new Set(parseMuteListEvent(winner)), winner.created_at);
+		const set = muteListPubkeys(winner);
+		if (set) await runtime.reconcileMuteList(set, winner.created_at);
 	}
+	await applyLocalContactDecisions(ownerPubkey);
 }
 
 // Этап 74 — найдено живой проверкой (не домысел, не часть исходного ТЗ):
@@ -157,9 +296,38 @@ export async function applyContactListEvent(event) {
 	await runtime.reconcileContactList(new Set(parseContactListEvent(event)), event.created_at);
 }
 
+export async function applyPeerContactListEvent(event) {
+	if (!runtime) return false;
+	return runtime.notePeerContactList(event);
+}
+
 export async function applyMuteListEvent(event) {
 	if (!runtime) return;
-	await runtime.reconcileMuteList(new Set(parseMuteListEvent(event)), event.created_at);
+	const set = muteListPubkeys(event);
+	if (set) await runtime.reconcileMuteList(set, event.created_at);
+}
+
+// Строки «Диагностики» про контакты (без приветствий и ключей) — для «Скопировать отчёт».
+export async function collectContactDiagnosticsLines(ownerPubkey, dbKey) {
+	// currentUser хранит ключ в id. Пустой или нестроковый ключ роняет запрос
+	// IndexedDB («parameter is not a valid key») и роняет весь раздел.
+	if (typeof ownerPubkey !== "string" || ownerPubkey.length === 0) {
+		return ["# контакты", "нет ключа владельца, раздел не собран"];
+	}
+	try {
+		const events = [
+			...(await db.table("events").where("[pubkey+kind]").equals([ownerPubkey, 3]).toArray()),
+			...(await db.table("events").where("[pubkey+kind]").equals([ownerPubkey, 10000]).toArray()),
+			...(await db.table("events").where("[pubkey+kind]").equals([ownerPubkey, CONTACT_DECISIONS_KIND]).toArray()),
+		];
+		const decisionsState = runtime?.decisionsSnapshot?.();
+		const journal = await listJournalEntries(ownerPubkey, dbKey);
+		const lines = contactDiagnosticsLines({ relationships: runtime ? runtime.snapshot() : [], listEvents: events, journal });
+		if (decisionsState) lines.push(`решения: загружены=${decisionsState.ready ? "да" : "нет"} записей=${decisionsState.entries} ждут=${decisionsState.held}`);
+		return lines;
+	} catch (e) {
+		return ["# контакты", `не удалось собрать: ${String(e?.message ?? e)}`];
+	}
 }
 
 export function decodePubkeyInput(input) {
@@ -194,7 +362,7 @@ export async function sendContactRequestAction(peerPubkeyOrNpub, greeting = "") 
 }
 
 export async function acceptContactRequestAction(peer) {
-	await requireRuntime().accept(peer);
+	return requireRuntime().accept(peer);
 }
 
 export async function rejectContactRequestAction(peer) {
@@ -234,6 +402,7 @@ export async function removeContactAction(peerPubkeyOrNpub) {
 export async function applyProfileUpdates(updates) {
 	const next = { ...profiles.value };
 	let changed = false;
+	let nameChanged = false;
 	for (const [pk, incoming] of updates) {
 		if (incoming === null) {
 			if (!(pk in next)) {
@@ -243,6 +412,7 @@ export async function applyProfileUpdates(updates) {
 			continue;
 		}
 		if (isNewerVersion(incoming, next[pk])) {
+			if ((incoming.name ?? "") !== (next[pk]?.name ?? "")) nameChanged = true;
 			next[pk] = incoming;
 			changed = true;
 			// CHANNEL-V2 часть A4 — решение отменено: было "только contacts.value.includes(pk)",
@@ -262,7 +432,17 @@ export async function applyProfileUpdates(updates) {
 		}
 	}
 	if (changed) profiles.value = next;
+	if (nameChanged && ownerPubkeyRef && dbKeyRef && privKeyRef) notifyWebhookNames(ownerPubkeyRef, privKeyRef, dbKeyRef);
 	return changed;
+}
+
+// Имя собеседника сменилось → вебхук с включёнными именами бесед обновится
+// отложенным PUT (webhook.js сам проверяет флажок и сравнивает хэш).
+// Динамический импорт — чтобы contacts.js не тянул мост и БД вебхука в тесты.
+function notifyWebhookNames(ownerPubkey, privKey, dbKey) {
+	import("../../domain/push/webhook.js")
+		.then((m) => m.notifyWebhookNamesMayHaveChanged(ownerPubkey, privKey, dbKey))
+		.catch(() => {});
 }
 
 // Этап 74 — Часть B, T5.2: гидратация ДО любых сетевых запросов (критерий
@@ -292,21 +472,23 @@ export async function ensureProfilesFetched(pubkeys, fetchProfilesFn) {
 
 // Найденный баг (пользователь, F-CT-04-довесок): ensureProfilesFetched пропускает уже
 // закэшированные pubkey навсегда — обновление био/имени собеседником никогда не долетало
-// до UI. refreshProfiles безусловно перезапрашивает переданные pubkey и перезаписывает
-// кэш — вызывать в точках "открыт экран" (чат, список чатов), а не на каждый рендер.
+// до UI. refreshProfiles перезапрашивает тех, у кого профиль уже есть (или его ещё
+// не спрашивали). Подтверждённое отсутствие kind 0 (успешный EOSE, события нет → null)
+// не запрашивается: иначе каждый bump messagingActivity снова ходил на реле за
+// профилем, которого нет. Сбой сети null не ставит — ключа в кэше нет, следующая
+// попытка его возьмёт.
 export async function refreshProfiles(pubkeys, fetchProfilesFn) {
-	if (pubkeys.length === 0) return;
-	const fetched = await fetchProfilesFn(pubkeys);
-	const updates = new Map(pubkeys.map((pk) => [pk, fetched.get(pk) ?? null]));
+	const need = pubkeys.filter((pk) => profiles.value[pk] !== null);
+	if (need.length === 0) return;
+	const fetched = await fetchProfilesFn(need);
+	const updates = new Map(need.map((pk) => [pk, fetched.get(pk) ?? null]));
 	await applyProfileUpdates(updates);
 }
 
-// CHANNEL-V2 часть A2 — профиль, которого нет на релее, кэшируется как null
-// (см. ensureProfilesFetched) и больше не запрашивается никогда. Для контактов
-// это лечится refreshProfiles на открытии экрана, для авторов канала лечить
-// было нечем: они не контакты, экран у них общий с лентой. Здесь — середина:
-// null перезапрашивается, но не чаще раза в минуту на pubkey, иначе refresh()
-// по messagingActivity превратится в поток REQ.
+// Ключа ещё нет в кэше (не спрашивали или прошлый запрос упал) — можно
+// повторить, но не чаще раза в минуту, иначе лента канала превращается в
+// поток REQ. null (реле ответило «профиля нет») не повторяем вовсе: это не
+// «не подтянулся», а подтверждённое отсутствие.
 const PROFILE_RETRY_MS = 60_000;
 const lastProfileAttempt = new Map();
 
@@ -321,6 +503,9 @@ export async function ensureProfilesFresh(pubkeys, fetchProfilesFn, { force = fa
 	const now = Date.now();
 	const need = pubkeys.filter((pk) => {
 		if (profiles.value[pk]) return false;
+		// Подтверждённое отсутствие. force тоже не долбит реле: профиль не
+		// появится от того, что экран открыли ещё раз.
+		if (pk in profiles.value && profiles.value[pk] === null) return false;
 		if (force) return true;
 		return now - (lastProfileAttempt.get(pk) ?? 0) >= PROFILE_RETRY_MS;
 	});

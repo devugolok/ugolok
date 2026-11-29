@@ -40,6 +40,7 @@ export default function ChannelComposer({ ownerPubkey, privKey, dbKey, channelId
 	const up = useUploadProgress();
 	const voice = useVoiceRecording();
 	const textareaRef = useRef(null);
+	const captionRef = useRef(null);
 
 	// Ответ/цитата, начатые в ленте (channel-chat.jsx) через сигнал; чужого канала — не наш.
 	const draft = channelReplyDraft.value?.channelId === channelId ? channelReplyDraft.value.replyTo : null;
@@ -121,12 +122,29 @@ export default function ChannelComposer({ ownerPubkey, privKey, dbKey, channelId
 				</p>
 			)}
 			{(tray.items.length > 0 || tray.errors.length > 0) && (
-				<AttachmentTray items={tray.items} errors={tray.errors} onRemove={tray.remove} layout={tray.layout} onLayoutChange={tray.setLayout} />
+				<AttachmentTray
+					items={tray.items}
+					errors={tray.errors}
+					onRemove={tray.remove}
+					layout={tray.layout}
+					onLayoutChange={tray.setLayout}
+					caption={text}
+					onCaptionChange={setText}
+					captionMaxLength={MESSAGE_MAX_LENGTH}
+					captionRef={captionRef}
+					captionDisabled={busy}
+					onCaptionKeyDown={(e) => {
+						if (!isComposeSubmitKey(e)) return;
+						e.preventDefault();
+						handleSubmit(e);
+					}}
+				/>
 			)}
+			{tray.items.length > 0 && <SelectionFormatBar key="caption" textareaRef={captionRef} value={text} onChange={setText} />}
 			{draft && (
-				<div class="reply-draft row" style={{ "--gap": "var(--space-xs)", "--align": "center" }}>
+				<div class="reply-draft">
 					<IconCornerBack aria-hidden="true" />
-					<span class="reply-draft__body grow">
+					<span class="reply-draft__body">
 						<strong>{t("message.replyingTo", { name: replyAuthor(draft.senderPubkey) })}</strong>
 						<span class="reply-draft__text">{parseStickerKey(draft.excerpt) ? <EmojiGlyph id={parseStickerKey(draft.excerpt)} /> : draft.excerpt || (draft.att ? t("message.replyAttachment") : "…")}</span>
 					</span>
@@ -137,34 +155,38 @@ export default function ChannelComposer({ ownerPubkey, privKey, dbKey, channelId
 			)}
 			<UploadProgress state={up.state} publishKey="upload.progress.sending" />
 			<VoiceRecordingStatus voice={voice} />
-			<form class="composer bar" style={{ "--gap": "var(--space-2xs)", "--align": "center" }} onSubmit={handleSubmit}>
+			<form class={tray.items.length > 0 ? "composer composer--caption-above" : "composer"} onSubmit={handleSubmit}>
 				{/* «+» нужен всегда: в нём теперь смайлы. Если вложения в чате канала запрещены — только они и остаются. */}
 				<div class="composer__attach">
 					<ComposeAttachButtons tray={tray} voice={allowAttachments ? voice : undefined} disabled={busy} onError={setError} onSendEmoji={handleSendEmoji} noFiles={!allowAttachments} />
 				</div>
-				<label class="visually-hidden" for="channel-chat-text">
-					{t("channelChat.messageLabel")}
-				</label>
-				<div class="composer__field">
-					<textarea
-						id="channel-chat-text"
-						ref={textareaRef}
-						class="message-compose-field"
-						value={text}
-						maxLength={MESSAGE_MAX_LENGTH}
-						rows={1}
-						placeholder={t("channelChat.placeholder")}
-						onInput={(e) => setText(e.currentTarget.value)}
-						onKeyDown={(e) => {
-							if (!isComposeSubmitKey(e)) return;
-							e.preventDefault();
-							handleSubmit(e);
-						}}
-					/>
-				</div>
+				{tray.items.length === 0 && (
+					<>
+						<label class="visually-hidden" for="channel-chat-text">
+							{t("channelChat.messageLabel")}
+						</label>
+						<div class="composer__field">
+							<textarea
+								id="channel-chat-text"
+								ref={textareaRef}
+								class="composer__input"
+								value={text}
+								maxLength={MESSAGE_MAX_LENGTH}
+								rows={1}
+								placeholder={t("channelChat.placeholder")}
+								onInput={(e) => setText(e.currentTarget.value)}
+								onKeyDown={(e) => {
+									if (!isComposeSubmitKey(e)) return;
+									e.preventDefault();
+									handleSubmit(e);
+								}}
+							/>
+						</div>
+					</>
+				)}
 				<button
 					type="submit"
-					class="message-compose-send-btn row"
+					class="icon-btn icon-btn--accent composer__send"
 					style={{ "--align": "center", justifyContent: "center" }}
 					disabled={cannotSend}
 					aria-label={t("common.send")}
@@ -172,7 +194,7 @@ export default function ChannelComposer({ ownerPubkey, privKey, dbKey, channelId
 					<IconSend />
 				</button>
 			</form>
-			<SelectionFormatBar textareaRef={textareaRef} value={text} onChange={setText} />
+			{tray.items.length === 0 && <SelectionFormatBar key="message" textareaRef={textareaRef} value={text} onChange={setText} />}
 		</div>
 	);
 }

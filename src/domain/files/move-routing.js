@@ -6,9 +6,11 @@
 // же), поэтому не нуждаются в leaving/entering-развилке — этот файл их
 // не касается (вне скоупа 6.4, TASK.md таблица §5.5).
 import { coveringShares } from "./permissions.js";
-import { liveChildrenOf, ROOT_ID, TRASH_ID } from "./tree.js";
+import { walkLiveNodes, ROOT_ID, TRASH_ID } from "./tree.js";
+import { ASCEND_LIMIT } from "./ops.js";
 import { publishSubtreeOps, reuploadUnderShareKey } from "./share.js";
 import { loadShareMeta, getShareKey } from "./store.js";
+import { carriedTimes } from "./node-times.js";
 
 // Один create-оп: файлы честно перезаливаются под ключом, ПРОИЗВОДНЫМ от
 // subtreeKey ЭТОЙ доли (CONTRACTS.md/DESIGN.md, этап 53 И6, задача 6.6b —
@@ -16,10 +18,14 @@ import { loadShareMeta, getShareKey } from "./store.js";
 // через reuploadUnderShareKey, не продублирована). Папки — без I/O, blob:null.
 async function buildCreateOp(ownerPubkey, dbKey, node, parentId, subtreeKeyHex, label, opts) {
 	if (node.kind === "file") {
-		const { blob, plaintextDigest } = await reuploadUnderShareKey(ownerPubkey, dbKey, node, subtreeKeyHex, opts);
-		return { type: "create", id: node.id, kind: "file", blob, parentId, name: node.name.value, origin: node.origin.value, label, plaintextDigest };
+		// «Отправляю читателям…» у владельца — тот же колбэк, что для новых файлов (share-sync.js).
+		const { onRouteFileProgress, ...netOpts } = opts ?? {};
+		const onFileProgress = onRouteFileProgress ? (fraction) => onRouteFileProgress({ name: node.name.value, fraction }) : undefined;
+		onFileProgress?.(0);
+		const { blob, plaintextDigest } = await reuploadUnderShareKey(ownerPubkey, dbKey, node, subtreeKeyHex, { ...netOpts, onFileProgress });
+		return { type: "create", id: node.id, kind: "file", blob, parentId, name: node.name.value, origin: node.origin.value, label, plaintextDigest, ...carriedTimes(node) };
 	}
-	return { type: "create", id: node.id, kind: node.kind, blob: null, parentId, name: node.name.value, origin: node.origin.value, label };
+	return { type: "create", id: node.id, kind: node.kind, blob: null, parentId, name: node.name.value, origin: node.origin.value, label, ...carriedTimes(node) };
 }
 
 // Снимок поддерева, корень nodeId ВКЛЮЧЁН (в отличие от share.js's
@@ -28,14 +34,10 @@ async function buildCreateOp(ownerPubkey, dbKey, node, parentId, subtreeKeyHex, 
 // получателю поддерево доли, его реальный parentId получатель узнаёт
 // ВПЕРВЫЕ через параметр parentId, остальные — из treeState как есть).
 async function subtreeOpsRootedAt(ownerPubkey, dbKey, treeState, nodeId, parentId, subtreeKeyHex, label, opts) {
-	const node = treeState.nodes.get(nodeId);
-	const ops = [await buildCreateOp(ownerPubkey, dbKey, node, parentId, subtreeKeyHex, label, opts)];
-	const stack = [...liveChildrenOf(treeState, nodeId)].map((id) => ({ id, parentId: nodeId }));
-	while (stack.length > 0) {
-		const { id, parentId: p } = stack.pop();
-		const n = treeState.nodes.get(id);
-		ops.push(await buildCreateOp(ownerPubkey, dbKey, n, p, subtreeKeyHex, label, opts));
-		for (const childId of liveChildrenOf(treeState, id)) stack.push({ id: childId, parentId: id });
+	const ops = [];
+	for (const item of walkLiveNodes(treeState, [{ id: nodeId, parentId }])) {
+		const n = treeState.nodes.get(item.id);
+		ops.push(await buildCreateOp(ownerPubkey, dbKey, n, item.parentId, subtreeKeyHex, label, opts));
 	}
 	return ops;
 }
@@ -57,15 +59,18 @@ async function publishOpsToShare(ownerPrivKey, shareRootId, keyInfo, ops, publis
 }
 
 // Лежит ли узел id в корзине (сам или через предка). Корзина владельца — обычный узел дерева.
-function isInTrash(treeState, id) {
+export function isInTrash(treeState, id) {
 	let cur = id;
-	for (let steps = 0; steps < 128 && cur !== null && cur !== undefined; steps++) {
+	for (let steps = 0; steps < ASCEND_LIMIT; steps++) {
+		if (cur === null || cur === undefined) return false;
 		if (cur === TRASH_ID) return true;
 		const node = treeState.nodes.get(cur);
 		if (!node) return false;
 		cur = node.par.value;
 	}
-	return false;
+	// Цепь не кончилась. «Не в корзине» здесь совпало бы с «предка нет»
+	// и вытащило бы глубокий узел из корзины как обычный.
+	return cur !== null && cur !== undefined;
 }
 
 // treeState — состояние ВЛАДЕЛЬЦА ДО применения op (нужен текущий

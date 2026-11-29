@@ -9,6 +9,7 @@ import { sendViewGrant, handleIncomingSubscribeRequest } from "../src/domain/con
 import { sendChannelMessage, receiveChannelMessage } from "../src/domain/content/channel-chat.js";
 import { loadChannelChatWindow } from "../src/core/sync/lazy-channel.js";
 import { fromEncryptedRow } from "../src/core/store/encrypted-table.js";
+import { sign } from "../src/core/crypto/sign.js";
 import { setReaction, receiveReaction, listReactionsForChat, aggregateReactions } from "../src/domain/content/reactions.js";
 import { addComment, receiveComment, getCommentsTree } from "../src/domain/content/comments.js";
 
@@ -206,6 +207,19 @@ test("реакция на сообщение чата канала: ставит
 	const ghost = [];
 	await setReaction(BOB_PUB, BOB_PRIV, DB_KEY, channelId, "chat_message", "00000000-0000-0000-0000-000000000000", channelId, "👍", capturingPublish(ghost));
 	assert.equal(await receiveReaction(ALICE_PUB, DB_KEY, ghost.find((e) => e.kind === 30067)), false);
+});
+
+test("NAY-87: более старая копия сообщения чата канала не затирает текст", async () => {
+	const { channelId } = await setupChannelWithBobSubscribed();
+	const published = [];
+	await sendChannelMessage(BOB_PUB, BOB_PRIV, DB_KEY, channelId, "свежее", [], capturingPublish(published));
+	const event = published.find((e) => e.kind === 30063);
+	assert.equal(await receiveChannelMessage(ALICE_PUB, DB_KEY, event), true);
+	const older = sign({ kind: event.kind, content: event.content, tags: event.tags, created_at: event.created_at - 10 }, BOB_PRIV);
+	assert.equal(await receiveChannelMessage(ALICE_PUB, DB_KEY, older), false);
+	const row = fromEncryptedRow(await db.table("channelMessages").get([ALICE_PUB, event.tags.find((t) => t[0] === "d")[1].split(":").pop()]), DB_KEY);
+	assert.equal(row.text, "свежее");
+	assert.equal(row.createdAt, event.created_at);
 });
 
 test("replyTo в комментарии (цитата выделенного): доходит до получателя", async () => {

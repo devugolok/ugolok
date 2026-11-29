@@ -66,10 +66,11 @@ test("record(): маскирует IPv4-адрес до /24 (TZ §4)", () => {
 
 test("record(): усекает публичные ключи до 8 символов", () => {
 	setTraceEnabled(true);
-	record("edge-state", { peer: "abcdef0123456789fedcba", peerPubkey: "0011223344556677" });
+	record("edge-state", { peer: "abcdef0123456789fedcba", peerPubkey: "0011223344556677", contact: "ffeeddccbbaa9988776655" });
 	const row = getRows()[0];
 	assert.equal(row.peer, "abcdef01…");
 	assert.equal(row.peerPubkey, "00112233…");
+	assert.equal(row.contact, "ffeeddcc…");
 });
 
 test("record(): никогда не пропускает запрещённые поля (TZ §4), даже если их передали", () => {

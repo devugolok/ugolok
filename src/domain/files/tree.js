@@ -5,6 +5,7 @@
 // оставлено открытым вопросом до И3 (MATH.md §12.4), здесь — просто три
 // зарезервированных NodeId.
 import { classOf, CLASS_INDEX } from "../media/media-ref.js";
+import { carriedTimes } from "./node-times.js";
 
 export const ROOT_ID = "$root";
 export const TRASH_ID = "$trash";
@@ -25,8 +26,9 @@ function lwwMerge(reg, value, label) {
 	return reg;
 }
 
-function mkNode(id, kind, blob, parValue, nameValue, label, originValue = null, mimeValue = null) {
+function mkNode(id, kind, blob, parValue, nameValue, label, originValue = null, mimeValue = null, times = null) {
 	return {
+		...carriedTimes(times),
 		id,
 		kind,
 		blob,
@@ -98,6 +100,33 @@ function removeFromIndex(children, namesInDir, parentId, id, name) {
 // Живые дети parentId — O(1) обращение к индексу вместо скана S.nodes.
 export function liveChildrenOf(S, parentId) {
 	return S.children.get(parentId) ?? new Set();
+}
+
+// Сырой индекс children повторяет par как есть. project() цикл рвёт, а
+// copy, снимок доли и «сохранить себе» ходят по индексу до ремонта.
+// Посещение рвёт цикл, предел глубины рвёт цепь, которую ещё не замкнули.
+// 1024 глубже честного дерева папок и не даёт обходу висеть.
+export const LIVE_WALK_DEPTH_LIMIT = 1024;
+
+// DFS, тот же порядок, что стек [...дети]; pop: последний ребёнок первым.
+// Узел входит один раз. Глубже предела дети не порождаются.
+// starts: id или { id, parentId }. У детей parentId — id родителя в этом обходе.
+export function walkLiveNodes(S, starts, depthLimit = LIVE_WALK_DEPTH_LIMIT) {
+	const seen = new Set();
+	const out = [];
+	const stack = starts.map((item) => (typeof item === "string" ? { id: item, depth: 0 } : { depth: 0, ...item }));
+	while (stack.length > 0) {
+		const item = stack.pop();
+		if (item.id == null || seen.has(item.id)) continue;
+		seen.add(item.id);
+		out.push(item);
+		if (item.depth >= depthLimit) continue;
+		for (const childId of liveChildrenOf(S, item.id)) {
+			if (seen.has(childId)) continue;
+			stack.push({ id: childId, depth: item.depth + 1, parentId: item.id });
+		}
+	}
+	return out;
 }
 // Существует ли уже живой узел с именем name в parentId — O(1).
 export function nameOwnerInDir(S, parentId, name) {
@@ -176,7 +205,7 @@ export function applyOp(S, op) {
 
 	if (op.type === "create") {
 		if (nodes.has(op.id)) return { nodes, children, namesInDir, classCount, pending }; // идемпотентный повтор
-		const node = mkNode(op.id, op.kind, op.blob ?? null, op.parentId, op.name, op.label, op.origin ?? null, op.mime ?? null);
+		const node = mkNode(op.id, op.kind, op.blob ?? null, op.parentId, op.name, op.label, op.origin ?? null, op.mime ?? null, op);
 		nodes.set(op.id, node);
 		addToIndex(children, namesInDir, op.parentId, op.id, op.name);
 		if (op.kind === "file") addClassCount(classCount, op.parentId, node.mime);
@@ -325,8 +354,10 @@ export function project(S) {
 	// очищенных узлов" буквально означает purged, не что-то ещё).
 	const reachable = new Set([ROOT_ID]);
 	const queue = [ROOT_ID];
-	while (queue.length > 0) {
-		const cur = queue.shift();
+	// Индекс головы, не shift: на цепочке shift сдвигает хвост и даёт Θ(n²).
+	let head = 0;
+	while (head < queue.length) {
+		const cur = queue[head++];
 		if (nodes.get(cur).purged) continue;
 		for (const child of childrenByEffPar.get(cur) ?? []) {
 			if (!reachable.has(child)) {
@@ -394,6 +425,7 @@ export function project(S) {
 			blob: n.blob,
 			origin: n.origin.value,
 			mime: n.mime,
+			...carriedTimes(n),
 			status,
 		});
 	}

@@ -7,7 +7,7 @@
 // существующий блоб, без сети и без нового блоба.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getManifest } from "../src/domain/files/content.js";
+import { getManifest, clearManifestCache } from "../src/domain/files/content.js";
 import { uploadMessageAttachment, downloadMessageAttachment, referenceStoredFile } from "../src/domain/messaging/attachments.js";
 import { MAX_SANITY_FILE_SIZE } from "../src/domain/files/attachment-validation.js";
 
@@ -25,9 +25,17 @@ function makeFakeBlossom() {
 		return bytesToHex(sha256(bytes));
 	}
 
+	async function bodyToBytes(body) {
+		if (body instanceof Uint8Array) return body;
+		// putFileStreaming шлёт Blob, не Uint8Array. new Uint8Array(blob) даёт
+		// пустой буфер: конструктор не читает Blob.
+		if (body && typeof body.arrayBuffer === "function") return new Uint8Array(await body.arrayBuffer());
+		return new Uint8Array(body);
+	}
+
 	const fetchImpl = async (url, opts = {}) => {
 		if (opts.method === "PUT") {
-			const body = new Uint8Array(opts.body);
+			const body = await bodyToBytes(opts.body);
 			const digest = await sha256Hex(body);
 			store.set(digest, body);
 			return { ok: true, status: 200, json: async () => ({ sha256: digest, size: body.length }), text: async () => "" };
@@ -133,6 +141,8 @@ test("downloadMessageAttachment: сервер вернул ПОДМЕНЁННЫ�
 
 	// Манифест — отдельный блоб, адресуемый manifestDigest (§3.6 MATH.md) — подменяем ЕГО.
 	store.set(descriptor.manifestDigest, new TextEncoder().encode('{"подменено":true}'));
+	// Получатель — другое устройство: манифеста, запомненного отправителем при заливке, у него нет.
+	clearManifestCache();
 
 	await assert.rejects(() => downloadMessageAttachment(descriptor, { serverUrl: "https://blossom.test", fetchImpl }), /digest|подмен/i);
 });
@@ -303,4 +313,79 @@ test("referenceStoredFile: адверсарная мутация — если б
 	// подтверждает, что referenceStoredFile буквально прокидывает вход, не
 	// перевычисляет и не подменяет значение.
 	assert.equal(descriptor.manifestDigest, manifestDigest);
+});
+
+// Живой замер 2026-10-20: кадр видео снимался ~10 с ПОСЛЕ 30-секундного PUT. Теперь
+// генерация превью стартует до заливки оригинала и идёт параллельно.
+test("uploadMessageAttachment: генерация превью стартует ДО первого PUT оригинала", async () => {
+	const { fetchImpl: inner } = makeFakeBlossom();
+	const order = [];
+	const fetchImpl = async (url, opts = {}) => {
+		if (opts.method === "PUT") order.push("put");
+		return inner(url, opts);
+	};
+	const descriptor = await uploadMessageAttachment(
+		"https://blossom.test",
+		new TextEncoder().encode("видео (условно)"),
+		{ mime: "image/jpeg", name: "v.jpg" },
+		ALICE_PRIV,
+		{
+			fetchImpl,
+			generatePreview: async () => {
+				order.push("preview-start");
+				return { bytes: new Uint8Array([7, 7]), mime: "image/jpeg" };
+			},
+		},
+	);
+	assert.equal(order[0], "preview-start");
+	assert.equal(typeof descriptor.previewDigest, "string");
+});
+
+test("uploadMessageAttachment: падение генерации превью не срывает заливку и не даёт unhandled rejection", async () => {
+	const { fetchImpl } = makeFakeBlossom();
+	const descriptor = await uploadMessageAttachment(
+		"https://blossom.test",
+		new TextEncoder().encode("x"),
+		{ mime: "image/jpeg", name: "x.jpg" },
+		ALICE_PRIV,
+		{ fetchImpl, generatePreview: () => Promise.reject(new Error("canvas умер")) },
+	);
+	assert.equal(descriptor.previewDigest, undefined);
+	assert.equal(typeof descriptor.manifestDigest, "string");
+});
+
+test("uploadMessageAttachmentStreaming: кадр видео снимается параллельно с заливкой, не после", async () => {
+	const { uploadMessageAttachmentStreaming } = await import("../src/domain/messaging/attachments.js");
+	const { fetchImpl: inner } = makeFakeBlossom();
+	const order = [];
+	let releasePreview;
+	const previewGate = new Promise((r) => (releasePreview = r));
+	const fetchImpl = async (url, opts = {}) => {
+		if (opts.method === "HEAD") return { ok: true, status: 200, headers: { get: () => null }, text: async () => "" };
+		if (opts.method === "PUT") {
+			order.push("put");
+			releasePreview(); // превью "досняли" только когда оригинал уже в сети
+		}
+		return inner(url, opts);
+	};
+	const file = new Blob([new Uint8Array(5000).fill(3)], { type: "video/mp4" });
+	const descriptor = await uploadMessageAttachmentStreaming(
+		"https://blossom.test",
+		file,
+		{ mime: "video/mp4", name: "v.mp4" },
+		ALICE_PRIV,
+		{
+			fetchImpl,
+			encryptChunk: async (bytes) => bytes,
+			generatePreview: async ({ file: f }) => {
+				order.push("preview-start");
+				assert.ok(f, "видео-превью получает File, не байты");
+				await previewGate;
+				return { bytes: new Uint8Array([1]), mime: "image/jpeg", duration: 3 };
+			},
+		},
+	);
+	assert.equal(order[0], "preview-start");
+	assert.equal(descriptor.duration, 3);
+	assert.equal(typeof descriptor.previewDigest, "string");
 });

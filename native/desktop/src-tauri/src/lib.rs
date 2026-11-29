@@ -131,6 +131,9 @@ pub fn run() {
 		builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
 			show_main_window(app);
 		}));
+		// Сразу после single-instance: ссылка ugolok://r#… — открыть «Быструю
+		// связь» (веб-слой слушает onOpenUrl, см. src/main.jsx).
+		builder = builder.plugin(tauri_plugin_deep_link::init());
 	}
 
 	builder = builder
@@ -147,6 +150,14 @@ pub fn run() {
 						.level(log::LevelFilter::Info)
 						.build(),
 				)?;
+			}
+			// Схема ugolok:// регистрируется установщиком (NSIS, .deb, Info.plist
+			// в .app); AppImage и dev-запуск не устанавливаются — регистрируем
+			// сами при старте.
+			#[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
+			{
+				use tauri_plugin_deep_link::DeepLinkExt;
+				let _ = app.deep_link().register_all();
 			}
 			build_tray(app)?;
 			#[cfg(target_os = "macos")]

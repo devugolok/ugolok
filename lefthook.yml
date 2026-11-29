@@ -1,0 +1,12 @@
+# Проверки перед коммитом (NAY-48). Правила — здесь, а не прозой в AGENTS.md.
+# Агентам: неинтерактивно; пропустить разово — LEFTHOOK=0 git commit …
+# CI (scripts/ci-check.sh) lefthook не вызывает — бинарник там не обязателен.
+pre-commit:
+  parallel: true
+  commands:
+    stylelint:
+      glob: "src/styles/**/*.css"
+      run: npx stylelint {staged_files}
+    related-tests:
+      glob: "{src,tests}/**/*.{js,jsx,mjs}"
+      run: node scripts/pre-commit-tests.mjs {staged_files}

@@ -14,6 +14,34 @@ afterEach(() => {
 	globalThis.RTCPeerConnection = saved.RTCPeerConnection;
 });
 
+test("NAY-91: проба реле на старте считает ответ после открытия, не рукопожатие", async () => {
+	const { probeRelayRoundTrip } = await import("../src/core/transport/endpoint-health.js");
+	assert.equal(typeof probeRelayRoundTrip, "function");
+	globalThis.WebSocket = class {
+		constructor() {
+			this.readyState = 0;
+			setTimeout(() => {
+				this.readyState = 1;
+				this.onopen?.();
+			}, 800);
+		}
+		send(raw) {
+			const msg = JSON.parse(raw);
+			assert.equal(msg[0], "REQ");
+			setTimeout(() => {
+				this.onmessage?.({ data: JSON.stringify(["EOSE", msg[1]]) });
+			}, 40);
+		}
+		close() {
+			this.readyState = 3;
+		}
+	};
+	const result = await probeRelayRoundTrip("wss://relay.example");
+	assert.equal(result.ok, true);
+	assert.ok(result.ms < 500, `рукопожатие не должно входить в замер, вышло ${result.ms} мс`);
+	assert.ok(result.ms >= 30);
+});
+
 test("probeRelay: мок WebSocket, onopen через 10мс → { ok: true, ms >= 0 }", async () => {
 	globalThis.WebSocket = class {
 		constructor() {
@@ -93,7 +121,7 @@ test("probeBlossom: fetch reject / abort → { ok: false }", async () => {
 	assert.equal(aborted.ms, null);
 });
 
-test("probeIce: мок RTCPeerConnection, кандидат пришёл → { ok: true }", async () => {
+test("probeIce: мок RTCPeerConnection, relay-кандидат пришёл → { ok: true }", async () => {
 	globalThis.RTCPeerConnection = class {
 		constructor() {
 			this.iceGatheringState = "gathering";
@@ -108,14 +136,14 @@ test("probeIce: мок RTCPeerConnection, кандидат пришёл → { ok
 		}
 		async setLocalDescription() {
 			setTimeout(() => {
-				this.onicecandidate?.({ candidate: { candidate: "candidate:1 1 UDP 1 127.0.0.1 9 typ host" } });
+				this.onicecandidate?.({ candidate: { candidate: "candidate:1 1 UDP 1 1.2.3.4 9 typ relay raddr 0.0.0.0 rport 0" } });
 			}, 8);
 		}
 		close() {
 			this.closed = true;
 		}
 	};
-	const result = await probeIce([{ urls: "stun:127.0.0.1:3478" }]);
+	const result = await probeIce([{ urls: "turn:127.0.0.1:3478", username: "u", credential: "c" }]);
 	assert.equal(result.ok, true);
 	assert.equal(typeof result.ms, "number");
 	assert.ok(result.ms >= 0);
@@ -213,4 +241,53 @@ test("probeIce: timeout без кандидатов → { ok: false }", async ()
 	const result = await probeIce([{ urls: "turn:127.0.0.1:3478" }], { timeoutMs: 25 });
 	assert.equal(result.ok, false);
 	assert.equal(result.ms, null);
+});
+
+function fakePc({ candidates = [], complete = false, onConstruct } = {}) {
+	return class {
+		constructor(config) {
+			onConstruct?.(config);
+			this.iceGatheringState = "gathering";
+		}
+		createDataChannel() {
+			return {};
+		}
+		async createOffer() {
+			return { type: "offer", sdp: "" };
+		}
+		async setLocalDescription() {
+			setTimeout(() => {
+				for (const c of candidates) this.onicecandidate?.({ candidate: c });
+				if (complete) {
+					this.iceGatheringState = "complete";
+					this.onicegatheringstatechange?.();
+				}
+			}, 5);
+		}
+		close() {}
+	};
+}
+
+test("probeIce: сбор закончился без relay-кандидата → { ok: false } (раньше было ложное ok)", async () => {
+	globalThis.RTCPeerConnection = fakePc({
+		candidates: [{ candidate: "candidate:1 1 UDP 1 192.168.1.2 9 typ host" }],
+		complete: true,
+	});
+	const result = await probeIce([{ urls: "turn:127.0.0.1:3478", username: "u", credential: "c" }], { timeoutMs: 500 });
+	assert.equal(result.ok, false);
+	assert.equal(result.ms, null);
+});
+
+test("probeIce: кандидат с полем type: relay засчитывается", async () => {
+	globalThis.RTCPeerConnection = fakePc({ candidates: [{ type: "relay", candidate: "" }] });
+	const result = await probeIce([{ urls: "turn:127.0.0.1:3478", username: "u", credential: "c" }], { timeoutMs: 500 });
+	assert.equal(result.ok, true);
+});
+
+test("probeIce: только STUN (креды TURN не получены) → { ok: false } без RTCPeerConnection", async () => {
+	let constructed = false;
+	globalThis.RTCPeerConnection = fakePc({ complete: true, onConstruct: () => (constructed = true) });
+	const result = await probeIce([{ urls: "stun:ugolok.tech:3478" }]);
+	assert.equal(result.ok, false);
+	assert.equal(constructed, false);
 });

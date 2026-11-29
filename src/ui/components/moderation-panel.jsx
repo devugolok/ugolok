@@ -14,6 +14,7 @@ import {
 } from "../../domain/content/moderation.js";
 import IconArrowRight from "../icons/arrow-right.jsx";
 import { t, errorMessage } from "../signals/i18n.js";
+import Avatar from "./avatar.jsx";
 
 const REASON_LABEL_KEYS = { report: "moderation.reasonLabel.report", ignore: "moderation.reasonLabel.ignore" };
 
@@ -24,13 +25,7 @@ export function IdentityInline({ pubkey }) {
 	const author = commentAuthorInfo(pubkey);
 	return (
 		<span class="identity-inline bar" style={{ "--gap": "var(--space-3xs)", "--align": "center" }}>
-			{author.avatar ? (
-				<img src={author.avatar} alt="" class="identity-inline__ava" />
-			) : (
-				<span aria-hidden="true" class="identity-inline__ava identity-inline__ava-fallback">
-					{(author.name || "?").trim().charAt(0).toUpperCase()}
-				</span>
-			)}
+			<Avatar src={author.avatar} name={author.name} size="xs" />
 			<span class={author.isNpub ? "identity-inline__name identity-inline__name--npub truncate" : "identity-inline__name truncate"} style={{ "--lines": "1" }}>
 				{author.name}
 			</span>
@@ -107,29 +102,29 @@ export default function ModerationPanel({ ownerPubkey, privKey, dbKey, channelId
 			<div class="mod-stats row" style={{ "--gap": "var(--space-2xs)" }}>
 				<div class={`mod-stat box grow${stats.unviewed > 0 ? " mod-stat--alert" : ""}`} style={{ "--pad": "var(--space-s)" }}>
 					<span class="mod-stat__n">{stats.unviewed}</span>
-					<span class="mod-stat__l">{t("moderation.statUnviewed")}</span>
+					<span class="t-meta">{t("moderation.statUnviewed")}</span>
 				</div>
 				<div class="mod-stat box grow" style={{ "--pad": "var(--space-s)" }}>
 					<span class="mod-stat__n">{stats.total}</span>
-					<span class="mod-stat__l">{t("moderation.statTotal")}</span>
+					<span class="t-meta">{t("moderation.statTotal")}</span>
 				</div>
 				<div class="mod-stat box grow" style={{ "--pad": "var(--space-s)" }}>
 					<span class="mod-stat__n">{banned.length}</span>
-					<span class="mod-stat__l">{t("moderation.statBanned")}</span>
+					<span class="t-meta">{t("moderation.statBanned")}</span>
 				</div>
 			</div>
 
 			<div class="mod-filters reel" style={{ "--gap": "var(--space-3xs)", "--align": "center" }}>
-				<button type="button" class="mod-filter" aria-pressed={filter === "unviewed"} onClick={() => setFilter("unviewed")}>
+				<button type="button" class="slice" aria-pressed={filter === "unviewed"} onClick={() => setFilter("unviewed")}>
 					{t("moderation.filterUnviewed", { count: stats.unviewed })}
 				</button>
-				<button type="button" class="mod-filter" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
+				<button type="button" class="slice" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
 					{t("moderation.filterAll", { count: stats.total })}
 				</button>
-				<button type="button" class="mod-filter" aria-pressed={filter === "report"} onClick={() => setFilter("report")}>
+				<button type="button" class="slice" aria-pressed={filter === "report"} onClick={() => setFilter("report")}>
 					{t("moderation.filterReports")}
 				</button>
-				<button type="button" class="mod-filter" aria-pressed={filter === "ignore"} onClick={() => setFilter("ignore")}>
+				<button type="button" class="slice" aria-pressed={filter === "ignore"} onClick={() => setFilter("ignore")}>
 					{t("moderation.filterIgnores")}
 				</button>
 				{/* НЕ из ТЗ (F2 снимка не содержал) — сохраняю рабочую функцию
@@ -138,25 +133,26 @@ export default function ModerationPanel({ ownerPubkey, privKey, dbKey, channelId
 				    молчаливая потеря рабочей возможности — не то же самое, что
 				    "не рефакторить попутно". */}
 				{filter === "unviewed" && stats.unviewed > 0 && (
-					<button type="button" class="btn--ghost" onClick={() => markAllReportsViewed(ownerPubkey, channelId).then(refresh)}>
+					<button type="button" class="btn btn--secondary" onClick={() => markAllReportsViewed(ownerPubkey, channelId).then(refresh)}>
 						{t("moderation.markAllViewed")}
 					</button>
 				)}
 			</div>
 
 			{filteredReports.length === 0 ? (
-				<div class="empty stack" style={{ "--gap": "var(--space-2xs)", "--align": "center" }}>
-					<h2>{t("moderation.emptyTitle")}</h2>
-					<p>{t("moderation.emptyHint")}</p>
+				<div class="empty">
+					<h2 class="t-title">{t("moderation.emptyTitle")}</h2>
+					<p class="t-hint">{t("moderation.emptyHint")}</p>
 				</div>
 			) : (
+				<div class="mod-reports-scroll">
 				<ul role="list" style={{ listStyle: "none", paddingInlineStart: 0 }} class="stack">
 					{filteredReports.map((r) => (
 						<li key={r.id} class={`mod-report box stack${r.viewed ? " mod-report--viewed" : ""}`} style={{ "--gap": "var(--space-2xs)", "--pad": "var(--space-s)" }}>
 							<div class="mod-report__top row" style={{ "--gap": "var(--space-2xs)", "--align": "center" }}>
 								<span class="mod-report__reason">{t(REASON_LABEL_KEYS[r.reason] ?? r.reason)}</span>
 								{!r.viewed && <span class="mod-report__new">{t("moderation.newLabel")}</span>}
-								<time class="chat-msg__time grow" style={{ textAlign: "end" }}>
+								<time class="t-meta grow" style={{ textAlign: "end" }}>
 									{formatDateTime(r.createdAt)}
 								</time>
 							</div>
@@ -176,12 +172,12 @@ export default function ModerationPanel({ ownerPubkey, privKey, dbKey, channelId
 
 							<div class="mod-report__acts row" style={{ "--gap": "var(--space-2xs)" }}>
 								{!r.viewed && (
-									<button type="button" onClick={() => markReportViewed(ownerPubkey, r.id).then(refresh)}>
+									<button class="btn btn--secondary" type="button" onClick={() => markReportViewed(ownerPubkey, r.id).then(refresh)}>
 										{t("moderation.markViewedButton")}
 									</button>
 								)}
 								{!banned.includes(r.targetPubkey) && (
-									<button type="button" class="btn--ghost btn--danger" disabled={busy} onClick={() => handleBan(r.targetPubkey)}>
+									<button type="button" class="btn btn--danger" disabled={busy} onClick={() => handleBan(r.targetPubkey)}>
 										{t("moderation.banButton")}
 									</button>
 								)}
@@ -189,6 +185,7 @@ export default function ModerationPanel({ ownerPubkey, privKey, dbKey, channelId
 						</li>
 					))}
 				</ul>
+				</div>
 			)}
 
 			{/* F5 — снятие бана в домене не реализовано (нет unbanMember в

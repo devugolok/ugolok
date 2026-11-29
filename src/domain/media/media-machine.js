@@ -1,4 +1,4 @@
-import { stepInClass, stepInClassRing, firstOfClass, windowByBudget } from "./playlist.js";
+import { stepInClass, stepInClassRing, firstOfClass, randomInClass, windowByBudget } from "./playlist.js";
 
 export const EVENTS = [
 	"open",
@@ -14,6 +14,7 @@ export const EVENTS = [
 	"seek",
 	"setRepeat",
 	"setAutoplay",
+	"setShuffle",
 ];
 
 // Этап 10 (MEDIA-OVERLAY-UI-2.md §10.1) — repeat/autoplay компоненты
@@ -24,12 +25,17 @@ function doOpen(state, payload) {
 	const callActive = state?.callActive ?? false;
 	const repeat = payload.repeat ?? "off";
 	const autoplay = payload.autoplay ?? true;
+	const shuffle = payload.shuffle === true;
 	const play = callActive ? "suspended" : autoplay ? "playing" : "paused";
-	return { cls: payload.cls, position: payload.position, display: "full", play, callActive, repeat, autoplay };
+	return { cls: payload.cls, position: payload.position, display: "full", play, callActive, repeat, autoplay, shuffle };
 }
 
+// «Случайный порядок» (shuffle): «дальше» и конец трека берут случайный
+// другой файл того же класса — бесконечно, конца списка нет. Случайное
+// число — payload.rand (без него шаг обычный: δ остаётся детерминированной).
 function doNext(state, payload, playlist) {
 	if (state === null) return state;
+	if (state.shuffle && typeof payload?.rand === "number") return { ...state, position: randomInClass(playlist, state.position, payload.rand) };
 	const step = state.repeat === "all" ? stepInClassRing : stepInClass;
 	const p = step(playlist, state.position, +1);
 	if (p === -1) return state;
@@ -48,6 +54,11 @@ function doSetRepeat(state, payload) {
 	if (state === null) return state;
 	if (!["off", "all", "one"].includes(payload?.mode)) return state;
 	return { ...state, repeat: payload.mode };
+}
+
+function doSetShuffle(state, payload) {
+	if (state === null) return state;
+	return { ...state, shuffle: payload?.value === true };
 }
 
 function doSetAutoplay(state, payload) {
@@ -105,6 +116,7 @@ function doEnded(state, payload, playlist) {
 	if (isStatic(state.cls)) return state;
 	if (state.callActive) return state;
 	if (state.repeat === "one") return { ...state, play: "playing" };
+	if (state.shuffle && typeof payload?.rand === "number") return { ...state, position: randomInClass(playlist, state.position, payload.rand), play: "playing" };
 	const p = stepInClass(playlist, state.position, +1);
 	if (p !== -1) return { ...state, position: p, play: "playing" };
 	if (state.repeat === "all") {
@@ -132,6 +144,7 @@ const HANDLERS = {
 	seek: doSeek,
 	setRepeat: doSetRepeat,
 	setAutoplay: doSetAutoplay,
+	setShuffle: doSetShuffle,
 };
 
 export function transition(state, event, payload, playlist) {

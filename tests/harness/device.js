@@ -15,7 +15,17 @@ import {
 	publish,
 	refreshChannelContentSubscription,
 } from "../../src/ui/signals/transport.js";
-import { createGroupAction, addGroupMemberAction } from "../../src/ui/signals/contacts.js";
+import {
+	createGroupAction,
+	addGroupMemberAction,
+	discoveryProfiles,
+	contacts,
+	incomingRequests,
+	outgoingRequests,
+	sendContactRequestAction,
+	acceptContactRequestAction,
+	removeContactAction,
+} from "../../src/ui/signals/contacts.js";
 import {
 	createChannel,
 	listOwnedChannels,
@@ -29,12 +39,35 @@ import { addComment, getCommentsTree } from "../../src/domain/content/comments.j
 import { sendChannelMessage } from "../../src/domain/content/channel-chat.js";
 import { loadChannelChatWindow } from "../../src/core/sync/lazy-channel.js";
 import { addVisibilityGroup } from "../../src/domain/content/channel-visibility.js";
-import { sendChatMessageAction } from "../../src/ui/signals/chats.js";
-import { getChatHistory } from "../../src/domain/messaging/chat.js";
+import { sendChatMessageAction, deleteChatForeverAction } from "../../src/ui/signals/chats.js";
+import { ensureOwnKeyPackagePublished, getChatHistory } from "../../src/domain/messaging/chat.js";
+import { publishDiscoverySettings } from "../../src/domain/discovery/discovery.js";
+import { isDiscoveryExpiryTimerActive, connState, resumeTransport } from "../../src/ui/signals/transport.js";
+import { sign } from "../../src/core/crypto/sign.js";
+import { lock } from "../../src/ui/signals/auth.js";
+import { reconnectWithNewSettings } from "../../src/ui/signals/transport.js";
+import { initFiles, createFolder } from "../../src/ui/signals/files.js";
+import { shareFolder } from "../../src/ui/signals/shares.js";
+import { activeMountRootIds } from "../../src/ui/signals/mounts.js";
+import { syncLog } from "../../src/ui/signals/sync-log.js";
+import { t as translate } from "../../src/ui/signals/i18n.js";
 
 let privKey = null;
 let ownerPubkey = null;
 let dbKey = null;
+let groupDecryptWarns = 0;
+let pendingConnect = null;
+
+const originalWarn = console.warn.bind(console);
+console.warn = (...args) => {
+	const text = args
+		.map((part) => (part instanceof Error ? `${part.name}: ${part.message}` : String(part)))
+		.join(" ");
+	if (text.includes("не удалось обработать входящее сообщение группы") || text.includes("gen in the past")) {
+		groupDecryptWarns += 1;
+	}
+	originalWarn(...args);
+};
 
 const handlers = {
 	async init({ privKeyHex, relayUrl }) {
@@ -149,6 +182,170 @@ const handlers = {
 
 	async history({ contactPubkey }) {
 		return getChatHistory(ownerPubkey, contactPubkey, dbKey);
+	},
+
+	async deleteChat({ contactPubkey }) {
+		await deleteChatForeverAction(ownerPubkey, privKey, dbKey, contactPubkey, publish, refreshGroupMessageSubscription);
+		return {};
+	},
+
+	// Как сброс строки ownKeyPackage и повторный вход: групп уже нет, публикуется новый пакет.
+	async republishKeyPackage() {
+		await db.table("ownKeyPackage").delete(ownerPubkey);
+		await ensureOwnKeyPackagePublished(ownerPubkey, privKey, dbKey, publish);
+		return {};
+	},
+
+	async chatDebug({ contactPubkey }) {
+		const history = await getChatHistory(ownerPubkey, contactPubkey, dbKey);
+		const groups = await db.table("mlsGroups").where("ownerPubkey").equals(ownerPubkey).toArray();
+		return {
+			texts: history.map((row) => row.text),
+			generations: groups.map((row) => row.generation ?? null),
+			groupCount: groups.length,
+			warns: groupDecryptWarns,
+		};
+	},
+
+	// Кнопка «Отправить приглашение ещё раз» видна, пока свои строки в статусе queued.
+	async queuedCount({ contactPubkey }) {
+		const history = await getChatHistory(ownerPubkey, contactPubkey, dbKey);
+		return { count: history.filter((row) => row.status === "queued").length };
+	},
+
+	async groupDecryptWarns() {
+		return { count: groupDecryptWarns };
+	},
+
+	// ТЗ PROCESS-DOCS/BUGS/TZ-LIVE-DELIVERY.md, часть 1. Реальный publishDiscoverySettings,
+	// не запись в обход buildDiscoveryEvent. Счётчик — тот же сигнал, что рисует панель.
+	async publishDiscovery({ visible, visibleUntil }) {
+		await publishDiscoverySettings(
+			ownerPubkey,
+			privKey,
+			dbKey,
+			{
+				visible: !!visible,
+				showChannels: false,
+				channelIds: [],
+				showBio: false,
+				showRules: false,
+				visibleUntil: visible ? visibleUntil : 0,
+			},
+			publish,
+		);
+		return {};
+	},
+
+	async discoveryCount() {
+		return { count: discoveryProfiles.value.length };
+	},
+
+	async discoveryTimerActive() {
+		return { active: isDiscoveryExpiryTimerActive() };
+	},
+
+	async lockSession() {
+		lock();
+		return { active: isDiscoveryExpiryTimerActive() };
+	},
+
+	// Реальный путь заявок (не becomeContact). Сигналы — те же, что рисуют список и бейдж.
+	async sendContactRequest({ peerPubkey, greeting = "" }) {
+		await sendContactRequestAction(peerPubkey, greeting);
+		return {};
+	},
+
+	async acceptContactRequest({ peerPubkey }) {
+		await acceptContactRequestAction(peerPubkey);
+		return {};
+	},
+
+	async removeContact({ peerPubkey }) {
+		await removeContactAction(peerPubkey);
+		return {};
+	},
+
+	// Вход/повтор входа (login-retry.test.js): ошибка не роняет команду, а возвращается.
+	async tryConnect() {
+		try {
+			await ensureConnected(ownerPubkey, privKey, dbKey);
+			return { ok: true };
+		} catch (e) {
+			return { ok: false, error: String(e?.message ?? e) };
+		}
+	},
+
+	// Вход без ожидания (login-sequence.test.js): очередь команд не блокируется, пока вход идёт.
+	async startConnect() {
+		pendingConnect = ensureConnected(ownerPubkey, privKey, dbKey).then(
+			() => ({ ok: true }),
+			(e) => ({ ok: false, error: String(e?.message ?? e) }),
+		);
+		return {};
+	},
+
+	async awaitConnect() {
+		const result = pendingConnect ? await pendingConnect : { ok: false, error: "вход не начат" };
+		pendingConnect = null;
+		return result;
+	},
+
+	// Журнал входа как ключи переводов: текст строки сравнивается с t(key) — локаль не важна.
+	async syncLogKeys({ keys = [] } = {}) {
+		const norm = (text) => String(text).replace(/\d+/g, "#");
+		const byText = new Map(keys.map((key) => [norm(translate(key, { count: 0 })), key]));
+		return { keys: syncLog.value.map((row) => byText.get(norm(row.text)) ?? `?${row.text}`) };
+	},
+
+	async resume({ reason = "test" } = {}) {
+		return { result: resumeTransport(reason) };
+	},
+	async connState() {
+		return { state: connState.value };
+	},
+
+	// Публикация после входа: без издателя publish() бросает «нет активного соединения».
+	async publishProbe({ text = "probe" }) {
+		const event = sign({ kind: 1, created_at: Math.floor(Date.now() / 1000), tags: [], content: text }, privKey);
+		try {
+			const result = await publish(event);
+			return { ok: !!result?.ok, error: result?.ok ? null : String(result?.message ?? result?.reason ?? "") };
+		} catch (e) {
+			return { ok: false, error: String(e?.message ?? e) };
+		}
+	},
+
+	// Смена relay в настройках (характеризация разбиения transport.js).
+	async switchRelay({ relayUrl }) {
+		await saveUiSettings(ownerPubkey, privKey, dbKey, { relayUrls: [{ url: relayUrl, read: true, write: true }] }, async () => ({ ok: true }));
+		try {
+			await reconnectWithNewSettings(ownerPubkey, privKey, dbKey);
+			return { ok: true };
+		} catch (e) {
+			return { ok: false, error: String(e?.message ?? e) };
+		}
+	},
+
+	// Общая папка: создать пустую папку в корне и выдать доступ собеседнику.
+	async shareNewFolder({ peerPubkey, name }) {
+		await initFiles(ownerPubkey, privKey, publish);
+		const op = await createFolder(name);
+		if (op instanceof Error) return { ok: false, error: op.message };
+		const result = await shareFolder(ownerPubkey, privKey, dbKey, op.id, [peerPubkey], publish);
+		return { ok: !(result instanceof Error), error: result instanceof Error ? result.message : null, nodeId: op.id };
+	},
+
+	async mountRoots() {
+		return { rootIds: [...activeMountRootIds.value] };
+	},
+
+	async contactSnapshot() {
+		return {
+			contacts: [...contacts.value],
+			incoming: incomingRequests.value.map((s) => s.peerPubkey),
+			outgoing: outgoingRequests.value.map((s) => s.peerPubkey),
+		};
 	},
 };
 

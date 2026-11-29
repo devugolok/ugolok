@@ -1,0 +1,1090 @@
+/* Экран (слой screens). Каналы: список, страница канала, лента, запись, комментарии,
+   общий чат канала, модерация, редактор записи. */
+.comment-text-field {
+	min-height: 5rem;
+	min-block-size: 3rem;
+	padding: var(--space-xs) var(--space-s);
+	background-color: var(--bg);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-md);
+	resize: none;
+}
+/* display:flex ОСТАЁТСЯ (не .stack) — на ≥60em (медиазапрос ниже) строка
+   вместо столбика с aside сбоку, это переключение состояния по брейкпоинту,
+   REGLAMENT.md сознательно не покрывает (тот же принцип, что .app-layout). */
+.channels-layout {
+	flex-direction: column;
+}
+@media (min-width: 60em) {
+	.channels-layout {
+		flex-direction: row;
+		align-items: flex-start;
+	}
+	.channels-main {
+		flex: 1;
+		min-width: 0;
+	}
+	.channels-aside {
+		flex: 0 0 20rem;
+		position: sticky;
+		inset-block-start: 0;
+	}
+}
+/* Десктопная оболочка уже ставит список в узкую колонку split-pane.
+   Строка 60em внутри неё сжимает channels-main до нуля: aside забирает
+   20rem. В колонке списка снова столбик на всю её ширину. На планшете
+   без split-pane строка 60em остаётся. */
+.split-pane__list .channels-layout {
+	flex-direction: column;
+	align-items: stretch;
+}
+.split-pane__list .channels-main,
+.split-pane__list .channels-aside {
+	flex: none;
+	inline-size: 100%;
+	min-inline-size: 0;
+}
+
+/* .stack (раскладка) уже в JSX. */
+.channels-block h2 {
+	font-size: var(--step-1);
+	margin-block-end: var(--space-s);
+}
+
+/* "Доступные" — визуально отдельная панель (пользователь: "всегда видно"),
+   не просто ещё один блок в общем потоке. */
+.channels-aside {
+}
+.channels-aside h2 {
+	font-size: var(--step-0);
+	margin-block-end: var(--space-s);
+}
+/* Пустое состояние ("Нет доступных каналов.") — без нижнего отступа (последний
+   элемент панели), с небольшим верхним (отделить от заголовка). */
+.channels-aside p {
+	margin-block-start: var(--step--1);
+}
+.channel-card-item:last-child {
+	border-block-end: none;
+}
+.channel-card__desc {
+	display: block;
+	color: var(--muted);
+	font-size: var(--step-0);
+	line-height: var(--leading-snug);
+}
+/* Глобальный p{margin-block:var(--space-m)} (minimal.css) иначе добавлял
+   бы ВТОРОЙ источник зазора поверх --gap родителя-.stack — тот же принцип,
+   что .message-bubble p. */
+.post > p {
+	margin-block: 0;
+}
+.rec__foot button {
+	color: var(--muted);
+	font-size: var(--step--2);
+}
+.rec__foot button:hover {
+	color: var(--fg);
+}
+.task input {
+	appearance: none;
+	width: 1.0625rem;
+	height: 1.0625rem;
+	flex: none;
+	margin-top: 2px;
+	border: 1.5px solid var(--border);
+	border-radius: calc(var(--radius) / 2); /* нет отдельного "мелкого" токена радиуса — производное от базового --radius, не новый глобальный токен и не голый px-литерал */
+	cursor: pointer;
+}
+.task input:checked {
+	background-color: var(--accent);
+	border-color: var(--accent);
+}
+.task input:checked + span {
+	color: var(--muted);
+	text-decoration: line-through;
+}
+
+/* Ссылка (kindOf === "link") — карточка под текстом. */
+.link {
+	display: flex;
+	gap: var(--space-xs);
+	align-items: center;
+	padding: var(--space-xs);
+	border-radius: var(--radius);
+	background-color: var(--surface);
+	border: var(--border-width) solid var(--border);
+}
+.link__fav {
+	width: 2rem;
+	height: 2rem;
+	border-radius: var(--radius);
+	flex: none;
+	display: grid;
+	place-items: center;
+	background-color: var(--surface-raised);
+	color: var(--info);
+	font-weight: var(--weight-bold);
+	font-size: var(--step--1);
+}
+/* min-width:0 — .link — flex-родитель, без этого дочерний блок не
+   ужимается меньше своего содержимого (URL без пробелов, живая
+   проверка Chrome нашла переполнение) — overflow-wrap один без этого
+   не сработал бы, элемент не получил бы шанс сжаться. */
+.link__meta {
+	min-width: 0;
+}
+.link__t {
+	font-size: var(--step--1);
+	font-weight: 500;
+	overflow-wrap: break-word;
+}
+.link__d {
+	font-size: var(--step--2);
+	color: var(--muted);
+	overflow-wrap: break-word;
+}
+/* Markdown-этап C — редактор постов (ProseMirror). .post-editor-toolbar-btn —
+   тот же паттерн, что .markdown-toolbar-btn выше (тот же CSS-фикс для SVG
+   внутри flex, найденный на Этапе D — воспроизведён здесь заранее, не задним
+   числом). */
+.post-editor-wrap {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2xs);
+}
+/* Живой фидбег — "сделать кнопочки белыми": буквально white, не --surface
+   (это и на светлой, и на тёмной теме — маленькие лёгкие "клавиши",
+   отдельные от фона карточки/паттерна под ними; тень вместо рамки держит
+   их отдельными от белого текста/фона, если тема светлая). */
+.post-editor-toolbar-btn {
+	flex: none;
+	width: 2rem;
+	height: 2rem;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border: none;
+	border-radius: var(--radius-sm);
+	background: var(--white);
+	box-shadow: 0 1px 2px oklch(0.2 0.03 var(--hue) / 0.16);
+	color: var(--muted);
+	font-size: 1rem;
+	transition: transform var(--transition-speed) var(--transition-ease), box-shadow var(--transition-speed) var(--transition-ease), color var(--transition-speed) var(--transition-ease);
+}
+.post-editor-toolbar-btn .icon {
+	width: 1em;
+	height: 1em;
+	max-width: none;
+	flex-shrink: 0;
+}
+.post-editor-toolbar-btn:hover {
+	color: var(--accent);
+	transform: translateY(-1px);
+	box-shadow: 0 3px 8px oklch(0.2 0.03 var(--hue) / 0.22);
+}
+.post-editor-toolbar-btn[aria-pressed="true"] {
+	background-color: var(--accent);
+	color: var(--accent-contrast);
+	box-shadow: none;
+	transform: none;
+}
+/* После :hover — та же специфичность, побеждает порядок: недоступная кнопка не «приподнимается». */
+.post-editor-toolbar-btn:disabled {
+	opacity: 0.4;
+	color: var(--muted);
+	box-shadow: none;
+	transform: none;
+}
+/* Живой фидбег: лёгкая подсветка рамки в фокусе — было незаметно, где
+   именно печатаешь, когда вокруг ещё и паттерн на карточке. */
+.post-editor:focus-within {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 18%, transparent);
+}
+.post-editor .ProseMirror {
+	outline: none;
+	min-height: 10rem;
+}
+/* Отступы текста в редакторе — те же, что у готового поста: .article
+   (components/article.css) стоит на самом .ProseMirror. */
+/* Картинка внутри текста (![подпись](att:…)) в редакторе — плашка с подписью; сам файл —
+   в лотке вложений под полем, в готовом посте картинка стоит на этом месте. */
+.post-editor [data-md-image] {
+	padding-inline: var(--space-3xs);
+	border-radius: var(--radius-item);
+	background-color: color-mix(in oklch, var(--accent) 12%, transparent);
+	color: var(--accent);
+}
+
+/* .ch-head/.rules-pop/.rules-panel удалены (CHANNEL-V2 B4) — ChannelHead
+   заменён ChannelLead/ChannelSubtitle/ChannelAbout (слоты Screen), правила
+   канала теперь раскрытие в закреплённой шапке, не всплывающая панель на
+   position:absolute. */
+.ch-toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-s);
+}
+
+/* Живой фидбег: форма написания поста была тесной (44rem, происхождение
+   ограничения не объяснено ни в одном комментарии — снято) и выглядела
+   казённо. Точечный паттерн — чистый CSS radial-gradient, не SVG-ассет:
+   единственный способ, которым фон САМ подстраивается под выбранный
+   пользователем акцентный цвет (этап 70, генератор палитры) и под
+   светлую/тёмную тему одновременно, без отдельных картинок на каждый
+   случай. Плотность и прозрачность подобраны так, чтобы не спорить с
+   текстом внутри редактора (там свой сплошной --surface поверх). */
+.composer-card {
+}
+/* .post-page__title удалён (живой фидбек) — заголовок статьи теперь в
+   шапке экрана (Screen's title), не дублируется в теле. */
+.post-page__body {
+}
+.cmt-head h2 {
+	margin: 0;
+	font-size: var(--step-1);
+	font-weight: var(--weight-bold);
+}
+
+/* CHANNEL-V2 часть D4.3 — было display:block без ширины: button растягивался
+   на всю ширину контейнера, текст с default text-align читался прижатым
+   влево, не по центру, несмотря на margin:auto (auto центрирует ТОЛЬКО при
+   ограниченной ширине). inline-size:fit-content — центрирование реально
+   работает. */
+.load-more {
+	margin-block-start: var(--space-m);
+	margin-inline: auto;
+	display: block;
+	inline-size: fit-content;
+}
+
+/* B3 — вкладки слева, срезы справа — одна закреплённая полоса вместо двух
+   (вкладки раньше жили в прокручиваемом контенте и уезжали вверх). */
+.ch-bar {
+	justify-content: space-between;
+	min-inline-size: 0;
+}
+/* Срезы прижаты к нижней границе полосы, на одну линию с подчёркиванием
+   активной вкладки. */
+.ch-bar__slices {
+	padding-block-end: var(--space-2xs);
+}
+
+/* B4 — раскрывающийся блок "О канале" вместо всплывающей панели. */
+.ch-about {
+	background-color: var(--surface);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius);
+	font-size: var(--step--1);
+}
+.ch-about dt {
+	color: var(--muted);
+	font-size: var(--step--2);
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+}
+/* Правила канала пишут списком в несколько строк — переносы значимы. */
+.ch-about dd {
+	margin-inline-start: 0;
+	white-space: pre-wrap;
+}
+.day-sep::before,
+.day-sep::after {
+	content: "";
+	flex: 1;
+	block-size: 1px;
+	background-color: var(--border);
+}
+/* Ключ вместо имени — моноширинно и тише, чтобы не путать с никнеймом. Тот
+   же приём, что .contact-identity-npub. Общее тело для записи (D1),
+   комментариев (D4.1) и общего чата (E2) — один селектор через запятую,
+   не дублируется. */
+.chat-msg__name--npub {
+	font-family: var(--font-mono);
+	font-weight: 400;
+	font-size: var(--step--1);
+	color: var(--muted);
+}
+
+/* D3 — глобальный p{margin-block: var(--space-m)} (minimal.css) иначе
+   добавляет отступ сверху первому абзацу и снизу последнему — родитель уже
+   даёт зазор через --gap. .chat-msg__text появится в части E (общий чат),
+   правило готово заранее — селектор без совпадений безвреден. */
+.post-page__body > :first-child {
+	margin-block-start: 0;
+}
+.post-page__body > :last-child {
+	margin-block-end: 0;
+}
+.readonly-notice {
+	color: var(--muted);
+	font-size: var(--step--1);
+	text-align: center;
+	margin-block: 0;
+}
+
+/* E2 — сообщения общего чата, сгруппированные по автору. Колонка аватара —
+   по аватару s. */
+.chat-log,
+.chat-group {
+	list-style: none;
+	margin-block: 0;
+	padding-inline-start: 0;
+}
+.chat-msg {
+	display: grid;
+	grid-template-columns: var(--avatar-s) minmax(0, 1fr);
+	column-gap: var(--space-2xs);
+	align-items: start;
+}
+.chat-msg__ava-slot {
+	inline-size: var(--avatar-s);
+	block-size: var(--avatar-s);
+}
+.chat-msg__name {
+	font-weight: var(--weight-bold);
+	font-size: var(--step--1);
+}
+/* Своё сообщение — справа, как в личном чате: своё легко проглядеть среди
+   чужих. Аватар и имя у своего не нужны — это ты. */
+.chat-msg--own {
+	grid-template-columns: minmax(0, 1fr);
+}
+.chat-msg--own > .avatar,
+.chat-msg--own > .chat-msg__ava-slot,
+.chat-msg--own .message-bubble-sender {
+	display: none;
+}
+
+/* F4 — компактная строка личности (ContactIdentity, 2.5rem+имя+био блоком,
+   неуместен в строке "от X к Y" — два блока по 40px и два био). */
+.identity-inline {
+	min-inline-size: 0;
+}
+.identity-inline__name {
+	font-weight: var(--weight-bold);
+	color: var(--fg);
+	font-size: var(--step--1);
+}
+.identity-inline__name--npub {
+	font-family: var(--font-mono);
+	font-weight: 400;
+	font-size: var(--step--2);
+	color: var(--muted);
+}
+
+/* F5 — заблокированные, список чипов. */
+.mod-banned {
+	list-style: none;
+	margin-block: 0;
+	padding-inline-start: 0;
+}
+.mod-banned li {
+	border: var(--border-width) solid var(--bad-edge);
+	background-color: var(--bad-surface);
+	border-radius: var(--radius-full);
+	padding-block: var(--space-3xs);
+	padding-inline: var(--space-2xs);
+}
+
+/* G1 — три группы полей настроек, разделительная линия принадлежит группе,
+   зазор — родителю. */
+.set-form {
+	max-inline-size: 44rem;
+}
+.set-group {
+	border: 0;
+	margin-inline: 0;
+	padding-inline: 0;
+	padding-block: 0;
+	border-block-start: var(--border-width) solid var(--border);
+	padding-block-start: var(--space-l);
+}
+.set-group:first-of-type {
+	border-block-start: 0;
+	padding-block-start: 0;
+}
+.set-group > legend {
+	padding-inline: 0;
+	font-weight: var(--weight-bold);
+	font-size: var(--step-0);
+}
+.set-group__hint {
+	color: var(--muted);
+	font-size: var(--step--1);
+	margin-block: 0;
+}
+
+/* G2 — поле с превью и счётчиком. maxLength молча обрезает, без счётчика
+   человек не понимает, почему текст перестал вводиться. */
+.field > label {
+	font-size: var(--step--1);
+	font-weight: var(--weight-bold);
+}
+.field input,
+.field textarea {
+	inline-size: 100%;
+}
+.field__count {
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.field__count--over {
+	color: var(--bad);
+}
+.avatar-field__preview {
+	inline-size: 4.5rem;
+	block-size: 4.5rem;
+	aspect-ratio: 1;
+	object-fit: cover;
+	border-radius: var(--radius);
+	border: var(--border-width) solid var(--border);
+	background-color: var(--surface);
+}
+.avatar-field__preview--empty {
+	display: grid;
+	place-items: center;
+	color: var(--muted);
+	font-size: var(--step-1);
+	font-weight: var(--weight-bold);
+}
+
+/* G3 — переключатели вместо голых чекбоксов: что включается и чем грозит
+   нигде не было сказано. */
+.opt {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: var(--space-s);
+	align-items: start;
+	cursor: pointer;
+}
+.opt input {
+	inline-size: 1.1rem;
+	block-size: 1.1rem;
+	margin-block-start: 0.25rem;
+	margin-inline: 0;
+	accent-color: var(--accent);
+}
+.opt__t {
+	font-weight: var(--weight-bold);
+	font-size: var(--step--1);
+}
+.group-list {
+	list-style: none;
+	margin-block: 0;
+	padding-inline-start: 0;
+}
+.group-list .opt {
+	align-items: center;
+	padding-block: var(--space-2xs);
+	padding-inline: var(--space-s);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius);
+}
+.group-list .opt:has(input:checked) {
+	border-color: var(--accent);
+	background-color: color-mix(in oklch, var(--accent) 8%, transparent);
+}
+
+/* G4 — сохранение в подвале Screen'а, с индикатором изменений. */
+.save-bar__state--dirty {
+	color: var(--warn-ink);
+}
+
+/* G5 — опасная зона: двухшаговое подтверждение вместо window.confirm
+   (необратимая операция — половина людей жмёт "ОК" не читая). */
+.danger-zone {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: var(--space-s);
+	align-items: center;
+	border: var(--border-width) solid var(--bad-edge);
+	background-color: var(--bad-surface);
+	border-radius: var(--radius);
+}
+.danger-zone h3 {
+	font-size: var(--step--1);
+	font-family: var(--font-body);
+	margin-block: 0;
+}
+.danger-zone p {
+	color: var(--muted);
+	font-size: var(--step--2);
+	margin-block: 0;
+}
+@container (max-inline-size: 30rem) {
+	.danger-zone {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+/* Живой фидбек: переход из поиска в длинный пост/комментарий теперь
+   прокручивает к найденному абзацу и на 4 секунды подсвечивает его целиком
+   маркерным (не приглушённым, в отличие от .sr-hit mark выше) цветом —
+   лаймовым, чтобы точно бросалось в глаза независимо от темы. Один
+   keyframes на обе темы: lime достаточно яркий и на светлом, и на тёмном
+   фоне без раздельных значений. scroll-to-highlight.js навешивает и
+   снимает класс сам, transition здесь — только на СНЯТИЕ (плавное
+   угасание), а не на постановку (постановка — мгновенная, чтобы взгляд
+   сразу зацепился). */
+.search-flash {
+	animation: search-flash-fade 4s ease-out;
+	border-radius: var(--radius-sm);
+	outline: 2px solid transparent;
+}
+@keyframes search-flash-fade {
+	0%, 25% { background-color: oklch(0.87 0.23 128 / 0.65); outline-color: oklch(0.7 0.23 128); }
+	100% { background-color: transparent; outline-color: transparent; }
+}
+
+.channels-layout {
+	display: flex;
+	gap: var(--space-m);
+}
+.channels-block h2,
+.channels-aside h2 {
+	font-size: var(--step-1);
+	font-weight: var(--weight-normal);
+	letter-spacing: 0;
+	color: var(--fg);
+	margin-block: 0 var(--space-2xs);
+}
+.channels-aside {
+	background-color: var(--surface-raised);
+	background: none;
+	border: 0;
+	border-radius: 0;
+	padding: 0;
+	margin-block-start: 0;
+}
+.channels-aside p,
+.channels-block p {
+	margin-block: 0;
+	color: var(--muted);
+}
+.channel-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2xs);
+}
+/* .row (раскладка) уже в JSX. */
+.channel-card-item {
+	border-block-end: var(--border-width) solid var(--border);
+	padding-block: var(--space-s);
+	display: flex;
+	align-items: center;
+	gap: var(--space-s);
+	padding: var(--space-xs) var(--space-s);
+	background-color: var(--surface);
+	border: 0;
+	border-radius: var(--radius-lg);
+	border-end-start-radius: 0;
+}
+/* .row/.grow (раскладка) уже в JSX. */
+.channel-card-link {
+	border: none;
+	background: none;
+	font: inherit;
+	flex: 1 1 auto;
+	display: flex;
+	align-items: center;
+	gap: var(--space-s);
+	min-inline-size: 0;
+	text-align: start;
+	color: var(--fg);
+	font-weight: var(--weight-normal);
+}
+.channel-card-link > .stack {
+	align-items: flex-start;
+	min-inline-size: 0;
+}
+.channel-card-link strong {
+	font-size: var(--step-1);
+	font-weight: var(--weight-medium);
+	line-height: 1.25;
+}
+.channel-details {
+	position: relative;
+	align-items: center;
+	text-align: center;
+}
+.channel-details__close {
+	position: absolute;
+	inset-block-start: var(--space-xs);
+	inset-inline-end: var(--space-xs);
+	z-index: var(--z-raised);
+	border-radius: 50%;
+}
+.channel-details__avatar .avatar {
+	--_size: 7.5rem;
+}
+.channel-details__name {
+	margin: 0;
+	font-size: var(--step-2);
+	font-weight: var(--weight-semibold);
+	line-height: var(--leading-tight);
+}
+.channel-details__text {
+	margin: 0;
+	white-space: pre-wrap;
+	text-align: start;
+	inline-size: 100%;
+}
+.channel-details__label {
+	margin: 0;
+	font-size: var(--step--1);
+	color: var(--muted);
+	text-align: start;
+	inline-size: 100%;
+}
+.channel-details .modal-card__actions {
+	inline-size: 100%;
+}
+
+/* Форма новой записи: кнопки одной высоты, «Опубликовать» — единственная залитая. */
+.composer-card {
+	position: relative;
+	background: var(--surface);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-lg);
+	box-shadow: none;
+}
+.composer-card .row {
+	flex-wrap: wrap;
+	gap: var(--space-2xs);
+}
+/* Серия правок 5 — полноэкранный режим формы записи (channel-shared.jsx,
+   useComposerFullscreen). Кнопка — в правом верхнем углу формы; z-index
+   ниже звонка (.call-overlay, 200) и тостов — входящий звонок поверх
+   недописанного поста должен оставаться видимым. */
+.composer-fullscreen-toggle {
+	position: absolute;
+	inset-block-start: var(--space-2xs);
+	inset-inline-end: var(--space-2xs);
+	z-index: var(--z-raised);
+}
+.composer-card.is-fullscreen {
+	position: fixed;
+	inset: 0;
+	z-index: var(--z-editor);
+	margin: 0;
+	max-inline-size: none;
+	border: 0;
+	border-radius: 0;
+	padding: calc(var(--space-m) + var(--safe-area-inset-top, env(safe-area-inset-top, 0px))) var(--gutter)
+		calc(var(--space-m) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+	overflow-y: auto;
+	background: var(--bg);
+}
+.composer-card.is-fullscreen .composer-fullscreen-toggle {
+	inset-block-start: calc(var(--space-2xs) + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+}
+/* Редактор занимает всю свободную высоту, а не 12rem посередине экрана. */
+.composer-card.is-fullscreen .post-editor-wrap,
+.composer-card.is-fullscreen .post-editor {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+}
+.composer-card.is-fullscreen .post-editor .ProseMirror {
+	flex: 1 1 auto;
+}
+html.has-fullscreen-composer,
+html.has-fullscreen-composer body {
+	overflow: hidden;
+}
+
+/* ---- 10. Страница записи и комментарии (макет 8ZspV.jpg) -------------- */
+/* Одна ширина колонки записи — та же 46rem, что у ленты канала: комментарии
+   занимают её целиком, а строку текста статьи держит --article-measure (66ch). */
+.post-page {
+	max-inline-size: 46rem;
+	inline-size: 100%;
+	margin-inline: auto;
+	gap: var(--space-s);
+}
+/* Кегль и интерлиньяж текста статьи — у .article; здесь — только у
+   задачи, где под .post-page__body остаётся компактная .md-view. */
+.task .post-page__body {
+	font-size: var(--step-1);
+	line-height: 1.5;
+}
+.cmt-head h2 {
+	font-size: var(--step-1);
+	font-weight: var(--weight-normal);
+	letter-spacing: 0;
+	margin: 0;
+	color: var(--fg);
+	flex: 1;
+}
+
+/* Создание канала: поля с иконками, крупное описание, выбор аватара, воздух внизу. */
+.channel-form {
+	padding-block-end: var(--space-l);
+	background-color: var(--surface);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-lg);
+	/* Живой фидбег — форма создания и "Мои каналы"/подписки под ней почти
+	   слипались, не было видимого контейнера-разделителя между ними. */
+	margin-block-end: var(--space-l);
+}
+.channel-form > h2 {
+	font-family: var(--font-body);
+	font-size: var(--step-1);
+	font-weight: 600;
+	margin: 0;
+}
+.avatar-pick {
+	display: flex;
+	align-items: center;
+	gap: var(--space-s);
+	margin: 0;
+	cursor: pointer;
+	font-size: var(--step-0);
+	font-weight: var(--weight-normal);
+	color: var(--muted);
+}
+.avatar-pick__circle {
+	flex: none;
+	display: grid;
+	place-items: center;
+	inline-size: 4.5rem;
+	block-size: 4.5rem;
+	overflow: hidden;
+	border: 2px dashed color-mix(in oklch, var(--accent), transparent 55%);
+	border-radius: var(--radius-full);
+	background-color: var(--bg);
+	color: var(--accent);
+	transition: border-color var(--transition-speed) var(--transition-ease), background-color var(--transition-speed) var(--transition-ease);
+}
+.avatar-pick__circle .icon {
+	inline-size: 1.75rem;
+	block-size: 1.75rem;
+}
+.avatar-pick__circle img {
+	inline-size: 100%;
+	block-size: 100%;
+	object-fit: cover;
+}
+.avatar-pick:hover .avatar-pick__circle {
+	border-color: var(--accent);
+	background-color: color-mix(in oklch, var(--accent), var(--bg) 92%);
+}
+.avatar-pick:has(+ input:focus-visible) .avatar-pick__circle {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+.channel-form .avatar-pick {
+	font-size: var(--step-0);
+	color: var(--fg);
+}
+
+/* Вкладки канала «Посты / Чат»: поровну, подчёркивание акцентом. */
+.day-sep {
+	font-size: var(--step--1);
+	color: var(--muted);
+	padding-block-start: var(--space-xs);
+	font-family: var(--font-body);
+	font-weight: 400;
+	margin-block: 0;
+	position: sticky;
+	inset-block-start: 0;
+	background-color: var(--bg);
+	z-index: var(--z-raised);
+	margin-block-end: var(--space-l);
+}
+
+/* ---- Форма новой записи (пункты 28–30) ------------------------------------- */
+.post-editor-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2xs);
+}
+/* Панель редактора: на телефоне ↶ ↷ B I 🔗 ⋯ (остальное — в листе «Ещё»), с планшета —
+   всё одной строкой с разделителями групп, без «Ещё». Разметка одна, прячет CSS. */
+.post-editor-toolbar__row {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3xs);
+	min-inline-size: 0;
+}
+.post-editor-toolbar__sep {
+	display: none;
+	flex: none;
+	inline-size: var(--border-width);
+	block-size: 1.25rem;
+	margin-inline: var(--space-3xs);
+	background-color: var(--hairline);
+}
+.post-editor-toolbar-btn--wide {
+	display: none;
+}
+@media (min-width: 48em) {
+	.post-editor-toolbar-btn--wide {
+		display: flex;
+	}
+	.post-editor-toolbar__sep {
+		display: block;
+	}
+	.post-editor-toolbar-btn--more {
+		display: none;
+	}
+}
+.post-editor-toolbar__title {
+	flex: 1 0 100%;
+	font-size: var(--step-1);
+	font-weight: 600;
+}
+/* Поле записи светлее карточки и с еле заметной точечной сеткой — «режим правки». */
+.post-editor {
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius);
+	padding: var(--space-s);
+	background-color: var(--surface);
+	min-height: 12rem;
+	transition: border-color var(--transition-speed) var(--transition-ease), box-shadow var(--transition-speed) var(--transition-ease);
+	background:
+		radial-gradient(circle at 1px 1px, color-mix(in oklch, var(--accent) 14%, transparent) 1px, transparent 0) 0 0 / 20px 20px,
+		light-dark(var(--bg-light), var(--surface-raised-dark));
+}
+
+/* На широком экране лента и её полоса — колонкой в читаемую ширину, а не на всё окно. */
+.content-wrapper:has(.feed-item) > :not(.attachment-slices-bar) {
+	max-inline-size: 46rem;
+	margin-inline: auto;
+	inline-size: 100%;
+}
+
+/* ---- «Тихая комната»: форма записи во весь экран с планшета (editor/quiet-room.jsx) ----
+   Цвета — только токены приложения: в светлой теме комната светлая, в тёмной — тёмная.
+   На телефоне комнаты нет (прежний .is-fullscreen). 48–64em: кнопки — плавающей полосой
+   внизу; с 64em — колонкой слева, справа «Карта текста». Текст — колонкой в читаемую ширину. */
+@media (min-width: 48em) {
+	.composer-card.composer-card--room {
+		--_measure: 40rem;
+		padding-block: calc(var(--space-3xl) + var(--space-s)) calc(var(--space-3xl) * 2);
+		padding-inline: max(var(--gutter), (100% - var(--_measure)) / 2);
+		gap: var(--space-m);
+	}
+	.composer-card--room .post-title-label {
+		font: var(--text-meta);
+		color: var(--muted);
+	}
+	.composer-card--room .post-title-input {
+		border: 0;
+		border-radius: 0;
+		padding: 0;
+		background: none;
+		box-shadow: none;
+		font: var(--text-display);
+		letter-spacing: var(--text-display-tracking);
+		color: var(--fg);
+	}
+	.composer-card--room :where(.post-title-input):focus-visible {
+		outline: none;
+		box-shadow: 0 var(--border-width) 0 var(--accent);
+	}
+	.composer-card--room .post-editor {
+		border: 0;
+		padding: 0;
+		background: none;
+		box-shadow: none;
+		min-block-size: 50vh;
+	}
+	.composer-card--room .ProseMirror {
+		--article-size: var(--text-title-size);
+	}
+}
+@media (min-width: 64em) {
+	.composer-card.composer-card--room {
+		padding-inline: max(calc(var(--space-3xl) + var(--space-l)), (100% - var(--_measure)) / 2)
+			max(calc(var(--space-3xl) * 4), (100% - var(--_measure)) / 2);
+	}
+}
+
+/* Фокус на абзаце: пока пишешь, всё, кроме блока с курсором, приглушено. */
+.post-editor--focus:focus-within :where(.ProseMirror) > * {
+	opacity: 0.34;
+	transition: opacity var(--transition-speed) var(--transition-ease);
+}
+.post-editor--focus .post-editor__current {
+	opacity: 1;
+}
+
+/* Верхняя полоса: что пишем · слова · кольцо предела · «Выйти Esc». */
+.quiet-room__bar {
+	position: fixed;
+	inset-block-start: 0;
+	inset-inline: 0;
+	z-index: var(--z-raised);
+	display: flex;
+	align-items: center;
+	gap: var(--space-s);
+	padding: calc(var(--space-s) + var(--safe-area-inset-top, env(safe-area-inset-top, 0px))) var(--space-l) var(--space-s);
+	background: color-mix(in oklch, var(--bg) 90%, transparent);
+	backdrop-filter: blur(8px);
+}
+.quiet-room__heading {
+	flex: 1 1 auto;
+	min-inline-size: 0;
+	font: var(--text-label);
+	color: var(--muted);
+}
+.quiet-room__words {
+	font: var(--text-meta);
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+}
+.quiet-room__ring {
+	--_fill: 0;
+	--_tone: var(--accent);
+	flex: none;
+	display: grid;
+	place-items: center;
+	inline-size: 2.25rem;
+	block-size: 2.25rem;
+	border-radius: var(--radius-full);
+	background: conic-gradient(var(--_tone) calc(var(--_fill) * 1turn), var(--hairline) 0);
+}
+.quiet-room__ring--warn {
+	--_tone: var(--warn);
+}
+.quiet-room__ring--over {
+	--_tone: var(--bad);
+}
+.quiet-room__ring-value {
+	display: grid;
+	place-items: center;
+	inline-size: calc(100% - 6px);
+	block-size: calc(100% - 6px);
+	border-radius: var(--radius-full);
+	background: var(--bg);
+	font: var(--text-meta);
+	font-variant-numeric: tabular-nums;
+	color: var(--fg);
+}
+.quiet-room__exit {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2xs);
+	min-block-size: var(--control-h);
+	padding-inline: var(--space-s);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-full);
+	background: var(--surface);
+	color: var(--fg);
+	font: var(--text-label);
+	transition: border-color var(--transition-speed) var(--transition-ease), color var(--transition-speed) var(--transition-ease);
+}
+.quiet-room__exit:hover {
+	border-color: var(--accent);
+	color: var(--accent);
+}
+.quiet-room__kbd {
+	padding-inline: var(--space-3xs);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius-sm);
+	font: var(--text-meta);
+	color: var(--muted);
+}
+
+/* Кнопки форматирования в комнате — круглые; на планшете плавающая полоса внизу. */
+.post-editor-toolbar--room {
+	position: fixed;
+	z-index: var(--z-raised);
+	inset-block-end: calc(var(--space-m) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+	inset-inline-start: 50%;
+	translate: -50% 0;
+	padding: var(--space-2xs);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-full);
+	background: var(--surface);
+	box-shadow: var(--shadow);
+}
+/* :where — нажатая кнопка (.post-editor-toolbar-btn[aria-pressed]) сохраняет свою заливку. */
+.post-editor-toolbar--room :where(.post-editor-toolbar-btn) {
+	width: 2.5rem;
+	height: 2.5rem;
+	border-radius: var(--radius-full);
+	box-shadow: none;
+	background-color: transparent;
+}
+@media (min-width: 64em) {
+	.post-editor-toolbar--room {
+		inset-block: 50% auto;
+		inset-inline-start: var(--space-l);
+		translate: 0 -50%;
+		padding-block: var(--space-xs);
+	}
+	.post-editor-toolbar--room .post-editor-toolbar__row {
+		flex-direction: column;
+	}
+	.post-editor-toolbar--room .post-editor-toolbar__sep {
+		inline-size: 1.25rem;
+		block-size: var(--border-width);
+		margin: var(--space-3xs) 0;
+	}
+}
+
+/* «Карта текста» — справа, с 64em (на планшете её нет, разметку не рисует JS). */
+.text-outline {
+	position: fixed;
+	z-index: var(--z-raised);
+	inset-block-start: calc(var(--space-3xl) + var(--space-s));
+	inset-inline-end: var(--space-l);
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-xs);
+	inline-size: 14rem;
+	max-block-size: calc(100% - var(--space-3xl) * 3);
+	overflow-y: auto;
+}
+.text-outline__title {
+	font: var(--text-overline);
+	letter-spacing: var(--text-overline-tracking, 0.08em);
+	text-transform: uppercase;
+	color: var(--muted);
+}
+.text-outline__empty {
+	font: var(--text-hint);
+	color: var(--muted);
+}
+.text-outline__list {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	border-inline-start: var(--border-width) solid var(--hairline);
+}
+.text-outline__item {
+	display: block;
+	inline-size: 100%;
+	margin-inline-start: calc(var(--border-width) * -1);
+	padding: var(--space-3xs) var(--space-xs);
+	border: 0;
+	border-inline-start: 2px solid transparent;
+	background: none;
+	text-align: start;
+	font: var(--text-hint);
+	color: var(--muted);
+	overflow-wrap: anywhere;
+	transition: color var(--transition-speed) var(--transition-ease);
+}
+.text-outline__item:hover {
+	color: var(--fg);
+}
+.text-outline__item[aria-current="location"] {
+	border-inline-start-color: var(--accent);
+	color: var(--accent);
+	font-weight: var(--weight-medium);
+}
+.text-outline__item--l2 {
+	padding-inline-start: var(--space-m);
+}
+.text-outline__item--l3 {
+	padding-inline-start: var(--space-l);
+}

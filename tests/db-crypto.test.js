@@ -74,6 +74,30 @@ test("encryptRow -> decryptRow: BigInt (top-level и вложенный) пер�
 	assert.equal(decrypted.nested.leafIndex, 42n);
 });
 
+test("P14: длинный Uint8Array проходит encryptRow и возвращается тем же", () => {
+	const value = { state: new Uint8Array(200_000).map((_, i) => i & 0xff) };
+	const decrypted = decryptRow(encryptRow(value, dbKey), dbKey);
+	assert.ok(decrypted.state instanceof Uint8Array);
+	assert.equal(decrypted.state.length, 200_000);
+	assert.equal(decrypted.state[0], 0);
+	assert.equal(decrypted.state[199_999], (199_999) & 0xff);
+	assert.deepEqual(decrypted.state, value.state);
+});
+
+test("P14: цикл в объекте не зависает, обратная ссылка становится null", () => {
+	const value = { epoch: 7n, label: "group" };
+	value.self = value;
+	const child = { n: 1 };
+	child.up = value;
+	value.child = child;
+	const decrypted = decryptRow(encryptRow(value, dbKey), dbKey);
+	assert.equal(decrypted.epoch, 7n);
+	assert.equal(decrypted.label, "group");
+	assert.equal(decrypted.self, null);
+	assert.equal(decrypted.child.n, 1);
+	assert.equal(decrypted.child.up, null);
+});
+
 test("AC-16 (частично, на уровне примитива): ciphertext не содержит plaintext как подстроку", () => {
 	const secretMarker = "совершенно-секретный-маркер-12345";
 	const encrypted = encryptRow({ content: secretMarker }, dbKey);

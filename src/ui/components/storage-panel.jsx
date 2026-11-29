@@ -35,8 +35,8 @@ function BreakdownList({ title, data, order, labelKey }) {
 	if (rows.length === 0) return null;
 	return (
 		<div class="stack" style={{ "--gap": "var(--space-2xs)" }}>
-			<h3 class="sect-title">{title}</h3>
-			<ul class="stack" style={{ "--gap": "var(--space-3xs)", listStyle: "none", margin: 0, padding: 0 }}>
+			<h3 class="t-title">{title}</h3>
+			<ul class="stack" style={{ "--gap": "var(--space-3xs)", listStyle: "none", padding: 0 }}>
 				{rows.map((k) => (
 					<li key={k} class="bar" style={{ "--gap": "var(--space-s)", justifyContent: "space-between" }}>
 						<span>{t(`${labelKey}.${k}`)}</span>
@@ -192,7 +192,7 @@ export default function StoragePanel({ ownerPubkey, privKey }) {
 						{t("storage.serverFailed")} {error}
 					</p>
 					<div>
-						<button type="button" class="btn--ghost" onClick={load}>
+						<button type="button" class="btn btn--secondary" onClick={load}>
 							{t("storage.retry")}
 						</button>
 					</div>
@@ -202,18 +202,18 @@ export default function StoragePanel({ ownerPubkey, privKey }) {
 			{phase === "ready" && (
 				<>
 					<div class="stack" style={{ "--gap": "var(--space-2xs)" }}>
-						<h3 class="sect-title">{t("storage.usedTitle")}</h3>
-						<p class="muted" style={{ margin: 0, fontSize: "var(--text-s, 0.85rem)" }}>{t("storage.serverLabel", { server: uploadTarget().replace(/^https?:\/\//, "") })}</p>
+						<h3 class="t-title">{t("storage.usedTitle")}</h3>
+						<p class="muted" style={{ fontSize: "var(--text-hint-size)" }}>{t("storage.serverLabel", { server: uploadTarget().replace(/^https?:\/\//, "") })}</p>
 						{/* Полоса заполнения (ТЗ-04) сама показывает «занято X из Y» — второе число рядом было бы дублем */}
 						{quotaState.value.status === "ok" && quotaState.value.quota?.enabled ? (
-							<p class="muted" style={{ margin: 0, fontSize: "var(--text-s, 0.85rem)" }}>{t("storage.filesCount", { count: entries.length })}</p>
+							<p class="muted" style={{ fontSize: "var(--text-hint-size)" }}>{t("storage.filesCount", { count: entries.length })}</p>
 						) : (
-							<p style={{ margin: 0, fontSize: "var(--text-l, 1.25rem)" }}>{t("storage.usedValue", { size: formatBytes(total), count: entries.length })}</p>
+							<p style={{ fontSize: "var(--text-title-size)" }}>{t("storage.usedValue", { size: formatBytes(total), count: entries.length })}</p>
 						)}
 						{quotaState.value.status === "ok" && <QuotaBar quota={quotaState.value.quota} onGetMore={() => goTo({ kind: "plans" })} />}
 						{quotaState.value.status === "ok" && quotaState.value.quota?.enabled && (
 							<div>
-								<button type="button" class="btn--ghost" onClick={() => goTo({ kind: "plans" })}>
+								<button type="button" class="btn btn--secondary" onClick={() => goTo({ kind: "plans" })}>
 									{t("storage.quota.plansLink")}
 								</button>
 							</div>
@@ -223,13 +223,13 @@ export default function StoragePanel({ ownerPubkey, privKey }) {
 					{blobs.length === 0 && <p style={{ color: "var(--muted)" }}>{t("storage.empty")}</p>}
 
 					{pubStatus.dirty > 0 && pubStatus.lastError && (
-						<p role="alert" class="callout callout--warn" style={{ margin: 0 }}>
+						<p role="alert" class="callout callout--warn">
 							{t("storage.journalPublishFailed", { reason: pubStatus.lastError })}
 						</p>
 					)}
 
 					{journal.state === "loading" && (
-						<p role="status" style={{ color: "var(--muted)", margin: 0 }}>
+						<p role="status" style={{ color: "var(--muted)" }}>
 							{t("storage.journalLoading")}
 						</p>
 					)}
@@ -237,7 +237,7 @@ export default function StoragePanel({ ownerPubkey, privKey }) {
 						<div class="callout callout--warn stack" style={{ "--gap": "var(--space-2xs)" }}>
 							<span>{t("storage.journalFailed")}</span>
 							<div>
-								<button type="button" class="btn--ghost" onClick={() => loadJournal(5)}>
+								<button type="button" class="btn btn--warn" onClick={() => loadJournal(5)}>
 									{t("storage.retry")}
 								</button>
 							</div>
@@ -247,7 +247,7 @@ export default function StoragePanel({ ownerPubkey, privKey }) {
 						<div class="stack" style={{ "--gap": "var(--space-2xs)" }}>
 							<span style={{ color: "var(--muted)" }}>{t("storage.journalPartial")}</span>
 							<div>
-								<button type="button" class="btn--ghost" onClick={() => loadJournal(5)}>
+								<button type="button" class="btn btn--secondary" onClick={() => loadJournal(5)}>
 									{t("storage.journalMore")}
 								</button>
 							</div>
@@ -260,7 +260,7 @@ export default function StoragePanel({ ownerPubkey, privKey }) {
 							<BreakdownList title={t("storage.byKindTitle")} data={breakdownByKind(entries)} order={KIND_ORDER} labelKey="storage.kind" />
 
 							<div class="stack" style={{ "--gap": "var(--space-2xs)" }}>
-								<h3 class="sect-title">{t("storage.listTitle")}</h3>
+								<h3 class="t-title">{t("storage.listTitle")}</h3>
 								{/* Таблица, а не список: кнопки «Освободить место» стоят в одном столбце у правого
 								    края и не «пляшут» от длины названий. Название обрезается многоточием (полное — в
 								    подсказке), на телефоне у кнопки остаётся только иконка. */}
@@ -275,13 +275,13 @@ export default function StoragePanel({ ownerPubkey, privKey }) {
 														<span class="storage-table__name" title={name}>
 															{name}
 														</span>
-														<small class="storage-table__meta">
+														<small class="storage-table__meta t-hint">
 															{t("storage.entryMeta", { size: formatBytes(e.size), date: fmtDate(e.at) })}
 															{e.sentTo > 0 ? ` · ${t("storage.sentTo", { count: e.sentTo })}` : ""}
 														</small>
 													</td>
 													<td class="storage-table__action">
-														<button type="button" class="btn--ghost" onClick={() => askFreeEntry(e)} aria-label={`${t("storage.free.button")}: ${name}`} title={t("storage.free.button")}>
+														<button type="button" class="btn btn--secondary" onClick={() => askFreeEntry(e)} aria-label={`${t("storage.free.button")}: ${name}`} title={t("storage.free.button")}>
 															<IconEmpty /> <span class="btn-label">{t("storage.free.button")}</span>
 														</button>
 													</td>
@@ -292,7 +292,7 @@ export default function StoragePanel({ ownerPubkey, privKey }) {
 								</table>
 								{entries.length > visible && (
 									<div>
-										<button type="button" class="btn--ghost" onClick={() => setVisible((v) => v + PAGE)}>
+										<button type="button" class="btn btn--secondary" onClick={() => setVisible((v) => v + PAGE)}>
 											{t("storage.showMore")}
 										</button>
 									</div>
@@ -303,7 +303,7 @@ export default function StoragePanel({ ownerPubkey, privKey }) {
 
 					<div class="stack" style={{ "--gap": "var(--space-xs)" }}>
 						<div>
-							<button type="button" class="btn--ghost" disabled={recBusy} onClick={runReconcile}>
+							<button type="button" class="btn btn--secondary" disabled={recBusy} onClick={runReconcile}>
 								{recBusy ? t("storage.reconcile.running") : t("storage.reconcile.button")}
 							</button>
 						</div>
@@ -313,7 +313,7 @@ export default function StoragePanel({ ownerPubkey, privKey }) {
 							</p>
 						)}
 						{rec && rec.unknown.length === 0 && rec.missing.length === 0 && (
-							<p role="status" style={{ margin: 0 }}>
+							<p role="status">
 								{t("storage.reconcile.clean")}
 							</p>
 						)}
@@ -323,7 +323,7 @@ export default function StoragePanel({ ownerPubkey, privKey }) {
 								<span>{t("storage.reconcile.unknownRange", { from: fmtDate(Math.min(...rec.unknown.map((b) => b.uploaded)) * 1000), to: fmtDate(Math.max(...rec.unknown.map((b) => b.uploaded)) * 1000) })}</span>
 								<span>{t("storage.reconcile.unknownHint")}</span>
 								<div>
-									<button type="button" class="btn--ghost btn--danger" onClick={askDeleteUnknown}>
+									<button type="button" class="btn btn--danger" onClick={askDeleteUnknown}>
 										{t("storage.reconcile.deleteUnknown")}
 									</button>
 								</div>
@@ -333,7 +333,7 @@ export default function StoragePanel({ ownerPubkey, privKey }) {
 							<div class="callout stack" style={{ "--gap": "var(--space-2xs)" }}>
 								<strong>{t("storage.reconcile.missingTitle", { count: rec.missing.length })}</strong>
 								<div>
-									<button type="button" class="btn--ghost" onClick={forgetMissing}>
+									<button type="button" class="btn btn--secondary" onClick={forgetMissing}>
 										{t("storage.reconcile.forgetMissing")}
 									</button>
 								</div>

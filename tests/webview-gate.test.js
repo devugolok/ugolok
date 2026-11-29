@@ -2,11 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseChromiumMajorVersion, isChromiumTooOld, MIN_CHROMIUM_MAJOR } from "../src/platform/webview-gate.js";
 
-const REAL_MODERN_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.6099.144 Mobile Safari/537.36";
+const REAL_MODERN_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/130.0.6723.102 Mobile Safari/537.36";
 const REAL_OLD_UA = "Mozilla/5.0 (Linux; Android 9; SM-G960F) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/87.0.4280.101 Mobile Safari/537.36";
 
 test("parseChromiumMajorVersion: реальный современный UA", () => {
-	assert.equal(parseChromiumMajorVersion(REAL_MODERN_UA), 120);
+	assert.equal(parseChromiumMajorVersion(REAL_MODERN_UA), 130);
 });
 
 test("parseChromiumMajorVersion: реальный устаревший UA", () => {
@@ -31,12 +31,16 @@ test("isChromiumTooOld: современный проходит", () => {
 	assert.equal(isChromiumTooOld(REAL_MODERN_UA), false);
 });
 
-test("isChromiumTooOld: устаревший (87 < 100) блокируется", () => {
+test("isChromiumTooOld: устаревший (87 < порога) блокируется", () => {
 	assert.equal(isChromiumTooOld(REAL_OLD_UA), true);
 });
 
 test("isChromiumTooOld: ровно MIN_CHROMIUM_MAJOR проходит (граница включительно)", () => {
 	assert.equal(isChromiumTooOld(`Chrome/${MIN_CHROMIUM_MAJOR}.0.0.0`), false);
+});
+
+test("isChromiumTooOld: Chromium 120 (до light-dark()) блокируется", () => {
+	assert.equal(isChromiumTooOld("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.6099.144 Mobile Safari/537.36"), true);
 });
 
 test("isChromiumTooOld: на единицу меньше границы блокируется", () => {

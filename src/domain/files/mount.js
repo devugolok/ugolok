@@ -8,6 +8,7 @@
 import { decryptShareGrant, decryptSubtreeOp, peekSubtreeOpVersion, deriveShareFileKey } from "../../core/crypto/share-key.js";
 import { createFolder, purge } from "./ops.js";
 import { applyOp, createInitialState } from "./tree.js";
+import { validTime } from "./node-times.js";
 import {
 	saveMount,
 	deleteMount,
@@ -37,11 +38,14 @@ export async function mount(recipientPubkey, recipientPrivKey, dbKey, treeState,
 	const ownerPubkey = grantEvent.pubkey;
 	const { nodeId: rootId, subtreeKey, version } = decryptShareGrant(grantEvent.content, recipientPrivKey, ownerPubkey);
 
-	const op = createFolder(treeState, parentId, name, newLocalId, label);
+	// Когда доступ выдан — created_at гранта (подписан владельцем, не выдумка);
+	// узел-ссылка «попал ко мне» тогда же.
+	const sharedAt = validTime((grantEvent.created_at ?? 0) * 1000);
+	const op = createFolder(treeState, parentId, name, newLocalId, label, { addedAt: sharedAt });
 	if (op instanceof Error) return op;
 	const newTreeState = applyOp(treeState, op);
 
-	await saveMount(recipientPubkey, newLocalId, ownerPubkey, rootId, version, dbKey);
+	await saveMount(recipientPubkey, newLocalId, ownerPubkey, rootId, version, dbKey, sharedAt);
 	await saveMountKey(recipientPubkey, newLocalId, version, subtreeKey, dbKey);
 	await saveMountState(recipientPubkey, newLocalId, createInitialState());
 
@@ -51,7 +55,7 @@ export async function mount(recipientPubkey, recipientPrivKey, dbKey, treeState,
 	// что обычные createFolder/rename — вызывающая сторона применяет op
 	// через files.js's applyAndPersist, не через treeState здесь (та уже
 	// применена ЛОКАЛЬНО, к переданному снимку, для newTreeState ниже).
-	return { treeState: newTreeState, op, mountId: newLocalId, ownerPubkey, rootId, version };
+	return { treeState: newTreeState, op, mountId: newLocalId, ownerPubkey, rootId, version, sharedAt };
 }
 
 // Применяет ОДНО FILE_SUBTREE_OP_KIND-событие к Mount.state (снимок при

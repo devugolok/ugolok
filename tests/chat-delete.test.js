@@ -6,10 +6,12 @@ import { db } from "../src/core/store/database.js";
 import { getPublicKey } from "../src/core/crypto/keys.js";
 import { toEncryptedRow } from "../src/core/store/encrypted-table.js";
 import { MLS_GROUPS_PLAINTEXT_FIELDS } from "../src/core/store/table-fields.js";
-import { computeGroupId, upsertMessage } from "../src/domain/messaging/chat.js";
+import { acceptWelcome, computeGroupId, upsertMessage } from "../src/domain/messaging/chat.js";
 import { touchChatActivity } from "../src/domain/messaging/chat-activity.js";
 import { deleteChatForever } from "../src/domain/messaging/chat-delete.js";
-import { isBeforeChatDeletion, isBeforeChatDeletionByGroup, getChatTombstone } from "../src/domain/messaging/chat-tombstone.js";
+import { storeInboxRequest, listInboxRequests } from "../src/domain/messaging/inbox-requests.js";
+import { isBeforeChatDeletion, isBeforeChatDeletionByGroup, getChatTombstone, putChatTombstone, mirrorReopensDeletedChat } from "../src/domain/messaging/chat-tombstone.js";
+import { listChatPartners } from "../src/ui/signals/chats.js";
 
 const ALICE = bytesToHex(getPublicKey(new Uint8Array(32).fill(1)));
 const BOB = bytesToHex(getPublicKey(new Uint8Array(32).fill(2)));
@@ -21,7 +23,7 @@ before(async () => {
 	await db.open();
 });
 beforeEach(async () => {
-	for (const t of ["messages", "mlsGroups", "chatActivity", "chatSyncState", "peerCursors", "chatTombstones", "chatGeneration", "pendingOutgoingMessages"]) {
+	for (const t of ["messages", "mlsGroups", "chatActivity", "chatSyncState", "peerCursors", "chatTombstones", "chatGeneration", "pendingOutgoingMessages", "inboxRequests"]) {
 		await db.table(t).clear();
 	}
 });
@@ -59,10 +61,64 @@ test("удаление одного чата не трогает перепис�
 test("надгробие: deletedAt не раньше последней известной активности и не позже «сейчас»", async () => {
 	await seedChat(BOB, T0 - 60);
 	const { deletedAt } = await deleteChatForever(ALICE, DB_KEY, BOB, T0);
-	assert.ok(deletedAt >= T0 - 60);
-	assert.ok(deletedAt <= T0);
+	assert.equal(deletedAt, T0);
 	const tomb = await getChatTombstone(ALICE, BOB);
 	assert.equal(tomb.deletedAt, deletedAt);
+	assert.ok(tomb.generation > 0);
+	// Зеркало на пару секунд новее последнего сообщения, но раньше удаления.
+	assert.equal(await isBeforeChatDeletion(ALICE, BOB, T0 - 10), true);
+});
+
+test("Welcome старого поколения после удаления не создаёт группу и не виден в списке", async () => {
+	const groupIdHex = await seedChat(BOB, T0 - 3600);
+	await deleteChatForever(ALICE, DB_KEY, BOB, T0);
+	const tomb = await getChatTombstone(ALICE, BOB);
+	await acceptWelcome(ALICE, DB_KEY, BOB, new Uint8Array([1, 2, 3]), 0);
+	assert.equal(await db.table("mlsGroups").get([ALICE, groupIdHex]), undefined);
+	await db.table("mlsGroups").put(toEncryptedRow({
+		ownerPubkey: ALICE, groupId: groupIdHex, contactPubkey: BOB, state: "x", generation: 0, installedAt: T0 + 30,
+	}, MLS_GROUPS_PLAINTEXT_FIELDS, DB_KEY));
+	assert.deepEqual(await listChatPartners(ALICE, DB_KEY), []);
+	await db.table("mlsGroups").put(toEncryptedRow({
+		ownerPubkey: ALICE, groupId: groupIdHex, contactPubkey: BOB, state: "x", generation: tomb.generation, installedAt: T0 + 30,
+	}, MLS_GROUPS_PLAINTEXT_FIELDS, DB_KEY));
+	assert.deepEqual(await listChatPartners(ALICE, DB_KEY), [BOB]);
+});
+
+test("надгробие без поколения не принимает поздний Welcome и прячет уже вернувшуюся группу", async () => {
+	const groupIdHex = bytesToHex(computeGroupId(ALICE, BOB));
+	await putChatTombstone({ ownerPubkey: ALICE, contactPubkey: BOB, groupId: groupIdHex, deletedAt: T0 });
+	await db.table("chatGeneration").delete([ALICE, BOB]);
+	await acceptWelcome(ALICE, DB_KEY, BOB, new Uint8Array([1, 2, 3]), 9);
+	assert.equal(await db.table("mlsGroups").get([ALICE, groupIdHex]), undefined);
+	await db.table("mlsGroups").put(toEncryptedRow({
+		ownerPubkey: ALICE, groupId: groupIdHex, contactPubkey: BOB, state: "x", generation: 9, installedAt: T0 + 100,
+	}, MLS_GROUPS_PLAINTEXT_FIELDS, DB_KEY));
+	assert.deepEqual(await listChatPartners(ALICE, DB_KEY), []);
+});
+
+test("зеркало с новым created_at и старым sentAt не открывает удалённый чат", () => {
+	const tomb = { deletedAt: 100 };
+	assert.equal(mirrorReopensDeletedChat(tomb, 200, 50), false);
+	assert.equal(mirrorReopensDeletedChat(tomb, 200, undefined), false);
+	assert.equal(mirrorReopensDeletedChat(tomb, 200, 150), true);
+	assert.equal(mirrorReopensDeletedChat(null, 200, 50), true);
+});
+
+test("удаление снимает заявку, и список чатов её не возвращает", async () => {
+	await seedChat(BOB, T0 - 3600);
+	await storeInboxRequest(ALICE, DB_KEY, BOB, new Uint8Array([1, 2, 3]), T0 - 4000);
+	await deleteChatForever(ALICE, DB_KEY, BOB, T0);
+	assert.equal((await listInboxRequests(ALICE, DB_KEY)).length, 0);
+	await storeInboxRequest(ALICE, DB_KEY, BOB, new Uint8Array([4]), T0 - 30);
+	assert.equal((await listInboxRequests(ALICE, DB_KEY)).length, 0);
+	// Свежая метка времени сама по себе не новая заявка: добавление устройства
+	// шлёт Welcome старого поколения уже после удаления.
+	await storeInboxRequest(ALICE, DB_KEY, BOB, new Uint8Array([5]), T0 + 30, 0);
+	assert.equal((await listInboxRequests(ALICE, DB_KEY)).length, 0);
+	const floor = (await getChatTombstone(ALICE, BOB)).generation;
+	await storeInboxRequest(ALICE, DB_KEY, BOB, new Uint8Array([6]), T0 + 30, floor + 1);
+	assert.equal((await listInboxRequests(ALICE, DB_KEY)).length, 1);
 });
 
 test("после удаления старое сообщение (зеркало/живой путь) не возвращается, новое — проходит", async () => {
@@ -88,5 +144,9 @@ test("поколение разговора растёт: новый Welcome п�
 	await seedChat(BOB, T0 - 3600);
 	await deleteChatForever(ALICE, DB_KEY, BOB, T0);
 	const row = await db.table("chatGeneration").get([ALICE, BOB]);
-	assert.equal(row.generation, 1);
+	// Мультиустройство (вариант B): поколение — не счётчик, а max(прежнее+1, время*2+бит
+	// коммиттера) — чтобы НОВОЕ устройство без истории всё равно обгоняло сохранённое у
+	// собеседника. Главное свойство: строго больше прежнего (0).
+	assert.ok(row.generation > 0);
+	assert.ok(Number.isSafeInteger(row.generation));
 });

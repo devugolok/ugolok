@@ -5,6 +5,8 @@
 // Желаемое множество пар считается каждый тик; мёртвое ребро пересоздаётся.
 // Роль — только турнир по pubkey, никогда порядок сигналов.
 import { createCallRuntime as defaultCreateCallRuntime } from "../../calls/call-runtime.js";
+import { createMachine, step } from "../../../core/fsm/fsm.js";
+import { journalTransitions, recordState } from "../../../core/diag/state-journal.js";
 
 export const DEFAULT_OPEN_BUDGET_MS = 25000;
 export const DEFAULT_HEALTH_STALE_MS = 6000;
@@ -46,6 +48,74 @@ export function edgePhase(edge, now, { openBudgetMs = DEFAULT_OPEN_BUDGET_MS, he
 		return "broken";
 	}
 	return now - edge.openedAt > openBudgetMs ? "broken" : "opening";
+}
+
+// Жизненный цикл ребра голосовой сетки — автомат (core/fsm, docs/fsm.md). Фаза ребра (edgePhase)
+// по-прежнему считается из состояния runtime и времени; автомат решает, что с ней делать на тике
+// reconcile: live — сбросить попытки; broken и пауза прошла — пересоздать (попытка +1, opening);
+// RETRY («повторить» в интерфейсе) — пересоздать с нуля попыток; CLOSE — ребро убрано из сетки.
+const onPhase = (name) => (_c, p) => p.phase === name;
+export const EDGE_MACHINE = {
+	id: "voice-edge",
+	initial: "opening",
+	final: ["closed"],
+	on: {
+		TICK: [
+			{ target: "live", guard: onPhase("live"), action: (edge) => (edge.attempts = 0) },
+			{ target: "opening", guard: onPhase("opening") },
+			{ target: "recovering", guard: onPhase("recovering") },
+			{ target: "opening", guard: (edge, p) => p.phase === "broken" && p.now >= edge.nextAttemptAt, action: (_e, p) => p.reopen() },
+			{ target: "broken", guard: onPhase("broken") },
+		],
+		RETRY: { target: "opening", action: (_e, p) => p.reopen() },
+		CLOSE: "closed",
+	},
+	states: {
+		opening: {},
+		live: {},
+		recovering: {},
+		broken: {},
+		closed: { ignore: ["TICK", "RETRY", "CLOSE"] },
+	},
+};
+
+// Что показать у участника в «Быстрой связи» по фазе его ребра: "quiet" — ничего, "connecting" —
+// «подключаемся…», "lost" — «вас не слышно» и «повторить» (не восстановилось за
+// BROKEN_BANNER_AFTER_ATTEMPTS попыток). Только явный отказ ребра (broken/recovering) — повод
+// для пометки; opening — нормальные первые секунды.
+const failing = (p) => p.phase === "broken" || p.phase === "recovering";
+export const PEER_VOICE_VIEW = {
+	id: "peer-voice-view",
+	initial: "quiet",
+	on: {
+		PHASE: [
+			{ target: "lost", guard: (_c, p) => failing(p) && (p.attempts ?? 0) >= BROKEN_BANNER_AFTER_ATTEMPTS },
+			{ target: "connecting", guard: (_c, p) => p.phase === "opening" || failing(p) },
+			{ target: "quiet" },
+		],
+	},
+	states: { quiet: {}, connecting: {}, lost: {} },
+};
+
+export function peerVoiceView(edge) {
+	if (!edge) return "quiet";
+	return step(PEER_VOICE_VIEW, "quiet", "PHASE", { phase: edge.phase, attempts: edge.attempts }).to;
+}
+
+// Журнал состояний (экран диагностики): переходы ребра с собеседником (с номером попытки) и
+// смена того, что видно у участника в списке (PEER_VOICE_VIEW: «соединяемся…» / «не слышит
+// вас»), — отдельной записью VIEW; считается из того же перехода, без своих таймеров.
+export function edgeJournal(peer, edge) {
+	const journalEdge = journalTransitions("quick", { subject: peer, detail: () => ({ attempts: edge.attempts }) });
+	edge.voiceView = "connecting"; // ребро рождается в opening — в списке «соединяемся…»
+	return (r, event, payload) => {
+		journalEdge(r, event, payload);
+		if (r.to === "closed") return;
+		const view = step(PEER_VOICE_VIEW, "quiet", "PHASE", { phase: r.to, attempts: edge.attempts }).to;
+		if (view === edge.voiceView) return;
+		recordState({ source: "quick", subject: peer, from: edge.voiceView, to: view, event: "VIEW" });
+		edge.voiceView = view;
+	};
 }
 
 export function createMeshSupervisor({
@@ -104,6 +174,22 @@ export function createMeshSupervisor({
 		edge.localClone = null;
 	}
 
+	// Макет А2 (2026-10-11) — «Микрофон»: заглушить себя, не разрывая
+	// соединения. Каждое ребро шлёт свой КЛОН sharedStream, а enabled у клона
+	// независимый — выставляем его везде, и новым клонам при переподключении
+	// тоже (getUserMediaImpl ниже), чтобы выключенный микрофон не включился сам.
+	let micEnabled = true;
+	function applyMic(stream) {
+		for (const track of stream?.getTracks?.() ?? []) {
+			if (track.kind === undefined || track.kind === "audio") track.enabled = micEnabled;
+		}
+	}
+	function setMicEnabled(on) {
+		micEnabled = Boolean(on);
+		applyMic(sharedStream);
+		for (const edge of edgesByPeer.values()) applyMic(edge.localClone);
+	}
+
 	function attachRuntime(peer, edge) {
 		const gen = edge.generation;
 		const runtime = createCallRuntime({
@@ -115,6 +201,7 @@ export function createMeshSupervisor({
 			ownsLocalStream: false,
 			getUserMediaImpl: () => {
 				const clone = sharedStream.clone();
+				applyMic(clone);
 				edge.localClone = clone;
 				return Promise.resolve(clone);
 			},
@@ -158,6 +245,8 @@ export function createMeshSupervisor({
 			localClone: null,
 			everLeftIdle: false,
 		};
+		// Журнал состояний (экран диагностики): переходы ребра с собеседником, с номером попытки.
+		edge.machine = createMachine(EDGE_MACHINE, { context: edge, onTransition: edgeJournal(peer, edge) });
 		edgesByPeer.set(peer, edge);
 		attachRuntime(peer, edge);
 	}
@@ -186,6 +275,7 @@ export function createMeshSupervisor({
 		const edge = edgesByPeer.get(peer);
 		if (!edge) return;
 		edge.generation += 1;
+		edge.machine.send("CLOSE");
 		edge.runtime.hangup();
 		edge.runtime.closeNow?.();
 		stopClone(edge);
@@ -201,6 +291,9 @@ export function createMeshSupervisor({
 			return false;
 		}
 		sharedStream = stream;
+		// Повторный вход в голос — микрофон снова включён.
+		micEnabled = true;
+		applyMic(sharedStream);
 		onLocalStream(sharedStream);
 		return true;
 	}
@@ -268,16 +361,14 @@ export function createMeshSupervisor({
 			if (stateName === "CONNECTED" && edge.connectedAt === null) {
 				edge.connectedAt = now;
 			}
-			const phase = edgePhase(edge, now, budgets);
-			if (phase === "live") {
-				edge.attempts = 0;
-				continue;
-			}
-			if (phase === "opening" || phase === "recovering") continue;
-			if (phase === "broken" && now >= edge.nextAttemptAt) {
-				toReopen.push(peer);
-				reopenEdge(peer, now);
-			}
+			edge.machine.send("TICK", {
+				phase: edgePhase(edge, now, budgets),
+				now,
+				reopen: () => {
+					toReopen.push(peer);
+					reopenEdge(peer, now);
+				},
+			});
 		}
 
 		if (toOpen.length > 0 || toClose.length > 0 || toReopen.length > 0) {
@@ -345,7 +436,7 @@ export function createMeshSupervisor({
 		if (!edge) return;
 		edge.attempts = 0;
 		edge.nextAttemptAt = now;
-		reopenEdge(peer, now);
+		edge.machine.send("RETRY", { reopen: () => reopenEdge(peer, now) });
 	}
 
 	function getEdgeStates() {
@@ -368,5 +459,7 @@ export function createMeshSupervisor({
 		pollHealth,
 		retryEdge,
 		getEdgeStates,
+		setMicEnabled,
+		isMicEnabled: () => micEnabled,
 	};
 }

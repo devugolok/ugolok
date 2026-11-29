@@ -1,6 +1,11 @@
 # Тестовый остров test.ugolok.tech. Образы те же, что прод (ugolok-strfry:local /
 # ugolok-blossom:local). Данные отдельно. TURN общий (хостовый coturn).
 # Caddy — deploy/caddy/test.caddy, порты только localhost.
+#
+# notify-webhook (решение 10): политика записи + push-forward как на проде,
+# ntfy и мост — в профиле "push": без COMPOSE_PROFILES=push в .env рядом с
+# этим файлом (на VPS, вручную) они не собираются и не стартуют. Без
+# push-bridge-plugin.env relay работает как раньше (push-forward молчит).
 
 name: ugolok-test
 
@@ -9,18 +14,29 @@ services:
     image: ugolok-strfry:local
     container_name: ugolok-test-relay
     restart: unless-stopped
+    env_file:
+      - path: ./push-bridge-plugin.env
+        required: false
     volumes:
       - ./strfry.conf:/app/strfry.conf:ro
       - /var/lib/ugolok/test/relay:/app/strfry-db
+      # политика записи, как на проде (deploy-env.sh ставит код, policy-conf — правки оператора)
+      - ./policy:/app/policy:ro
+      - ./policy-conf:/app/policy-conf:ro
     ports:
       - "127.0.0.1:7778:7777"
     mem_limit: 256m
 
   blossom:
     # Тот же пинованный образ, что у боевого острова (deploy/island/docker-compose.yml).
-    image: git.ugolok.tech/naysy/ugolok-blossom:1.2.0
+    image: git.ugolok.tech/naysy/ugolok-blossom:1.2.1
     container_name: ugolok-test-blossom
     restart: unless-stopped
+    # Тот же необязательный blossom.env, что у боевого острова. Нет файла —
+    # storage.mode в blossom-config.yml остаётся disk.
+    env_file:
+      - path: ./blossom.env
+        required: false
     volumes:
       - ./blossom-config.yml:/app/config.yml:ro
       - /var/lib/ugolok/test/blossom:/app/data
@@ -33,6 +49,49 @@ services:
     mem_limit: 512m
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/stats"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  ntfy:
+    profiles: ["push"]
+    image: binwiederhier/ntfy:v2.28.0
+    container_name: ugolok-test-ntfy
+    restart: unless-stopped
+    command: ["serve"]
+    volumes:
+      - ./ntfy.yml:/etc/ntfy/server.yml:ro
+      - /var/lib/ugolok/test/ntfy:/var/lib/ntfy
+    ports:
+      - "127.0.0.1:2587:80"
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:80/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Имя сервиса — как на проде: push-bridge-plugin.env указывает
+  # http://push-bridge-server:8091/internal/event (сеть compose-проекта ugolok-test).
+  push-bridge-server:
+    profiles: ["push"]
+    build:
+      context: ./agent-src
+      dockerfile: push-bridge-server.Dockerfile
+    image: ugolok-push-bridge-server:test
+    container_name: ugolok-test-push-bridge
+    restart: unless-stopped
+    env_file:
+      - path: ./push-bridge.env
+        required: false
+    volumes:
+      - /var/lib/ugolok/test/push-bridge:/app/data
+      - ./policy-conf:/app/policy-conf:ro
+    ports:
+      - "127.0.0.1:8093:8091"
+    mem_limit: 32m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8091/health"]
       interval: 30s
       timeout: 5s
       retries: 3

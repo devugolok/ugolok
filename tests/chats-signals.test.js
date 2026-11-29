@@ -172,6 +172,27 @@ test("sendChatMessageAction: fetchDeviceKeyPackages не находит адре
 		BOB_PUB, "привет", 1, async () => ({ ok: true }), fetchDeviceKeyPackages, async () => {}),
 		/ключ/,
 	);
+	const row = fromEncryptedRow(await db.table("messages").where("ownerPubkey").equals(ALICE_PUB).first(), DB_KEY);
+	assert.equal(row.status, "failed", "жёсткий сбой не должен оставлять статус queued");
+	assert.equal(await db.table("pendingOutgoingMessages").count(), 0);
+});
+
+test("sendChatMessageAction: все KeyPackage просрочены — failed, без gift-wrap 3012 и без очереди ожидания", async () => {
+	const expired = await createOwnKeyPackage(BOB_PUB, "bob-old", { notBefore: 1n, notAfter: 2n });
+	const published = [];
+	await assert.rejects(
+		() => sendChatMessageAction(
+			ALICE_PUB, ALICE_PRIV, DB_KEY, BOB_PUB, "привет", 1,
+			async (event) => { published.push(event); return { ok: true }; },
+			async () => new Map([["bob-old", { wireBytes: expired.wireBytes, createdAt: 1 }]]),
+			async () => {},
+		),
+		(e) => e.key === "errors.noLiveKeyPackage",
+	);
+	assert.equal(published.length, 0);
+	const row = fromEncryptedRow(await db.table("messages").where("ownerPubkey").equals(ALICE_PUB).first(), DB_KEY);
+	assert.equal(row.status, "failed");
+	assert.equal(await db.table("pendingOutgoingMessages").count(), 0);
 });
 
 // Этап 73.3 — И3/И4: ensureChatEstablished бросает DomainError вместо создания

@@ -45,3 +45,24 @@ access_control_rules:
 # положите рядом blossom.env (см. run.sh): STORAGE_MODE=s3 и параметры S3_*.
 storage:
   mode: disk
+
+allowed_mime_types:
+  - application/octet-stream
+  - image/jpeg
+  - image/png
+  - image/gif
+  - image/webp
+  - image/avif
+  - video/mp4
+  - video/webm
+  - audio/ogg
+  - audio/mpeg
+  - audio/mp4
+  - audio/webm
+  - application/pdf
+  - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+  - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+  - application/vnd.openxmlformats-officedocument.presentationml.presentation
+  - text/plain
+  - text/csv
+  - application/json

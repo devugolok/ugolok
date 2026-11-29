@@ -90,6 +90,29 @@ export function updateObservedSpeed(prevBytesPerSec, bytesTransferred, elapsedMs
 // что уже есть в tests/relay-auth.test.js и соседних.
 export const STALL_TIMEOUT_MS = 12000;
 
+// Тот же фильтр продублирован в service-worker.js (файл не импортирует src).
+// Медиа остаётся медиа. HTML, SVG и скрипт, которые отправитель записал
+// в mime манифеста, с этого адреса не исполняются.
+export function safeServedMime(mime) {
+	const m = String(mime || "").split(";")[0].trim().toLowerCase();
+	if (!m) return "application/octet-stream";
+	if (
+		m === "text/html" ||
+		m === "application/xhtml+xml" ||
+		m === "image/svg+xml" ||
+		m === "text/xml" ||
+		m === "application/xml" ||
+		m === "application/javascript" ||
+		m === "text/javascript" ||
+		m === "application/x-javascript" ||
+		m.endsWith("+xml") ||
+		m.endsWith("/xml")
+	) {
+		return "application/octet-stream";
+	}
+	return m;
+}
+
 export function createStallGuard({ ceilingMs, stallMs = STALL_TIMEOUT_MS }, onTimeout) {
 	let settled = false;
 	// Застойный таймер НЕ стартует до первого progress(): иначе getManifest +

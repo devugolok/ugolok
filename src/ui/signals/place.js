@@ -1,4 +1,5 @@
 import { signal } from "@preact/signals";
+import { isHomePlace, normalizeHomePlace, placeForHome } from "../../domain/settings/home-place.js";
 
 // Редизайн интерфейса, этап 10.1 (CONTRACTS.md/DESIGN.md, "Состояние
 // места (10.1)") — единственный источник "где я нахожусь", заменяет
@@ -7,7 +8,7 @@ import { signal } from "@preact/signals";
 // DESIGN.md. goTo — ПОЛНАЯ замена объекта, не merge: смена kind не может
 // утащить за собой чужие postId/commentId (класс бага, который раньше
 // давали три независимых сигнала, отчёт A1/A3).
-export const DEFAULT_PLACE = { kind: "journal" };
+export const DEFAULT_PLACE = { kind: "chat" };
 export const place = signal(DEFAULT_PLACE);
 
 export function goTo(next) {
@@ -64,7 +65,7 @@ export function openChannelPost(channelId, postId, commentId, highlightParts) {
 //
 // placeBeforeSearch — куда вернуться по closeSearch (живой фидбек:
 // экран результатов не даёт очевидного способа уйти, кнопка отмены
-// обязана вернуть на ТО МЕСТО, откуда искали, не жёстко в Журнал).
+// обязана вернуть на ТО МЕСТО, откуда искали, не жёстко в Чаты).
 // Запоминается только при ВХОДЕ в поиск (kind ещё не "search") — повторный
 // openSearch С ЭКРАНА РЕЗУЛЬТАТОВ (уточнение запроса) не должен
 // перезаписывать точку возврата на сам экран поиска.
@@ -79,18 +80,44 @@ export function closeSearch() {
 	place.value = placeBeforeSearch;
 }
 
+// NAY-108 — сохранённый выбор домашней и действующий корень «Назад».
+// Пустые подписки оставляют в настройках subscriptions, а корнем делают чаты.
+let savedHome = "chat";
+let sessionHome = "chat";
+
+export function noteSavedHome(kind) {
+	savedHome = normalizeHomePlace(kind);
+}
+
+export function getSavedHome() {
+	return savedHome;
+}
+
+export function setSessionHome(kind) {
+	sessionHome = normalizeHomePlace(kind);
+}
+
+export function getSessionHome() {
+	return sessionHome;
+}
+
+export function resetSessionHome() {
+	savedHome = "chat";
+	sessionHome = "chat";
+}
+
 // Э4.5 ТЗ-NATIVE-APPS — аппаратная кнопка «Назад» на Android, третий шаг
 // цепочки (после закрытия оверлея/модалки и drawer — те решаются платформенно
 // в app.jsx через уже существующий Escape-путь, DOM здесь не нужен). "Место"
 // (10.1) — единственный источник "где я нахожусь", поэтому единственный
 // источник и для "куда назад": детальные views (chat/channel с id, search)
-// возвращают к своему списку/точке входа; верхнеуровневые "вкладки" (people,
-// discovery, settings и т.д.) возвращают в DEFAULT_PLACE (journal); сам
-// journal — корень, возвращать false (вызывающий код на Android сворачивает
-// приложение, не завершает процесс).
+// возвращают к своему списку/точке входа; верхнеуровневые вкладки возвращают
+// в действующий корень (домашняя страница; по умолчанию чаты). Сам корень —
+// false: вызывающий код на Android сворачивает приложение, не завершает процесс.
+// Сравнивать только kind нельзя: открытый чат тоже kind "chat".
 export function goBackOnePlace() {
 	const current = place.value;
-	if (current.kind === DEFAULT_PLACE.kind) return false;
+	if (isHomePlace(current, sessionHome)) return false;
 	if (current.kind === "search") {
 		closeSearch();
 		return true;
@@ -104,6 +131,6 @@ export function goBackOnePlace() {
 		place.value = { kind: "channels" };
 		return true;
 	}
-	place.value = DEFAULT_PLACE;
+	place.value = placeForHome(sessionHome);
 	return true;
 }

@@ -34,6 +34,18 @@ export async function startIncrementalSync(connection, pubkey, options = {}) {
     options.onCaughtUp?.();
   }
 
+  // NAY-87. Реле отдаёт хранимое от новых к старым. lastSeen = «сейчас» после
+  // первого батча, ещё до EOSE, отрезает хвост: следующий вход с since = сейчас
+  // уже не спрашивает более старые события того же запроса. Тёплый unlock
+  // холодный bootstrap пропускает и живёт на этом курсоре — поэтому до EOSE
+  // курсор не двигаем. Таймаут оставляет прежнюю метку, как runBootstrap.
+  // После EOSE выдача хранимого закончена: живые батчи метку двигать могут.
+  let sawEose = false;
+
+  async function noteCursor() {
+    await setSyncState(connection.getUrl(), Math.floor(Date.now() / 1000));
+  }
+
   const subscriber = createSubscriber(connection, {
     verifyBatch: options.verifyBatch,
     onBatch: async (events) => {
@@ -45,7 +57,7 @@ export async function startIncrementalSync(connection, pubkey, options = {}) {
       }
 
       const { addedIds } = await mergeEvents(events);
-      await setSyncState(connection.getUrl(), Math.floor(Date.now() / 1000));
+      if (sawEose) await noteCursor();
       // Этап 74 — найдено живой проверкой: без await onBatch резолвился ДО того,
       // как onEvent (transport.js — rebuildGroups и др.) реально дописывал Dexie.
       // Следующий flush() того же subId (см. subscriber.js — теперь тоже
@@ -54,14 +66,18 @@ export async function startIncrementalSync(connection, pubkey, options = {}) {
       // строкой, "устаревший" мог записаться последним и откатить состояние.
       await options.onEvent?.(addedIds.length);
     },
-    onEose: markCaughtUp,
+    onEose: async () => {
+      sawEose = true;
+      await noteCursor();
+      markCaughtUp();
+    },
   });
 
   connection.addMessageHandler(subscriber.handleMessage);
   subscriber.subscribe(subId, [{ authors: [pubkey], since }]);
 
   timer = setTimeout(() => {
-    logWarn(`incremental-sync: нет EOSE за ${options.caughtUpTimeoutMs ?? INCREMENTAL_SYNC_EOSE_TIMEOUT_MS}мс — считаю синхронизацию догнанной`);
+    logWarn(`incremental-sync: нет EOSE за ${options.caughtUpTimeoutMs ?? INCREMENTAL_SYNC_EOSE_TIMEOUT_MS}мс — считаю синхронизацию догнанной`, { key: 'bootLog.syncNoEose', params: { ms: options.caughtUpTimeoutMs ?? INCREMENTAL_SYNC_EOSE_TIMEOUT_MS } });
     markCaughtUp();
   }, options.caughtUpTimeoutMs ?? INCREMENTAL_SYNC_EOSE_TIMEOUT_MS);
   if (typeof timer?.unref === "function") timer.unref();

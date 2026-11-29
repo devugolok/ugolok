@@ -34,14 +34,15 @@ const MEDIA_PREFS_KEY = "ugolok.media.prefs";
 function loadMediaPrefs() {
 	try {
 		const raw = localStorage.getItem(MEDIA_PREFS_KEY);
-		if (!raw) return { repeat: "off", autoplay: true };
+		if (!raw) return { repeat: "off", autoplay: true, shuffle: false };
 		const parsed = JSON.parse(raw);
 		return {
 			repeat: ["off", "all", "one"].includes(parsed.repeat) ? parsed.repeat : "off",
 			autoplay: parsed.autoplay !== false,
+			shuffle: parsed.shuffle === true,
 		};
 	} catch {
-		return { repeat: "off", autoplay: true };
+		return { repeat: "off", autoplay: true, shuffle: false };
 	}
 }
 
@@ -74,7 +75,10 @@ function dispatch(event, payload) {
 	// же playlistRef — лишний strip перед вызовом не нужен.
 	const next = transition(mediaSession.value, event, payload, playlistRef);
 	mediaSession.value = next && { ...next, playlist: playlistRef };
-	setThumbnailWorkPaused(next !== null);
+	// Миниатюры ждут, только пока просмотрщик закрывает экран целиком: в
+	// свёрнутом виде (песня в мини-плеере может играть часами) список на виду,
+	// и пауза оставляла его без миниатюр до конца сессии.
+	setThumbnailWorkPaused(next?.display === "full");
 
 	const desiredDigests = next ? allocWindow(next, playlistRef, MEDIA_WINDOW_BUDGET_BYTES) : [];
 	resourceOwner.sync(desiredDigests, playlistRef ?? { items: [] });
@@ -84,7 +88,7 @@ function dispatch(event, payload) {
 
 export function openMedia({ refs, position, dedupe }) {
 	playlistRef = buildPlaylist(refs, dedupe ? { dedupeClasses: dedupe } : undefined);
-	dispatch("open", { cls: classOf(playlistRef.items[position].mime), position, repeat: mediaPrefs.repeat, autoplay: mediaPrefs.autoplay });
+	dispatch("open", { cls: classOf(playlistRef.items[position].mime), position, repeat: mediaPrefs.repeat, autoplay: mediaPrefs.autoplay, shuffle: mediaPrefs.shuffle });
 }
 
 // MEDIA-OVERLAY-UI.md, этап 4 — прыжок на произвольную позицию плёнкой
@@ -99,11 +103,11 @@ export function openMedia({ refs, position, dedupe }) {
 // по миниатюре плёнки (doOpen всегда берёт payload.repeat/autoplay, не
 // наследует их от прежнего state — намеренно, "open — это СБРОС, не стек").
 export function mediaGoTo(position) {
-	dispatch("open", { cls: classOf(playlistRef.items[position].mime), position, repeat: mediaPrefs.repeat, autoplay: mediaPrefs.autoplay });
+	dispatch("open", { cls: classOf(playlistRef.items[position].mime), position, repeat: mediaPrefs.repeat, autoplay: mediaPrefs.autoplay, shuffle: mediaPrefs.shuffle });
 }
 
 export function mediaNext() {
-	dispatch("next", null);
+	dispatch("next", { rand: Math.random() });
 }
 
 export function mediaPrev() {
@@ -119,7 +123,7 @@ export function mediaToggle() {
 // media-machine.js уже умеет "следующий трек своего класса, иначе пауза"),
 // без этого экспорта событию EVENTS.ended неоткуда было бы прийти.
 export function mediaEnded() {
-	dispatch("ended", null);
+	dispatch("ended", { rand: Math.random() });
 }
 
 export function mediaSeek(t) {
@@ -133,6 +137,13 @@ export function setRepeat(mode) {
 	mediaPrefs = { ...mediaPrefs, repeat: mode };
 	saveMediaPrefs(mediaPrefs);
 	dispatch("setRepeat", { mode });
+}
+
+export function setShuffle(value) {
+	const v = value === true;
+	mediaPrefs = { ...mediaPrefs, shuffle: v };
+	saveMediaPrefs(mediaPrefs);
+	dispatch("setShuffle", { value: v });
 }
 
 export function setAutoplay(value) {

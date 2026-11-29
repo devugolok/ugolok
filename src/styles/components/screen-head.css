@@ -1,0 +1,229 @@
+/* Шапка экрана (ui/components/screen.jsx): назад · аватар · заголовок с
+   подписью · действия, под ними — раскрывающийся блок во всю ширину.
+   Вариант задаёт разметка модификатором, не :has() по содержимому:
+     --nested   — экран с «назад»: заголовок мельче, шрифтом текста;
+     --centered — только «назад» и заголовок: заголовок по центру между
+                  двумя колонками шириной с кнопку;
+     --joined   — под шапкой полоса вкладок: без нижней линии и тени,
+                  шапка и вкладки читаются одной плашкой. */
+.screen-head {
+	position: relative;
+	z-index: var(--z-sticky);
+	flex: none;
+	display: grid;
+	grid-template-areas: "back lead ident actions";
+	grid-template-columns: auto auto minmax(0, 1fr) auto;
+	align-items: center;
+	box-sizing: border-box;
+	/* Одна высота у корневой и вложенной шапки: аватар l (3rem) плюс
+	   вертикальные поля. Иначе нижние края в split-pane не совпадают. */
+	min-block-size: 4.5rem;
+	block-size: 4.5rem;
+	padding: var(--space-xs) var(--gutter);
+	border-block-end: var(--border-width) solid var(--head-edge);
+	background: var(--head-bg);
+	box-shadow: var(--head-shadow);
+}
+.screen-head:has(.screen-head__extra) {
+	block-size: auto;
+	min-block-size: 4.5rem;
+}
+.screen-head--centered {
+	grid-template-areas: "back ident spacer";
+	grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap);
+}
+.screen-head--joined {
+	border-block-end: none;
+	box-shadow: none;
+}
+
+
+.screen-head__back {
+	grid-area: back;
+	min-block-size: var(--tap);
+	min-inline-size: var(--tap);
+	margin-inline-start: calc(-1 * var(--space-2xs));
+	border: 0;
+	border-radius: var(--radius-pill);
+	color: var(--accent);
+}
+.screen-head__back .icon {
+	inline-size: 1.5rem;
+	block-size: 1.5rem;
+}
+@media (hover: hover) {
+	.screen-head__back:hover {
+		background-color: color-mix(in oklch, var(--accent), transparent 90%);
+		color: var(--accent);
+	}
+}
+.screen-head__back:focus-visible {
+	background-color: color-mix(in oklch, var(--accent), transparent 90%);
+	color: var(--accent);
+}
+
+.screen-head__lead {
+	grid-area: lead;
+	display: flex;
+	align-items: center;
+	padding-inline-end: var(--space-2xs);
+}
+
+.screen-head__ident {
+	grid-area: ident;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	min-inline-size: 0;
+	min-block-size: 2.125rem;
+}
+.screen-head__back + .screen-head__ident,
+.screen-head__lead + .screen-head__ident {
+	padding-inline-start: var(--space-xs);
+}
+
+/* Заголовок корневого экрана — витринный шрифт; вложенного — шрифт текста,
+   на шаг мельче: «назад» уже говорит, что это глубже. */
+.screen-head__title {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2xs);
+	min-inline-size: 0;
+	overflow: hidden;
+	color: var(--fg);
+	font-family: var(--font-display);
+	font-size: var(--step-3);
+	font-weight: var(--weight-semibold);
+	line-height: var(--leading-tight);
+	letter-spacing: -0.02em;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+@media (min-width: 64em) {
+	.screen-head__title {
+		font-size: var(--step-2);
+	}
+}
+.screen-head--nested .screen-head__title {
+	font-family: var(--font-body);
+	font-size: var(--step-1);
+	letter-spacing: -0.01em;
+}
+/* Заголовок-строка со своей раскладкой (поиск: запрос чипами). */
+.screen-head__title--wrap {
+	overflow: visible;
+	white-space: normal;
+}
+.screen-head__icon {
+	flex: none;
+	position: relative;
+	inset-block-start: -2px;
+	inline-size: 1.5rem;
+	block-size: 1.5rem;
+	color: color-mix(in oklch, var(--accent) 60%, transparent);
+}
+/* Подъём на 3px — оптическая подгонка витринного шрифта к иконке. */
+.screen-head__label {
+	position: relative;
+	inset-block-start: -3px;
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--accent);
+}
+.screen-head__label--link {
+	display: inline-flex;
+	align-items: baseline;
+	gap: var(--space-2xs);
+	max-inline-size: 100%;
+	padding: 0;
+	border: 0;
+	background: none;
+	font: inherit;
+	font-weight: inherit;
+	line-height: inherit;
+	letter-spacing: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+.screen-head__name {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.screen-head__more {
+	flex: none;
+	font-family: var(--font-body);
+	font-size: var(--step--1);
+	font-weight: var(--weight-normal);
+	letter-spacing: 0;
+	color: var(--muted);
+}
+.screen-head--nested .screen-head__label {
+	inset-block-start: 0;
+}
+.screen-head__sub {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.screen-head__actions {
+	grid-area: actions;
+	justify-self: end;
+	display: flex;
+	flex-wrap: nowrap;
+	justify-content: flex-end;
+	align-items: center;
+	gap: var(--space-2xs);
+}
+.screen-head__actions .icon {
+	inline-size: 1.25rem;
+	block-size: 1.25rem;
+}
+.screen-head__actions .icon-btn .icon {
+	inline-size: 1.5rem;
+	block-size: 1.5rem;
+}
+/* Тесная шапка (.is-compact ставит screen.jsx, как только заголовок не
+   помещается целиком): подписанные кнопки сжимаются до иконки (подпись —
+   в .btn-label, она же остаётся доступным именем). */
+:where(.screen-head.is-compact) .screen-head__actions {
+	gap: var(--space-3xs); /* вплотную кнопки сливались рамками */
+}
+:where(.screen-head.is-compact .screen-head__actions) .btn-label {
+	display: none;
+}
+:where(.screen-head.is-compact) .btn:has(> .btn-label) {
+	inline-size: var(--btn-h);
+	min-inline-size: 0;
+	padding-inline: 0;
+}
+:where(.screen-head.is-compact) .btn:has(> .btn-label) > .icon {
+	inline-size: 1.5rem;
+	block-size: 1.5rem;
+}
+
+.screen-head__extra {
+	grid-column: 1 / -1;
+	padding-block-start: var(--space-3xs);
+}
+
+/* Полоса под шапкой: вкладки разделов или срезы ленты. Плотнее шапки,
+   с тенью над лентой; ширина полосы — контейнер для порогов срезов
+   (рядом панель меню, доступная ширина — не ширина окна).
+   --tabs — полоса вкладок: без полей, подчёркивание выбранной вкладки
+   ложится на нижнюю линию полосы. */
+.screen-strip {
+	position: relative;
+	z-index: var(--z-raised);
+	flex: none;
+	container-type: inline-size;
+	padding: var(--space-2xs) var(--gutter);
+	border-block-end: var(--border-width) solid var(--head-edge);
+	background-color: var(--head-strip-bg);
+	box-shadow: var(--head-shadow);
+}
+.screen-strip--tabs {
+	padding: 0;
+}

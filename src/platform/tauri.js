@@ -13,6 +13,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { safeExternalUrl } from "../core/markdown/sanitize.js";
 import {
 	sendNotification,
 	requestPermission as tauriRequestPermission,
@@ -115,7 +116,9 @@ async function saveAs({ name, mime, data }) {
 // shell» — Э3.3 явно исключает произвольный доступ к процессам ОС, opener —
 // узкий, специально для этого случая).
 async function openExternal(url) {
-	await openUrl(url);
+	const safe = safeExternalUrl(url);
+	if (!safe) return;
+	await openUrl(safe);
 }
 
 // НАЙДЕНО ЖИВЬЁМ (владелец, Mac mini, 2026-09-27) — экран «Диагностика»
@@ -144,6 +147,34 @@ function pushAvailable() {
 	return false;
 }
 async function pushNoop() {}
+async function pushTakePendingCall() {
+	return null;
+}
+async function pushReadChainLog() {
+	return "";
+}
+function pushOnOpen() {
+	return () => {};
+}
+async function pushNoteSession() {}
+async function pushNotifyCallUi() {}
+function pushOnCallAccept() {
+	return () => {};
+}
+function pushOnCallCommand() {
+	return () => {};
+}
+const callVault = {
+	async status() {
+		return { available: false, enrolled: false };
+	},
+	async enroll() {},
+	async unlock() {
+		throw new Error("unavailable");
+	},
+	async clear() {},
+	async setOverLockScreen() {},
+};
 async function pushStatus() {
 	return { running: false, batteryExempt: false, fullScreenAllowed: false, notificationsAllowed: false, lastConnectedAt: null };
 }
@@ -209,6 +240,17 @@ export function createPlatform() {
 			syncFilters: pushNoop,
 			openBatterySettings: pushNoop,
 			openAutostartSettings: pushNoop,
+			requestFullScreenPermission: pushNoop,
+			takePendingCall: pushTakePendingCall,
+			onOpen: pushOnOpen,
+			onCallAccept: pushOnCallAccept,
+			onCallCommand: pushOnCallCommand,
+			noteSession: pushNoteSession,
+			notifyCallUi: pushNotifyCallUi,
+			dismissIncomingCall: pushNoop,
+			readChainLog: pushReadChainLog,
 		},
+
+		callVault,
 	};
 }

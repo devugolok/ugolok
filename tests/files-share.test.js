@@ -6,8 +6,9 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { getPublicKey } from "../src/core/crypto/keys.js";
 import { decryptShareGrant, decryptSubtreeOp } from "../src/core/crypto/share-key.js";
+import { unwrap as nip59Unwrap } from "../src/core/crypto/nip59.js";
 import { loadShareMeta, getShareKey, listShareGrantees, saveFileKey } from "../src/domain/files/store.js";
-import { share, revoke, snapshotSubtree, FILE_SHARE_GRANT_KIND, FILE_SUBTREE_OP_KIND } from "../src/domain/files/share.js";
+import { share, revoke, revokeAll, snapshotSubtree, FILE_SHARE_GRANT_KIND, FILE_SHARE_REVOKE_KIND, FILE_SUBTREE_OP_KIND } from "../src/domain/files/share.js";
 import { putStream, getManifest, getRange } from "../src/domain/files/content.js";
 import { createInitialState, applyOp, ROOT_ID } from "../src/domain/files/tree.js";
 import { createFolder, createFile } from "../src/domain/files/ops.js";
@@ -174,6 +175,7 @@ test("share: грант расшифровывается получателем 
 	const decrypted = decryptShareGrant(aliceEvent.content, ALICE_PRIV, OWNER_PUB);
 	assert.equal(decrypted.nodeId, shared);
 	assert.equal(decrypted.version, 1);
+	assert.equal(decrypted.name, "Shared");
 
 	const storedKey = await getShareKey(OWNER_PUB, shared, 1, dbKey);
 	assert.equal(decrypted.subtreeKey, storedKey);
@@ -233,12 +235,29 @@ test("revoke: ротирует ключ (версия+1), переиздаёт �
 	const meta = await loadShareMeta(OWNER_PUB, shared, dbKey);
 	assert.equal(meta.currentVersion, 2);
 
-	assert.equal(published.length, 1, "только Bob получает грант v2 — Alice отозвана");
-	const decrypted = decryptShareGrant(published[0].content, BOB_PRIV, OWNER_PUB);
+	const grants = published.filter((e) => e.kind === FILE_SHARE_GRANT_KIND);
+	assert.equal(grants.length, 1, "только Bob получает грант v2 — Alice отозвана");
+	const decrypted = decryptShareGrant(grants[0].content, BOB_PRIV, OWNER_PUB);
 	assert.equal(decrypted.version, 2);
+
+	const wraps = published.filter((e) => e.kind === 1059);
+	assert.equal(wraps.length, 1, "Alice получает приватный слух отзыва");
+	const rumor = nip59Unwrap(wraps[0], ALICE_PRIV);
+	assert.equal(rumor.kind, FILE_SHARE_REVOKE_KIND);
+	assert.equal(rumor.pubkey, OWNER_PUB);
+	assert.deepEqual(JSON.parse(rumor.content), { nodeId: shared, version: 1 });
+	assert.throws(() => nip59Unwrap(wraps[0], BOB_PRIV));
 
 	const grantees = await listShareGrantees(OWNER_PUB, shared);
 	assert.deepEqual(grantees, [BOB_PUB]);
+});
+
+test("revoke: отказ relay на слух не снимает читателя — владелец видит, что доступ ещё есть", async () => {
+	const { fetchImpl } = makeFakeBlossom();
+	const { S, shared } = await buildTree(fetchImpl);
+	await share(OWNER_PUB, OWNER_PRIV, dbKey, S, shared, [ALICE_PUB], label(), makeFakePublish([]), netOpts(fetchImpl));
+	await assert.rejects(revoke(OWNER_PUB, OWNER_PRIV, dbKey, shared, ALICE_PUB, async () => ({ ok: false, reason: "relay down" })));
+	assert.deepEqual(await listShareGrantees(OWNER_PUB, shared), [ALICE_PUB]);
 });
 
 test("revoke: старая версия ключа НЕ удаляется — уже скачавший сохраняет доступ к эпохам ≤v_revoke (MATH.md §6.4)", async () => {
@@ -300,4 +319,52 @@ test("share: onShareProgress сообщает N из M файлов и раст�
 	assert.equal(seen.at(-1).done, 2);
 	assert.equal(seen.at(-1).fraction, 1);
 	for (let i = 1; i < seen.length; i++) assert.ok(seen[i].fraction >= seen[i - 1].fraction - 1e-9, "доля не убывает");
+});
+
+test("revokeAll: одна ротация (версия+1), ни одного гранта, читателей нет; старая версия ключа остаётся", async () => {
+	const { fetchImpl } = makeFakeBlossom();
+	const { S, shared } = await buildTree(fetchImpl);
+	await share(OWNER_PUB, OWNER_PRIV, dbKey, S, shared, [ALICE_PUB, BOB_PUB], label(), makeFakePublish([]), netOpts(fetchImpl));
+	const v1Key = await getShareKey(OWNER_PUB, shared, 1, dbKey);
+
+	const published = [];
+	assert.equal(await revokeAll(OWNER_PUB, OWNER_PRIV, dbKey, shared, makeFakePublish(published)), 2);
+	assert.equal((await loadShareMeta(OWNER_PUB, shared, dbKey)).currentVersion, 2);
+	assert.deepEqual(await listShareGrantees(OWNER_PUB, shared), []);
+	assert.equal(await getShareKey(OWNER_PUB, shared, 1, dbKey), v1Key);
+	assert.notEqual(await getShareKey(OWNER_PUB, shared, 2, dbKey), v1Key);
+	const opened = [];
+	for (const event of published.filter((e) => e.kind === 1059)) {
+		let rumor;
+		try {
+			rumor = nip59Unwrap(event, ALICE_PRIV);
+		} catch {
+			rumor = nip59Unwrap(event, BOB_PRIV);
+		}
+		opened.push(JSON.parse(rumor.content).nodeId);
+		assert.equal(rumor.kind, FILE_SHARE_REVOKE_KIND);
+		assert.equal(JSON.parse(rumor.content).version, 1);
+	}
+	assert.equal(opened.length, 2);
+	assert.equal(published.filter((e) => e.kind === FILE_SHARE_GRANT_KIND).length, 0);
+
+	assert.equal(await revokeAll(OWNER_PUB, OWNER_PRIV, dbKey, shared, makeFakePublish([])), 0, "повтор — ничего не делает, версия не растёт");
+	assert.equal((await loadShareMeta(OWNER_PUB, shared, dbKey)).currentVersion, 2);
+});
+
+test("revokeAll: после закрытия повторный share() выдаёт НОВУЮ версию, бывшему читателю она не уходит", async () => {
+	const { fetchImpl } = makeFakeBlossom();
+	const { S, shared } = await buildTree(fetchImpl);
+	await share(OWNER_PUB, OWNER_PRIV, dbKey, S, shared, [ALICE_PUB], label(), makeFakePublish([]), netOpts(fetchImpl));
+	await revokeAll(OWNER_PUB, OWNER_PRIV, dbKey, shared, makeFakePublish([]));
+	const published = [];
+	await share(OWNER_PUB, OWNER_PRIV, dbKey, S, shared, [BOB_PUB], label(), makeFakePublish(published), netOpts(fetchImpl));
+	const grants = published.filter((e) => e.kind === FILE_SHARE_GRANT_KIND);
+	assert.equal(grants.length, 1);
+	assert.equal(decryptShareGrant(grants[0].content, BOB_PRIV, OWNER_PUB).version, 2);
+	assert.deepEqual(await listShareGrantees(OWNER_PUB, shared), [BOB_PUB]);
+});
+
+test("revokeAll: не расшаренная папка — 0", async () => {
+	assert.equal(await revokeAll(OWNER_PUB, OWNER_PRIV, dbKey, "нет-такой", makeFakePublish([])), 0);
 });

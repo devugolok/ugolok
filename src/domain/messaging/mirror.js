@@ -2,12 +2,9 @@ import { chacha20poly1305 } from "@noble/ciphers/chacha.js";
 import { concatBytes } from "@noble/ciphers/utils.js";
 import { sanitizeReplyTo } from "./reply.js";
 import { isControlText } from "./control-markers.js";
+import { bytesToBase64 as encodeBase64 } from "../../core/crypto/bytes-base64.js";
 
 export const KIND_MESSAGE_MIRROR = 446;
-
-function encodeBase64(bytes) {
-	return btoa(String.fromCharCode.apply(null, bytes));
-}
 
 function decodeBase64(str) {
 	return Uint8Array.from(atob(str), (c) => c.charCodeAt(0));

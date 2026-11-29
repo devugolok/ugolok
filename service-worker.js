@@ -106,6 +106,32 @@ self.addEventListener("activate", (e) => {
 // event.clientId — не broadcast, разные вкладки могут иметь разные
 // разблокированные аккаунты) через postMessage, ключи/сеть остаются на ней.
 const FILES_CONTENT_PREFIX = "/files-content/";
+// Секреты вкладок, которые сами прислали files-content:arm. Запрос без
+// знакомого ?t= не расшифровывается: иначе чужая страница того же сайта
+// читала бы файл, открытый в другой вкладке (пустой clientId на iOS
+// и так относит Range к первому окну).
+const armedContentTokens = new Set();
+
+// Дубль src/domain/files/sw-timeout.js::safeServedMime — этот файл не импортирует src.
+function safeServedMime(mime) {
+	const m = String(mime || "").split(";")[0].trim().toLowerCase();
+	if (!m) return "application/octet-stream";
+	if (
+		m === "text/html" ||
+		m === "application/xhtml+xml" ||
+		m === "image/svg+xml" ||
+		m === "text/xml" ||
+		m === "application/xml" ||
+		m === "application/javascript" ||
+		m === "text/javascript" ||
+		m === "application/x-javascript" ||
+		m.endsWith("+xml") ||
+		m.endsWith("/xml")
+	) {
+		return "application/octet-stream";
+	}
+	return m;
+}
 // Держит паритет с src/domain/files/sw-timeout.js (тот же экспорт зеркалит
 // player-bridge.js) — этот файл не проходит сборку Vite (emitServiceWorker
 // копирует текст как есть), импорт из src сюда не резолвится, значения
@@ -214,6 +240,16 @@ const pendingRangeRequests = new Map(); // requestId -> {guard, onOpen, onChunk,
 self.addEventListener("message", (e) => {
 	const msg = e.data;
 	if (!msg) return;
+	if (msg.type === "files-content:arm") {
+		if (typeof msg.token === "string" && /^[0-9a-f]{32}$/.test(msg.token)) {
+			armedContentTokens.add(msg.token);
+			while (armedContentTokens.size > 32) {
+				const oldest = armedContentTokens.values().next().value;
+				armedContentTokens.delete(oldest);
+			}
+		}
+		return;
+	}
 	const pending = pendingRangeRequests.get(msg.requestId);
 	if (!pending) return; // ответ на уже протухший (таймаут) или чужой запрос — игнор
 	if (msg.type === "files-content:range-open") {
@@ -248,7 +284,7 @@ const FILES_CONTENT_ERROR_STATUS = {
 // controller.error(), статус 206 уже ушёл браузеру, откатить на 500
 // невозможно физически (HTTP так не умеет) — поток просто обрывается,
 // браузер видит недокачанный Range и переспрашивает сам.
-function requestRangeStreamFromClient(client, manifestDigest, start, end, expectedBytes, prevBytesPerSec) {
+function requestRangeStreamFromClient(clients, manifestDigest, start, end, expectedBytes, prevBytesPerSec, token) {
 	const requestId = crypto.randomUUID();
 	const requestStartedAt = Date.now();
 	return new Promise((resolveOpen, rejectOpen) => {
@@ -339,13 +375,19 @@ function requestRangeStreamFromClient(client, manifestDigest, start, end, expect
 			},
 		});
 
-		client.postMessage({ type: "files-content:range-request", requestId, manifestDigest, start, end });
+		for (const client of clients) {
+			client.postMessage({ type: "files-content:range-request", requestId, manifestDigest, start, end, token });
+		}
 	});
 }
 
 async function handleFilesContentFetch(e) {
 	const url = new URL(e.request.url);
 	const manifestDigest = url.pathname.slice(FILES_CONTENT_PREFIX.length);
+	const token = url.searchParams.get("t");
+	if (!token || !armedContentTokens.has(token)) {
+		return new Response(null, { status: 403 });
+	}
 
 	// Range header отсутствует у некоторых самых первых запросов <video>/<audio>
 	// (до того, как браузер узнал про Accept-Ranges) — нормализуем в "с начала,
@@ -363,15 +405,18 @@ async function handleFilesContentFetch(e) {
 		}
 	}
 
-	// iOS/WebKit: fetch от <video>/<audio> часто приходит с пустым clientId,
-	// хотя вкладка контролируется — clients.get("") даёт null и плеер видел
-	// 404 на каждый Range. Фолбэк: первая контролируемая window-вкладка.
-	let client = e.clientId ? await self.clients.get(e.clientId) : null;
-	if (!client) {
-		const windows = await self.clients.matchAll({ type: "window" });
-		client = windows[0] || null;
+	// iOS/WebKit: fetch от <video>/<audio> часто приходит с пустым clientId.
+	// Спрашиваем все окна: расшифровывает только то, чей секрет совпал.
+	// Первое окно списка тут не выбираем — на двух аккаунтах оно чужое.
+	let clients = [];
+	if (e.clientId) {
+		const one = await self.clients.get(e.clientId);
+		if (one) clients = [one];
 	}
-	if (!client) {
+	if (clients.length === 0) {
+		clients = await self.clients.matchAll({ type: "window" });
+	}
+	if (clients.length === 0) {
 		return new Response("files-content: нет активной вкладки для этого запроса", { status: 404 });
 	}
 
@@ -391,7 +436,7 @@ async function handleFilesContentFetch(e) {
 
 	let opened;
 	try {
-		opened = await requestRangeStreamFromClient(client, manifestDigest, start, resolvedRequestEnd, expectedBytes, prevWindow?.bytesPerSec);
+		opened = await requestRangeStreamFromClient(clients, manifestDigest, start, resolvedRequestEnd, expectedBytes, prevWindow?.bytesPerSec, token);
 	} catch (err) {
 		const status = err.code ? FILES_CONTENT_ERROR_STATUS[err.code] || 500 : 504;
 		return new Response(err.message || "files-content: ошибка", { status });
@@ -401,13 +446,17 @@ async function handleFilesContentFetch(e) {
 	return new Response(opened.stream, {
 		status: 206,
 		headers: {
-			"Content-Type": opened.mime || "application/octet-stream",
+			"Content-Type": safeServedMime(opened.mime),
 			"Content-Range": `bytes ${start}-${resolvedEnd}/${opened.size}`,
 			"Content-Length": String(opened.totalBytes),
 			"Accept-Ranges": "bytes",
+			"X-Content-Type-Options": "nosniff",
+			"Cache-Control": "no-store",
 		},
 	});
 }
+
+const CONFIG_PATH_RE = /(?:^|\/)config(?:\.signed)?\.json$/;
 
 self.addEventListener("fetch", (e) => {
 	const req = e.request;
@@ -421,6 +470,9 @@ self.addEventListener("fetch", (e) => {
 
 	// SW не кеширует сам себя — иначе застрянет на старой версии.
 	if (url.pathname.endsWith("service-worker.js")) return;
+	// Конфиг (плоский и подписанный) — только сеть, мимо SW: ни кэша, ни подмены index.html при ошибке
+	// (клиент разбирает ответ как JSON и сам решает, что делать с отказом — docs/config.md).
+	if (CONFIG_PATH_RE.test(url.pathname)) return;
 	// Кросс-origin (Blossom HTTP, relay) — не трогаем, уходит в сеть. WS через fetch вообще не идёт.
 	if (url.origin !== self.location.origin) return;
 	// dev: не трогать статику вовсе (см. комментарий у BUILD_HASH/IS_DEV) —

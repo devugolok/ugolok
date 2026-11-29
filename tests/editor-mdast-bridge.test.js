@@ -90,16 +90,21 @@ test("fromMdast: link -> mark link с attrs.href", () => {
 	assert.equal(found.attrs.href, "https://example.com");
 });
 
-test("fromMdast: break -> пробел (нет узла hard_break в схеме)", () => {
+test("fromMdast: break -> hard_break (перенос строки внутри абзаца сохраняется)", () => {
 	const mdast = parseRich("строка1  \nстрока2");
 	const doc = fromMdast(mdast);
-	assert.equal(doc.firstChild.textContent, "строка1 строка2");
+	assert.equal(doc.firstChild.textContent, "строка1строка2");
+	assert.equal(doc.firstChild.child(1).type.name, "hard_break");
+	assert.equal(toMarkdownSource(doc), "строка1\\\nстрока2");
 });
 
-test("fromMdast: image -> alt-текст, не бросает (нет узла image в схеме)", () => {
+test("fromMdast: image -> узел image с адресом и подписью; правка возвращает исходник", () => {
 	const mdast = parseRich("![подпись](https://evil.example/px.png)");
 	const doc = fromMdast(mdast);
-	assert.equal(doc.firstChild.textContent, "подпись");
+	const img = doc.firstChild.firstChild;
+	assert.equal(img.type.name, "image");
+	assert.deepEqual({ ...img.attrs }, { src: "https://evil.example/px.png", alt: "подпись", title: null });
+	assert.equal(toMarkdownSource(doc), "![подпись](https://evil.example/px.png)");
 });
 
 test("fromMdast: сырой HTML (script/img через textContent) -> буквальный текст, не бросает", () => {
@@ -230,4 +235,38 @@ test("round-trip: буквальная звёздочка не становит�
 	const reparsed = parseRich(result);
 	const hasEmphasis = JSON.stringify(reparsed).includes('"emphasis"');
 	assert.equal(hasEmphasis, false);
+});
+
+// --- правка без потерь: исходник -> редактор -> исходник ---
+
+const roundTrip = (source) => toMarkdownSource(fromMdast(parseRich(source)));
+
+test("без потерь: картинки (с title, пустая подпись, внутри ссылки и жирного)", () => {
+	for (const s of ['![кот](https://x/c.png "t") и ![](y)', "[![a](i)](h)", "**жир ![a](i)**"]) assert.equal(roundTrip(s), s);
+});
+
+test("без потерь: перенос строки внутри абзаца («\\» и два пробела -> «\\»), мягкий перенос как был", () => {
+	assert.equal(roundTrip("строка1\\\nстрока2"), "строка1\\\nстрока2");
+	assert.equal(roundTrip("строка1  \nстрока2"), "строка1\\\nстрока2");
+	assert.equal(roundTrip("мягкий\nперенос"), "мягкий\nперенос");
+});
+
+test("без потерь: ~~зачёркнутое~~ в начале и в середине строки не экранируется; ~~~ (ограда) — экранируется", () => {
+	assert.equal(roundTrip("~~b~~ c"), "~~b~~ c");
+	assert.equal(roundTrip("a ~~b~~ c"), "a ~~b~~ c");
+	assert.equal(roundTrip("a\n~~b~~"), "a\n~~b~~");
+	assert.equal(roundTrip("\\~~~ x"), "\\~~~ x");
+});
+
+test("без потерь: чекбоксы в пунктах списков, в т.ч. в цитате и нумерованном", () => {
+	assert.equal(roundTrip("- [ ] задача\n- [x] готово\n- [X] тоже"), "- [ ] задача\n- [x] готово\n- [X] тоже");
+	assert.equal(roundTrip("> - [ ] q"), "> - [ ] q");
+	assert.equal(roundTrip("1. [ ] раз"), "1. [ ] раз");
+	// не в начале пункта — экранирование как раньше
+	assert.equal(roundTrip("a [ ] b"), "a \\[ ] b");
+});
+
+test("без потерь: обычный документ со всеми узлами редактора не меняется", () => {
+	const s = "# Заголовок\n\nАбзац с **жирным**, *курсивом*, `кодом` и [ссылкой](https://example.com).\n\n> цитата\n\n- один\n- два\n\n1. раз\n2. два\n\n```\nкод\n```\n\n---";
+	assert.equal(roundTrip(s), s);
 });

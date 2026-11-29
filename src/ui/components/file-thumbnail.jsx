@@ -4,11 +4,14 @@ import { getManifest, getRange } from "../../domain/files/content.js";
 import { getCachedManifest, putCachedManifest } from "../../domain/files/store.js";
 import { getFileKeyFor, backfillMime } from "../signals/files.js";
 import { isThumbnailable, createThumbnailBlob } from "../../domain/files/thumbnails.js";
-import { registerPlayerFile, unregisterPlayerFile, isPlayerFileRegistered } from "../../domain/files/player-bridge.js";
+import { registerPlayerFile, unregisterPlayerFile, isPlayerFileRegistered, filesContentSrc } from "../../domain/files/player-bridge.js";
 import { extractVideoFrameFromSrc } from "../media/extract-video-poster.js";
 import { createThumbnailQueue } from "../../domain/files/thumbnail-queue.js";
 import { getMemoryCachedUrl, putMemoryCachedAttachment } from "../attachment-memory-cache.js";
 import { uploadTarget } from "../../domain/files/servers.js";
+import { getCachedThumb, putCachedThumb, thumbCacheKey } from "../../domain/files/thumb-cache.js";
+import { getAudioTags } from "../../domain/media/audio-tags.js";
+import { dbKeySig } from "../signals/auth.js";
 import FileKindIcon from "./file-kind-icon.jsx";
 
 // Общая на весь экран очередь — иначе каждая строка получила бы СВОЙ
@@ -43,7 +46,7 @@ async function videoFrameThumbnail(digest, manifest, fileKey) {
 	const alreadyRegistered = isPlayerFileRegistered(digest); // плеер открыт на этом файле — не трогаем его регистрацию
 	if (!alreadyRegistered) registerPlayerFile(digest, { manifest, fileKey, serverUrl: uploadTarget() });
 	try {
-		return await extractVideoFrameFromSrc(`/files-content/${digest}`, manifest.mime);
+		return await extractVideoFrameFromSrc(filesContentSrc(digest), manifest.mime);
 	} finally {
 		if (!alreadyRegistered) unregisterPlayerFile(digest);
 	}
@@ -51,9 +54,15 @@ async function videoFrameThumbnail(digest, manifest, fileKey) {
 
 // resolveKey — как получить ключ файла (по умолчанию — свой файл; для доли — ключ из гранта).
 // onManifest — что сделать с манифестом (по умолчанию — дозалить mime узлу «Файлов»).
+// Сетевой сбой — не приговор: пока строка на экране, ещё до RETRIES попыток с
+// паузой (раньше любая ошибка навсегда оставляла иконку до перезапуска).
+const RETRIES = 3;
+const RETRY_DELAY_MS = 4000;
+
 export default function FileThumbnail({ entry, ownerPubkey, imgClass = "file-row-thumb", resolveKey, onManifest, maxDimension }) {
 	// Крупная миниатюра (плитка) — свой ключ кэша: мелкая и крупная версии не делят слот.
 	const cachePrefix = maxDimension ? `${THUMB_CACHE_PREFIX}${maxDimension}:` : THUMB_CACHE_PREFIX;
+	const diskKey = thumbCacheKey(maxDimension || "s", entry.blob);
 	const [url, setUrl] = useState(() => getMemoryCachedUrl(cachePrefix + entry.blob) ?? null);
 	const [failed, setFailed] = useState(false);
 	const elRef = useRef(null);
@@ -62,50 +71,87 @@ export default function FileThumbnail({ entry, ownerPubkey, imgClass = "file-row
 		if (url || failed || !entry.blob) return;
 		let handle = null;
 		let cancelled = false;
+		let visible = false;
+		let attempts = 0;
+		let retryTimer = null;
+		const dbKey = dbKeySig.value;
+
+		// Готовая миниатюра — в память (даже если строка уже ушла с экрана:
+		// работа сделана, при возврате строки она возьмётся отсюда) и на диск.
+		function keep(bytes, mime = "image/jpeg") {
+			const u = putMemoryCachedAttachment(cachePrefix + entry.blob, bytes, mime);
+			if (!cancelled) setUrl(u);
+		}
+
+		async function build() {
+			let manifest = await getCachedManifest(ownerPubkey, entry.blob);
+			if (!manifest) {
+				manifest = await getManifest(entry.blob, { serverUrl: uploadTarget() });
+				await putCachedManifest(ownerPubkey, entry.blob, manifest);
+			}
+			// Этап E, E1-доп (DESIGN.md) — дозаливка mime старому узлу (⊥),
+			// событийно: манифест и так уже резолвлен ради миниатюры. НЕ
+			// блокирует саму миниатюру (fire-and-forget) — classCount обновится
+			// к следующему открытию/перерисовке шапки, не в этом кадре.
+			if (onManifest) onManifest(manifest);
+			else if (entry.mime == null) backfillMime(entry.id, manifest.mime).catch(() => {});
+			const mime = typeof manifest.mime === "string" ? manifest.mime : "";
+			const isVideo = mime.startsWith("video/");
+			const isAudio = mime.startsWith("audio/");
+			if (!isThumbnailable(mime) && !isVideo && !isAudio) return null;
+			const fileKey = await (resolveKey ? resolveKey() : getFileKeyFor(entry.blob));
+			if (!fileKey) return null; // ключ ещё не персистирован/не наш файл
+			let thumb;
+			if (isVideo) thumb = await videoFrameThumbnail(entry.blob, manifest, fileKey);
+			else if (isAudio) {
+				// Обложка из тега mp3: читается только начало файла.
+				const tags = await getAudioTags({ digest: entry.blob, key: fileKey, mime });
+				if (!tags?.cover) return null;
+				thumb = await (maxDimension ? createThumbnailBlob(tags.cover.bytes, tags.cover.mime, maxDimension) : createThumbnailBlob(tags.cover.bytes, tags.cover.mime));
+			} else {
+				const bytes = await getRange(manifest, fileKey, 0, manifest.size, { serverUrl: uploadTarget() });
+				thumb = await (maxDimension ? createThumbnailBlob(bytes, mime, maxDimension) : createThumbnailBlob(bytes, mime));
+			}
+			if (thumb) putCachedThumb(ownerPubkey, dbKey, diskKey, thumb);
+			return thumb;
+		}
+
+		function start() {
+			if (handle || cancelled) return;
+			attempts++;
+			handle = thumbnailQueue.enqueue(build);
+			handle.promise
+				.then((thumbBytes) => {
+					if (thumbBytes) keep(thumbBytes);
+					else if (!cancelled) setFailed(true); // тип без миниатюры — это не сбой
+				})
+				.catch(() => {
+					handle = null;
+					if (cancelled) return;
+					if (attempts >= RETRIES) setFailed(true);
+					else retryTimer = setTimeout(() => visible && start(), RETRY_DELAY_MS);
+				});
+		}
 
 		const observer = new IntersectionObserver(([observedEntry]) => {
-			if (observedEntry.isIntersecting && !handle) {
-				handle = thumbnailQueue.enqueue(async () => {
-					let manifest = await getCachedManifest(ownerPubkey, entry.blob);
-					if (!manifest) {
-						manifest = await getManifest(entry.blob, { serverUrl: uploadTarget() });
-						await putCachedManifest(ownerPubkey, entry.blob, manifest);
-					}
-					// Этап E, E1-доп (DESIGN.md) — дозаливка mime старому узлу (⊥),
-					// событийно: манифест и так уже резолвлен ради миниатюры. НЕ
-					// блокирует саму миниатюру (fire-and-forget) — classCount обновится
-					// к следующему открытию/перерисовке шапки, не в этом кадре.
-					if (onManifest) onManifest(manifest);
-					else if (entry.mime == null) backfillMime(entry.id, manifest.mime).catch(() => {});
-					const isVideo = typeof manifest.mime === "string" && manifest.mime.startsWith("video/");
-					if (!isThumbnailable(manifest.mime) && !isVideo) return null;
-					const fileKey = await (resolveKey ? resolveKey() : getFileKeyFor(entry.blob));
-					if (!fileKey) return null; // ключ ещё не персистирован/не наш файл
-					if (isVideo) return videoFrameThumbnail(entry.blob, manifest, fileKey);
-					const bytes = await getRange(manifest, fileKey, 0, manifest.size, { serverUrl: uploadTarget() });
-					return maxDimension ? createThumbnailBlob(bytes, manifest.mime, maxDimension) : createThumbnailBlob(bytes, manifest.mime);
-				});
-				handle.promise
-					.then((thumbBytes) => {
-						if (cancelled) return;
-						if (!thumbBytes) {
-							setFailed(true);
-							return;
-						}
-						setUrl(putMemoryCachedAttachment(cachePrefix + entry.blob, thumbBytes, "image/jpeg"));
-					})
-					.catch(() => {
-						if (!cancelled) setFailed(true);
-					});
-			} else if (!observedEntry.isIntersecting && handle) {
-				handle.cancel();
+			visible = observedEntry.isIntersecting;
+			if (visible) start();
+			else if (handle) {
+				handle.cancel(); // не стартовавшая — снимается; стартовавшая доработает и сохранится
 				handle = null;
 			}
 		});
-		if (elRef.current) observer.observe(elRef.current);
+
+		// Сначала диск: готовая миниатюра с прошлого запуска — без очереди и сети.
+		getCachedThumb(ownerPubkey, dbKey, diskKey).then((hit) => {
+			if (cancelled) return;
+			if (hit) keep(hit.bytes, hit.mime);
+			else if (elRef.current) observer.observe(elRef.current);
+		});
 
 		return () => {
 			cancelled = true;
+			clearTimeout(retryTimer);
 			observer.disconnect();
 			handle?.cancel();
 		};

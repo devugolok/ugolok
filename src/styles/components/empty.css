@@ -1,0 +1,26 @@
+/* Пустое состояние: «здесь пока ничего» — заголовок (.t-title),
+   пояснение (.t-hint), при надобности — действие. Пунктирная рамка и
+   мягкий свет сверху: место для будущего содержимого, а не ошибка.
+   Отступа снаружи нет — его даёт раскладка вокруг. */
+.empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--space-2xs);
+	padding: var(--space-xl) var(--space-s);
+	border: var(--border-width) dashed var(--hairline);
+	border-radius: var(--radius-card);
+	background-image: radial-gradient(120% 90% at 50% 0%, color-mix(in oklch, var(--accent), transparent 92%), transparent 65%);
+	color: var(--muted);
+	text-align: center;
+}
+
+/* Короткая заметка в строку («Нет заявок»): контур, без света. */
+.empty-note {
+	padding: var(--space-s) var(--space-m);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-control);
+	color: var(--muted);
+	text-align: center;
+	max-inline-size: none;
+}

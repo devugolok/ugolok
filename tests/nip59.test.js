@@ -1,7 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
+import { finalizeEvent, generateSecretKey, getEventHash, getPublicKey } from "nostr-tools/pure";
+import { encrypt } from "../src/core/crypto/nip44.js";
 import { wrap, unwrap } from "../src/core/crypto/nip59.js";
+
+function giftWrapSeal(seal, recipientPk) {
+	const ephemeral = generateSecretKey();
+	return finalizeEvent(
+		{
+			kind: 1059,
+			content: encrypt(JSON.stringify(seal), ephemeral, recipientPk),
+			created_at: Math.floor(Date.now() / 1000),
+			tags: [["p", recipientPk]],
+		},
+		ephemeral,
+	);
+}
 
 test("wrap: возвращает событие kind 1059 (gift wrap)", () => {
 	const aliceSk = generateSecretKey();
@@ -31,7 +45,83 @@ test("wrap+unwrap: round-trip восстанавливает исходный ru
 
 	assert.equal(rumor.content, "hello bob");
 	assert.equal(rumor.kind, 14);
-	assert.equal(rumor.pubkey, alicePk, "rumor.pubkey должен быть реальным ключом отправителя (F-EV-05 сверяет это на приёме)");
+	assert.equal(rumor.pubkey, alicePk, "rumor.pubkey совпадает с ключом, которым подписана печать");
+});
+
+test("unwrap: слух с чужим pubkey отвергается, даже если печать подписана своим ключом", () => {
+	const aliceSk = generateSecretKey();
+	const alicePk = getPublicKey(aliceSk);
+	const mallorySk = generateSecretKey();
+	const bobSk = generateSecretKey();
+	const bobPk = getPublicKey(bobSk);
+	const now = Math.floor(Date.now() / 1000);
+	const rumor = {
+		kind: 444,
+		content: "welcome",
+		created_at: now,
+		tags: [["contact", alicePk], ["gen", "9"]],
+		pubkey: alicePk,
+	};
+	rumor.id = getEventHash(rumor);
+	const seal = finalizeEvent(
+		{
+			kind: 13,
+			content: encrypt(JSON.stringify(rumor), mallorySk, bobPk),
+			created_at: now,
+			tags: [],
+		},
+		mallorySk,
+	);
+	assert.notEqual(seal.pubkey, rumor.pubkey);
+	assert.throws(() => unwrap(giftWrapSeal(seal, bobPk), bobSk), /pubkey слуха/);
+});
+
+test("unwrap: печать без годной подписи отвергается", () => {
+	const aliceSk = generateSecretKey();
+	const alicePk = getPublicKey(aliceSk);
+	const bobSk = generateSecretKey();
+	const bobPk = getPublicKey(bobSk);
+	const now = Math.floor(Date.now() / 1000);
+	const rumor = { kind: 14, content: "hi", created_at: now, tags: [], pubkey: alicePk };
+	rumor.id = getEventHash(rumor);
+	const seal = finalizeEvent(
+		{
+			kind: 13,
+			content: encrypt(JSON.stringify(rumor), aliceSk, bobPk),
+			created_at: now,
+			tags: [],
+		},
+		aliceSk,
+	);
+	seal.sig = "0".repeat(128);
+	assert.throws(() => unwrap(giftWrapSeal(seal, bobPk), bobSk), /печать/);
+});
+
+test("unwrap: слух с подменённым id отвергается", () => {
+	const aliceSk = generateSecretKey();
+	const alicePk = getPublicKey(aliceSk);
+	const bobSk = generateSecretKey();
+	const bobPk = getPublicKey(bobSk);
+	const now = Math.floor(Date.now() / 1000);
+	const rumor = {
+		kind: 14,
+		content: "hello",
+		created_at: now,
+		tags: [],
+		pubkey: alicePk,
+	};
+	rumor.id = "f".repeat(64);
+	const seal = finalizeEvent(
+		{
+			kind: 13,
+			content: encrypt(JSON.stringify(rumor), aliceSk, bobPk),
+			created_at: now,
+			tags: [],
+		},
+		aliceSk,
+	);
+	assert.equal(seal.pubkey, rumor.pubkey);
+	assert.throws(() => unwrap(giftWrapSeal(seal, bobPk), bobSk), /id слуха/);
 });
 
 test("unwrap: чужим (не адресата) ключом не разворачивается", () => {

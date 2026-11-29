@@ -75,7 +75,8 @@
 			"terracotta": "テラコッタ",
 			"steel": "スチール",
 			"sand": "サンド",
-			"ink": "インク"
+			"ink": "インク",
+			"coffee": "コーヒー"
 		},
 		"notificationsTitle": "通知",
 		"enableNotifications": "通知を有効にする",
@@ -130,6 +131,15 @@
 			"light": "ライト",
 			"dark": "ダーク"
 		},
+		"homeLabel": "最初の画面",
+		"homeHint": "入った直後に開く画面です。ジャーナルはベルの向こうのままです。",
+		"home": {
+			"chat": "チャット",
+			"channels": "自分のチャンネル",
+			"subscriptions": "登録チャンネル",
+			"storage": "ファイル",
+			"discovery": "いま誰がいる"
+		},
 		"otherSectionTitle": "その他",
 		"contactExceptions": "個別の連絡先の例外 · {{count}}",
 		"channelExceptions": "個別のチャンネルの例外 · {{count}}",
@@ -143,6 +153,13 @@
 		"perfLogManualHint": "クリップボードが使用できません — 選択して手動でコピーしてください",
 		"sendReadReceiptsLabel": "既読を通知する",
 		"sendReadReceiptsHint": "相手はあなたがチャットを開いたことが分かります。配信済みの通知は常に送られます。メッセージがこの端末に届いたことだけを意味します。",
+		"autoDownloadLabel": "添付ファイルのバックグラウンドダウンロード",
+		"autoDownloadHint": "開いているチャットやチャンネルの添付ファイルを、他の画面にいる間に先にダウンロードします。開くときはすぐに表示されます。",
+		"autoDownload": {
+			"always": "常に",
+			"wifi": "Wi-Fiのみ",
+			"never": "しない"
+		},
 		"pushBackground": {
 			"title": "バックグラウンド通知",
 			"hint": "Ugolok を閉じていても、新しいメッセージや着信の通知を受け取れます",
@@ -151,6 +168,12 @@
 			"batteryLabel": "バッテリー制限なし",
 			"notificationsLabel": "通知が許可されています",
 			"fullScreenLabel": "通話のフルスクリーン表示が許可されています",
+			"callUnlockLabel": "指紋で通話に出る",
+			"callUnlockHint": "指紋でアプリを開き、通話に出ます。いつもの起動はパスワードのままです。",
+			"callUnlockEnrollTitle": "指紋で通話に出る",
+			"callUnlockEnrollSubtitle": "指紋を一度確認します。次の着信ではアプリのパスワードを聞きません。",
+			"callUnlockUnlockTitle": "着信",
+			"callUnlockUnlockSubtitle": "指紋を確認して応答します",
 			"runningLabel": "接続中",
 			"fixButton": "修正",
 			"lastConnectedLabel": "最終接続",
@@ -159,9 +182,86 @@
 			"autostartHint": "一部の端末（Xiaomi、Huawei、Samsung、Oppo/Realme/OnePlus、Vivo）では、バッテリー節約のためシステムがバックグラウンドアプリを終了させることがあります。通知を確実に受け取るには、メーカーの設定で Ugolok のバックグラウンド動作と自動起動を許可してください。",
 			"openAutostartButton": "自動起動の設定を開く",
 			"privacyExplanation": "通知サーバーが知るのは、メッセージや着信が届いた瞬間だけです。通常のリレーサーバーと同じです。本文も送信者も内容も一切見ることはありません。",
-			"unlockLimitation": "システムがアプリをメモリから解放していた場合、通知をタップするとパスワードの再入力が必要になります — 入力が終わる前に通話が切れることがあります。",
+			"unlockLimitation": "指紋での応答がオフで、システムがアプリをメモリから解放していると、通知は再びパスワードを求めます。入力の前に通話が切れることがあります。",
 			"onboardingToastTitle": "バックグラウンド通知",
 			"onboardingToastBody": "Ugolok を閉じていてもメッセージや着信の通知を受け取れます。タップして設定してください。"
+		},
+		"webhook": {
+			"title": "Webhook通知",
+			"hint": "「何か届いた」という短い通知を自分のURLへ送ります。自作のボット、サーバー、スマートホーム向け。Ugolokのどのバージョンでも使えます。",
+			"privacy": "URLに送られるのはイベントの事実だけです：種類（メッセージ、リクエスト、通話）、件数と時刻、チャットは匿名ラベル。本文も送信者も含みません。UgolokサーバーはWebhookのURLを知っており、「自分のメッセージでは通知しない」がオンの場合はどのメッセージがあなたのものかも分かります。信頼できるURLだけを指定してください。",
+			"loading": "読み込み中…",
+			"urlLabel": "URL（https）",
+			"urlHint": "httpsの公開アドレスのみ。保存時にサーバーがテストリクエストを送ります。URLは2xxコードで応答する必要があります。",
+			"createButton": "接続",
+			"saveButton": "URLを保存",
+			"testButton": "テスト",
+			"deleteButton": "接続解除",
+			"deleteConfirm": "Webhookの接続を解除しますか？このURLへの通知は止まります。",
+			"rotateButton": "シークレットを変更",
+			"rotateConfirm": "署名シークレットを変更しますか？古いものはすぐに無効になります。新しいものを受信側に設定してください。",
+			"reenableButton": "再度有効にする",
+			"kindsTitle": "通知する内容",
+			"kindMessages": "チャットのメッセージ",
+			"kindRequests": "リクエストと招待",
+			"kindCalls": "通話",
+			"suppressOwnLabel": "自分のメッセージでは通知しない",
+			"suppressOwnHint": "別の端末から自分で送ったメッセージでは通知されません。そのため、サーバーはあなたのメッセージを識別する鍵を受け取ります。",
+			"windowLabel": "まとめる間隔：{{sec}}秒",
+			"windowHint": "最初のイベントはすぐに届き、この間の残りは1件の通知にまとめられます。",
+			"secretTitle": "署名シークレット",
+			"secretHint": "表示されるのは今だけです。受信側に保存してください。X-Ugolok-Signatureヘッダーの検証に使います。",
+			"copyButton": "シークレットをコピー",
+			"copiedButton": "コピーしました",
+			"secretDoneButton": "シークレットを保存しました",
+			"lastOk": "最終配信：{{when}}",
+			"lastError": "最後のエラー：{{reason}}",
+			"expires": "{{date}}まで有効。Ugolokにログインすると延長されます",
+			"testOk": "URLが応答しました。正常に動作しています",
+			"testFail": "テストに失敗しました：{{reason}}",
+			"status": {
+				"active": "動作中",
+				"pending_verify": "URLがまだ受信を確認していません",
+				"disabled": "無効"
+			},
+			"disabledReason": {
+				"failures": "配信の失敗が続きました",
+				"silence": "1日間配信に成功していません"
+			},
+			"delivery": {
+				"timeout": "URLが時間内に応答しませんでした",
+				"network": "URLに接続できません",
+				"redirect": "URLがリダイレクトで応答しました",
+				"http": "URLがコード{{code}}で応答しました"
+			},
+			"errors": {
+				"generic": "うまくいきませんでした。もう一度お試しください",
+				"urlInvalid": "このURLは使えません",
+				"urlScheme": "URLは https:// で始まる必要があります",
+				"urlIp": "IPアドレスではなくホスト名を指定してください",
+				"urlInternal": "このアドレスは使えません：内部アドレスか、サーバーで禁止されています",
+				"notAWriter": "このサーバーでは、Webhookは書き込み権限のあるメンバーだけが使えます",
+				"rateLimited": "変更が多すぎます。1時間後にお試しください",
+				"unavailable": "サーバーがWebhookに対応していないか、現在接続できません",
+				"headerName": "ヘッダー名：英字・数字と - _ . ~ などの記号のみ、空白なし、64 文字まで",
+				"headerReserved": "これは予約済みのヘッダーです。別の名前（例：Authorization、X-Api-Key）を選んでください",
+				"headerValue": "値：改行を含まない ASCII 文字、1024 文字まで",
+				"headerValueRequired": "ヘッダーの値を入力してください",
+				"chatNames": "チャット名が拒否されました:使用できない文字が含まれるか、64 文字を超えています",
+				"tooManyChatNames": "名前を送るチャットが多すぎます(最大 200)",
+				"chatNamesDisabled": "チャット名はオフです。スイッチをオンにしてもう一度お試しください"
+			},
+			"authHeaderTitle": "認証ヘッダー",
+			"authHeaderHint": "任意。署名ではなくリクエストヘッダーの送信者キーで認証する受信側向けです。ヘッダーは毎回の配信とテストで、X-Ugolok-Signature 署名と一緒に送られます。値はサーバーに暗号化して保存され、再表示されません。",
+			"authHeaderNameLabel": "ヘッダー名",
+			"authHeaderValueLabel": "値（シークレット）",
+			"authHeaderValueSetPlaceholder": "設定済み — 置き換えるには新しい値を入力",
+			"authHeaderSet": "ヘッダー {{name}} を設定済み",
+			"authHeaderSaveButton": "ヘッダーを保存",
+			"authHeaderClearButton": "ヘッダーを削除",
+			"chatNamesLabel": "通知にチャット名を表示",
+			"chatNamesWarning": "連絡先とグループの名前が Ugolok のサーバーに(暗号化して)保存され、通知ごとに Webhook のアドレスへ送信されます。Webhook を受け取るサービスには、誰がいつあなたにメッセージを送ったかがわかります。メッセージ本文はこれまでどおり送信されません。",
+			"chatNamesCount": "サーバー上の名前:{{count}}"
 		}
 	},
 	"shell": {
@@ -169,7 +269,7 @@
 		"navAriaLabel": "メインメニュー",
 		"logout": "ログアウト",
 		"unreadAriaLabel": "未読: {{count}}",
-		"searchLabel": "Search chats and channels",
+		"searchLabel": "チャットとチャンネルを検索",
 		"searchPlaceholder": "Search chats and channels",
 		"discoverHeading": "いま誰がいる",
 		"discoverHintVisible": "{{time}}まで表示中",
@@ -178,14 +278,14 @@
 		"emptyTitle": "まだ何もありません",
 		"emptyBody": "リストに誰もいません。「出会い」を覗いてみましょう — そこには知り合いたい人たちがいます。",
 		"emptyAction": "出会いを開く",
-		"favoritesHeading": "Favorites",
+		"favoritesHeading": "お気に入り",
 		"peopleGroupHeading": "連絡先",
 		"peopleGroupTitle": "すべての連絡先、グループ、リクエスト",
-		"myChannelsGroupHeading": "My channels",
-		"myChannelsGroupTitle": "All my channels",
-		"subscriptionsGroupHeading": "Subscriptions",
-		"subscriptionsGroupTitle": "All subscriptions and other channels",
-		"groupAllLink": "all",
+		"myChannelsGroupHeading": "自分のチャンネル",
+		"myChannelsGroupTitle": "自分のチャンネルをすべて表示",
+		"subscriptionsGroupHeading": "登録チャンネル",
+		"subscriptionsGroupTitle": "登録チャンネルと他のチャンネルをすべて表示",
+		"groupAllLink": "すべて",
 		"openMenu": "メニューを開く",
 		"closeMenu": "メニューを閉じる",
 		"switchToLightTheme": "ライトテーマに切り替える",
@@ -200,11 +300,23 @@
 		"sectionMore": "その他",
 		"navChats": "チャット",
 		"navRequests": "申請",
-		"navNetwork": "ネットワーク"
+		"navNetwork": "ネットワーク",
+		"bottomNavAria": "主なセクション",
+		"reelAria": "その他のセクション",
+		"searchOpenAria": "検索を開く",
+		"searchBackAria": "検索を閉じる",
+		"sectionAccount": "アカウント",
+		"editProfile": "(変更)",
+		"sectionHelpChats": "ヘルプとチャット",
+		"navProblems": "問題と解決",
+		"problemsTitle": "この欄はまだ準備中です",
+		"problemsBody": "「問題と解決」チャンネルは後ほどここに表示されます。現在は使えません。",
+		"splitEmptyChat": "会話を選ぶ",
+		"splitEmptyChannel": "チャンネルを選ぶ",
+		"requestsBadgeAria": "届いた申請: {{count}}"
 	},
 	"unlock": {
 		"checking": "確認中…",
-		"immutableNotice": "ニックネームとマスターパスワードは作成後に変更できません。慎重に選んでください。",
 		"dbError": {
 			"message": "ローカルデータベースを開けませんでした。アプリの更新後、互換性のない形式のまま残っている可能性があります。",
 			"warning": "この操作を行うと、この端末上のすべてのローカルデータ（アカウント、会話、チャンネル）が削除され、再度サインインまたは登録が必要になります。",
@@ -213,22 +325,10 @@
 			"retryButton": "再試行"
 		},
 		"createGenerate": {
-			"title": "回復フレーズ",
-			"instructions": "この12個の単語を安全な場所に書き留めてください。アカウントへのアクセスを回復する唯一の方法です。",
-			"savedButton": "フレーズを保存しました",
 			"copyButton": "フレーズをコピー",
 			"copiedButton": "コピーしました"
 		},
-		"createConfirm": {
-			"title": "フレーズの確認",
-			"instructions": "保存したことを確認するため、もう一度フレーズを入力してください。",
-			"label": "回復フレーズ（スペース区切りの12単語）",
-			"mismatchError": "フレーズが一致しません。確認してもう一度お試しください。"
-		},
 		"importMnemonic": {
-			"title": "回復フレーズでサインイン",
-			"instructions": "回復フレーズを入力してください（スペース区切りの12単語）。",
-			"label": "回復フレーズ",
 			"invalidError": "回復フレーズが無効です（チェックサムの検証に失敗しました）。"
 		},
 		"importKey": {
@@ -241,16 +341,8 @@
 			"parseError": "鍵を解析できませんでした: {{message}}"
 		},
 		"advancedPassword": {
-			"title": "アカウント情報",
 			"loginLabel": "ログイン名",
-			"passwordLabel": "パスワード（{{min}}文字以上）",
 			"passwordConfirmLabel": "パスワードを再入力"
-		},
-		"done": {
-			"title": "完了",
-			"message": "完了しました！あなたの公開識別子:",
-			"quickRegisterWarning": "クイック登録: 秘密の回復フレーズは表示も保存もされていません。この端末やブラウザのストレージが失われた場合、アカウントへのアクセスを回復する手段はありません。バックアップ用のフレーズは、後で設定画面から表示できます。",
-			"continueButton": "アプリを開く"
 		},
 		"main": {
 			"navAriaLabel": "メインメニュー",
@@ -263,48 +355,32 @@
 			},
 			"loginForm": {
 				"passwordLabel": "このスペースのパスワード",
+				"deviceHint": "このパスワードは、このブラウザに保存済みのアカウントを開きます。サイトデータを消したあとは、12語で入ってください。",
 				"submitButton": "{{appName}} にサインイン",
 				"switchAccountButton": "別のアカウントを選ぶ",
 				"selectAccountError": "アカウントを選択してください。",
 				"wrongPasswordError": "パスワードが違います。"
 			},
 			"registerBox": {
-				"title": "新しいスペースを作成",
-				"subtitle": "アカウントはこの端末上にローカルで作成されます。",
-				"loginLabel": "固有のニックネームを決めてください",
-				"passwordLabel": "マスターパスワード（データの暗号化用）",
-				"submitButton": "登録する",
+				"loginLabel": "ログイン名",
+				"passwordLabel": "パスワード",
 				"loginRequiredError": "ログイン名を入力してください。",
 				"passwordTooShortError": "パスワードが短すぎます（{{min}}文字以上）。",
 				"passwordMismatchError": "パスワードが一致しません。"
 			},
-			"otherWays": {
-				"title": "その他の方法",
-				"subtitle": "上級者向け。",
-				"createWithPhrase": "回復フレーズを表示しながら作成",
-				"importMnemonic": "回復フレーズでサインイン",
-				"importKey": "鍵（nsec）でサインイン"
-			},
 			"hero": {
-				"title": "居心地のいいメッセンジャー",
-				"lead": "メッセージ、通話、チャンネル。\n電話番号も、特定のサーバーへの依存も不要です。"
+				"title": "制限なしでチャットも通話も",
+				"lead": "電話番号は不要です。この端末ではログイン名とパスワード。新しいブラウザやデータを消した後は12語が必要です。",
+				"titleBack": "おかえりなさい"
 			},
 			"footer": {
-				"tagline": "{{appName}} — プライベートなメッセンジャー。",
+				"tagline": "{{appName}} は、オープンなプロトコル Nostr 上のプライベートメッセンジャーです",
 				"alphaNotice": "アルファテスト中です。データはマスターパスワードから導出された鍵で暗号化され、この端末にローカルに保存されます。"
 			},
 			"sidebarAriaLabel": "アカウントとアクセスの管理",
 			"navTempChat": "Quick Connect",
-			"modes": {
-				"login": "ログイン",
-				"create": "作成"
-			},
 			"recentBadge": "最近",
 			"orDivider": "または",
-			"quickCard": {
-				"title": "クイック接続",
-				"subtitle": "アカウントなしの部屋 · リンクまたはコード"
-			},
 			"helpLink": "ヘルプ",
 			"logoHomeAria": "ホーム",
 			"create": {
@@ -317,7 +393,7 @@
 				"summaryChecking": "確認中…",
 				"summaryBad": "応答しないサービスあり",
 				"intro": "この端末のサービスアドレス。URL を貼るとすぐに確認が始まります。",
-				"relayLabel": "Relay",
+				"relayLabel": "リレー",
 				"blossomLabel": "Blossom",
 				"turnLabel": "TURN",
 				"relayPlaceholder": "ws://127.0.0.1:7777",
@@ -330,11 +406,14 @@
 				"latency": "応答 {{ms}} ms",
 				"hintBad": "アドレスとサービスが起動しているか確認してください",
 				"hintIdle": "URL を貼るとすぐに確認が始まります",
+				"turnAfterLogin": "ログイン後に確認します",
 				"resetDefaults": "既定のアドレスに戻す",
 				"invalidRelay": "Relay のアドレスではないようです",
 				"invalidBlossom": "Blossom のアドレスではないようです",
 				"invalidTurn": "TURN のアドレスではないようです",
-				"ariaLabel": "接続アドレス"
+				"ariaLabel": "接続アドレス",
+				"recheck": "アドレスを再確認",
+				"viaBackup": "予備のアドレス経由"
 			},
 			"accountMeta": {
 				"today": "ログイン: 今日",
@@ -346,6 +425,104 @@
 					"other": "ログイン: {{count}}日前"
 				},
 				"date": "ログイン: {{date}}"
+			},
+			"downloadLink": "ダウンロード",
+			"downloadHint": "{{platform}} 用のアプリがあります — ダウンロード",
+			"downloadHintIos": "Ugolok は iPhone のホーム画面に追加できます — 方法はこちら"
+		},
+		"start": {
+			"firstTitle": "初めて使います",
+			"firstText": "1分でアカウントを作成",
+			"haveTitle": "アカウントを持っています",
+			"haveText": "12個の単語でログイン",
+			"quickLink": "アカウントなしですぐに連絡",
+			"returning": {
+				"create": "新しいアカウントを作成",
+				"restore": "12個の単語でログイン"
+			},
+			"steps": {
+				"label": "ステップ",
+				"account": "アカウント",
+				"phrase": "12単語",
+				"check": "確認",
+				"words": "12単語",
+				"key": "鍵",
+				"login": "ログインとパスワード",
+				"done": "完了"
+			},
+			"passwordHint": "{{min}}文字以上",
+			"create": {
+				"title": "ログイン名とパスワードを決めましょう",
+				"text": "この端末でのログインに使います。電話番号は不要です。"
+			},
+			"phrase": {
+				"title": "12個の単語を保存してください",
+				"text": "アカウントの鍵です。これがあればどの端末からでもログインできます。順番どおりに書き留めてください。",
+				"warn": "この単語がないとアカウントは復元できません。私たちは保管しておらず、お手伝いもできません。",
+				"saved": "単語を保存しました"
+			},
+			"check": {
+				"title": "保存できたか確認しましょう",
+				"text": "指定された番号の単語を入力してください。",
+				"wordLabel": "{{n}}番目の単語",
+				"done": "完了してログイン",
+				"again": "単語をもう一度表示",
+				"mismatch": "単語が一致しません。メモを確認してもう一度お試しください。"
+			},
+			"restore": {
+				"title": "12個の単語を入力",
+				"text": "アカウント作成時に保存した単語です。",
+				"label": "12単語",
+				"placeholder": "単語1 単語2 単語3 …",
+				"keyLink": "鍵（nsec）でログイン",
+				"help": "単語はスペースまたは改行で区切ってください。この端末の外には送信されません。"
+			},
+			"device": {
+				"title": "この端末のログイン名とパスワード",
+				"text": "今のうちに設定しておくと、次回からすばやくログインできます。",
+				"submit": "ログイン"
+			},
+			"status": {
+				"checking": "接続を確認中…",
+				"good": "すべて正常です",
+				"slow": "接続が遅くなっています",
+				"slowHint": "メッセージは届きますが、少し遅れます",
+				"files": "ファイルと写真は利用できません",
+				"filesHint": "メッセージは使えますが、アップロードはできません",
+				"calls": "通話は利用できません",
+				"callsHint": "メッセージとファイルは使えます",
+				"bad": "サーバーに接続できません",
+				"badHint": "タップして詳細を表示"
+			},
+			"sheet": {
+				"title": "Ugolok の状態",
+				"server": "サーバー: {{host}}",
+				"messages": "メッセージ",
+				"files": "ファイルと写真",
+				"calls": "通話",
+				"okMs": "正常 · {{ms}} ms",
+				"slowMs": "遅い · {{ms}} ms",
+				"down": "利用不可",
+				"checking": "確認中…",
+				"later": "ログイン後に確認します",
+				"remeasure": "もう一度測定",
+				"otherServer": "別のサーバー…"
+			},
+			"server": {
+				"text": "サーバーのアドレスを入力すると、設定が自動で読み込まれます。",
+				"label": "サーバーのアドレス",
+				"placeholder": "chat.example.org",
+				"finding": "サーバーの設定を探しています…",
+				"foundCalls": "サーバー「{{name}}」が見つかりました：メッセージ、ファイル、通話",
+				"foundNoCalls": "サーバー「{{name}}」が見つかりました：メッセージとファイル（通話は未設定）",
+				"connect": "接続",
+				"check": "アドレスを確認",
+				"reset": "{{host}} に戻す",
+				"errEmpty": "サーバーのアドレスを入力してください",
+				"errInvalid": "サーバーのアドレスではないようです",
+				"errUnreachable": "サーバーが応答しません。アドレスと接続を確認してください。",
+				"errNotConfig": "このアドレスに Ugolok の設定（config.json）はありません。",
+				"errIncomplete": "サーバーの設定が不完全です。サービスのアドレスが足りません。"
 			}
 		}
 	},
@@ -359,7 +536,7 @@
 		"filterAria": "カテゴリで絞り込む",
 		"markAllRead": "既読にする",
 		"markOneRead": "既読にする",
-		"dueButton": "Today",
+		"dueButton": "今日",
 		"showMoreDay": "{{date}}の続きを表示",
 		"today": "今日",
 		"yesterday": "昨日",
@@ -386,7 +563,8 @@
 			"calls": "通話",
 			"moderation": "モデレーション",
 			"inbox": "リクエスト",
-			"discovery": "出会い"
+			"discovery": "出会い",
+			"files": "ファイル"
 		},
 		"category": {
 			"messages": "メッセージ",
@@ -396,10 +574,13 @@
 			"calls": "通話",
 			"moderation": "モデレーション",
 			"inbox": "未知のユーザー",
-			"discovery": "出会い"
+			"discovery": "出会い",
+			"files": "ファイル"
 		},
 		"strangerRequestTitle": "見知らぬ相手からの新しいリクエスト",
 		"strangerRequestBody": "{{username}}さんがあなたにメッセージを送りたがっています",
+		"staleWelcomeTitle": "古い鍵への招待",
+		"staleWelcomeBody": "{{username}}さんからメッセージがありますが、招待はこの端末にもうない鍵で作られています。",
 		"reportTitle": "チャンネル「{{channel}}」に新しい通報",
 		"newPostTitle": "チャンネル「{{channel}}」に新しい投稿",
 		"newCommentTitle": "チャンネル「{{channel}}」にコメント",
@@ -417,7 +598,9 @@
 		"contactAcceptedTitle": "{{username}}さんがあなたのリクエストを承認しました",
 		"contactRejectedTitle": "{{username}}さんがあなたのリクエストを拒否しました",
 		"contactCrossedTitle": "{{username}}さん — これで連絡先になりました、リクエストが一致しました",
-		"incomingCallTitle": "{{username}}さんからの着信"
+		"incomingCallTitle": "{{username}}さんからの着信",
+		"sharedFolderTitle": "フォルダ「{{folder}}」が共有されました",
+		"sharedFolderBody": "{{username}} さんからの共有フォルダです。「ファイル」にすでに表示されています。"
 	},
 	"discovery": {
 		"noOwnChannels": "まだ自分のチャンネルがありません。",
@@ -463,7 +646,6 @@
 		"emptyTitle": "今は誰もいません",
 		"emptyBody": "人はここに、自分で選んだ期間だけ表示されます。",
 		"emptyTitleSelfVisible": "今はあなただけです",
-		"emptyConfigureButton": "公開設定を開く",
 		"reportReasonLabel": "通報理由",
 		"timeRemainingBadge": "残り{{time}}",
 		"channelsHeading": "チャンネル",
@@ -541,31 +723,35 @@
 		"settings": {
 			"visibilityLabel": "公開範囲（グループ）",
 			"deleteButton": "チャンネルを削除",
-			"groupAppearance": "Appearance",
-			"groupAppearanceHint": "Name, description, rules and avatar — visible to all subscribers.",
-			"chooseAvatarButton": "Choose image",
-			"avatarHint": "Square image, up to 5 MB.",
-			"nameHint": "Shown in the channel list and header.",
-			"groupRules": "Rules",
-			"groupRulesHint": "What's allowed for channel members.",
-			"allowChatAttachmentsHint": "Members will be able to attach files and media to messages in the shared chat.",
-			"dirtyNotice": "Unsaved changes",
-			"savedNotice": "All changes saved",
-			"deleteTitle": "Delete channel",
-			"deleteExplain": "The channel will disappear for all subscribers. This is irreversible.",
-			"deleteTypeName": "Type \"{{name}}\" to confirm deletion"
+			"groupAppearance": "外観",
+			"groupAppearanceHint": "名前・説明・ルール・アバターはすべての登録者に表示されます。",
+			"chooseAvatarButton": "画像を選択",
+			"avatarHint": "正方形の画像、5 MBまで。",
+			"nameHint": "チャンネル一覧とヘッダーに表示されます。",
+			"groupRules": "ルール",
+			"groupRulesHint": "チャンネルのメンバーに許可されていること。",
+			"allowChatAttachmentsHint": "メンバーは共有チャットのメッセージにファイルやメディアを添付できます。",
+			"dirtyNotice": "未保存の変更があります",
+			"savedNotice": "すべての変更を保存しました",
+			"deleteTitle": "チャンネルを削除",
+			"deleteExplain": "チャンネルはすべての登録者から消えます。元に戻せません。",
+			"deleteTypeName": "削除するには「{{name}}」と入力してください"
 		},
 		"composer": {
 			"newPostTitle": "新しい投稿",
 			"postTextLabel": "投稿本文",
 			"attachButton": "添付",
-			"attachFromStorageButton": "From storage",
+			"attachFromStorageButton": "ストレージから",
 			"publishingButton": "公開中…",
 			"publishButton": "公開する",
 			"tooLongError": "テキストが長すぎます（上限 {{max}} 文字）",
-			"titleLabel": "Title (optional)",
+			"titleLabel": "タイトル（任意）",
 			"newPostHeading": "新規投稿",
-			"editPostHeading": "投稿を編集"
+			"editPostHeading": "投稿を編集",
+			"fullscreenEnter": "全画面に拡大",
+			"fullscreenExit": "縮小",
+			"tooLargeError": "投稿がリレーの1メッセージ（書式と添付を含め最大64 KB）に収まりません。短くしてください",
+			"sizeMeter": "投稿サイズの{{percent}}%を使用中"
 		},
 		"commentComposer": {
 			"ariaLabel": "新しいコメント",
@@ -577,7 +763,8 @@
 		"comment": {
 			"authorBadge": "投稿者",
 			"replyButton": "返信",
-			"moreActionsAria": "{{name}} へのその他の操作"
+			"moreActionsAria": "{{name}} へのその他の操作",
+			"likeAria": "いいね: {{count}}"
 		},
 		"repliesCount": {
 			"one": "{{count}} 件の返信",
@@ -599,32 +786,40 @@
 			"chat": "チャンネルチャット",
 			"moderation": "モデレーション",
 			"editChannelWithName": "チャンネル「{{name}}」を編集",
-			"settings": "Settings"
+			"settings": "設定"
 		},
 		"writePostButton": "投稿を書く",
 		"loadOlderButton": "過去の投稿を読み込む",
-		"postPageTitle": "Post",
-		"postUnavailable": "This post is unavailable.",
-		"sortNewestFirst": "newest first",
-		"moreComments": "More comments",
+		"postPageTitle": "投稿",
+		"postUnavailable": "この投稿は表示できません。",
+		"sortNewestFirst": "新しい順",
+		"moreComments": "さらにコメントを表示",
 		"feedCommentCount": "{{count}}",
-		"backToFeed": "Back to channel",
-		"updatedLabel": "updated {{date}}",
-		"aboutToggle": "About channel",
-		"channelActionsAria": "Channel actions for \"{{name}}\"",
-		"feedUnreadAria": "Unread",
-		"emptyPostsTitle": "No posts yet",
-		"emptyPostsOwnerHint": "Write your first post — it will show up in the channel feed.",
-		"emptyPostsGuestHint": "The channel owner hasn't published anything yet.",
+		"backToFeed": "チャンネルに戻る",
+		"updatedLabel": "{{date}} に更新",
+		"aboutToggle": "チャンネルについて",
+		"channelActionsAria": "チャンネル「{{name}}」の操作",
+		"feedUnreadAria": "未読",
+		"emptyPostsTitle": "まだ投稿はありません",
+		"emptyPostsOwnerHint": "最初の投稿を書きましょう。チャンネルのフィードに表示されます。",
+		"emptyPostsGuestHint": "チャンネルの管理者はまだ何も投稿していません。",
 		"kicker": {
-			"owner": "your channel",
-			"subscriber": "subscriber",
-			"available": "available"
+			"owner": "自分のチャンネル",
+			"subscriber": "登録中",
+			"available": "参加可能"
 		},
 		"reactions": {
-			"addAria": "Add reaction",
-			"pickerAria": "Reaction picker"
-		}
+			"addAria": "リアクションを追加",
+			"pickerAria": "リアクションを選択"
+		},
+		"subscribersCount": {
+			"one": "登録者 {{count}} 人",
+			"few": "登録者 {{count}} 人",
+			"many": "登録者 {{count}} 人",
+			"other": "登録者 {{count}} 人"
+		},
+		"moreDetails": "詳細",
+		"detailsAria": "{{name}} の詳細"
 	},
 	"contacts": {
 		"openChatAria": "{{name}} とのチャットを開く",
@@ -680,7 +875,9 @@
 		},
 		"groupsPrefix": "グループ：",
 		"newGroupOk": "OK",
-		"groupsIntro": "グループは人を見分けるためだけのものではありません。のちに、どのチャンネルを誰が見られるかをグループで決めます。Ugolok に公開チャンネルはなく、チャンネルは公開先に選んだ連絡先グループにだけ見えます。"
+		"groupsIntro": "グループは人を見分けるためだけのものではありません。のちに、どのチャンネルを誰が見られるかをグループで決めます。Ugolok に公開チャンネルはなく、チャンネルは公開先に選んだ連絡先グループにだけ見えます。",
+		"queuedOfflineTitle": "あとで送信されます",
+		"queuedOfflineBody": "サーバーから応答がありません。操作はキューに保存され、接続が戻り次第、自動的に送信されます。"
 	},
 	"chat": {
 		"list": {
@@ -688,6 +885,7 @@
 			"noInboxRequests": "見知らぬ相手からの新しい会話リクエストはありません。",
 			"chatsHeading": "チャット（{{count}}）",
 			"noChatsYet": "まだチャットはありません — 「{{contactsLabel}}」セクションで連絡先のニックネームから会話を開始してください。",
+			"rejoining": "この端末は、すでにある会話につながっています。履歴はここにあります。新しいメッセージは相手がオンラインになると開きます。もう一度招待する必要はありません。",
 			"unreadAria": "未読: {{count}}",
 			"composeButton": "新規作成",
 			"composeTitle": "メッセージを作成",
@@ -700,14 +898,16 @@
 				"title": "{{name}} との会話を削除しますか？",
 				"body": "この端末から会話が完全に削除されます。相手には通知されず、相手側の会話は残ります。どちらかが再びメッセージを送ると、チャットは一覧に再び表示されます。",
 				"confirm": "会話を削除"
-			}
+			},
+			"startOver": "やり直す",
+			"startOverBusy": "やり直しています…"
 		},
 		"window": {
 			"clearHistoryButton": "会話を消去",
 			"recordingStatus": "音声メッセージを録音中…",
 			"deleteRecordingButton": "録音を削除",
 			"uploadingAttachment": "添付ファイルをアップロード中…",
-			"awaitingCommitter": "会話がまだ確立されていません。相手がオンラインになり次第、メッセージが送信されます。",
+			"awaitingCommitter": "会話はまだ作成されていません。相手が会話を作成すると、メッセージが送信されます。",
 			"awaitingCommitterDurationSeconds": "(1分未満)",
 			"awaitingCommitterDurationMinutes": "({{minutes}}分)",
 			"awaitingCommitterDurationHours": "({{hours}}時間)",
@@ -718,17 +918,29 @@
 			"recordVoiceAria": "音声メッセージを録音",
 			"messageLabel": "メッセージ",
 			"loadOlderButton": "過去のメッセージを読み込む",
+			"newMessages": {
+				"one": "{{count}} 件の新しい",
+				"few": "{{count}} 件の新しい",
+				"many": "{{count}} 件の新しい",
+				"other": "{{count}} 件の新しい"
+			},
 			"noMessagesYet": "まだメッセージはありません — 最初のメッセージを書きましょう！",
 			"messageTooLong": "メッセージが長すぎます（最大 {{max}} 文字）",
 			"clearHistoryConfirm": "会話を消去しますか？ メッセージはあなた側だけで削除され、相手にはそのまま残ります。",
 			"fileKeyNotFoundError": "ファイルキーが見つかりません — ファイルがまだ完全に同期されていない可能性があります。",
 			"sendAttachmentConfirm": "ファイルは添付として送信されます — 送信後、鍵は相手に渡り、取り消せません。続けますか？",
-			"chatMenuAria": "Chat actions",
-			"searchChatMenu": "Search in chat",
-			"searchChatSoon": "Coming soon",
-			"clearHistoryMenu": "Clear history",
+			"chatMenuAria": "チャットの操作",
+			"searchChatMenu": "チャット内を検索",
+			"searchChatSoon": "近日公開",
+			"clearHistoryMenu": "履歴を消去",
 			"emojiMenuItem": "絵文字",
-			"emojiBack": "戻る"
+			"emojiBack": "戻る",
+			"awaitingCommitterResendFailed": "送信できませんでした。もう一度お試しください",
+			"awaitingOwnDevice": "このブラウザはまだ会話に接続されていません。ご自身の別の端末で Ugolok を開くと、自動的に接続されます。",
+			"recoverChat": "会話を復元",
+			"recoverChatBusy": "復元中…",
+			"recoverChatFailed": "うまくいきませんでした。もう一度お試しください",
+			"pendingInvite": "この人の招待は、この端末ではまだ開いていません。「承認」がうまくいかないときは会話をやり直してください。相手には今の鍵向けの新しい招待が届きます。"
 		},
 		"voiceMessageName": "音声メッセージ"
 	},
@@ -768,9 +980,9 @@
 		"loadingVoice": "音声メッセージを読み込み中…",
 		"downloading": "ダウンロード中…",
 		"download": "ダウンロード",
-		"saveToStorage": "Save to storage",
-		"saving": "Saving…",
-		"savedToStorage": "Saved to storage",
+		"saveToStorage": "自分のストレージに保存",
+		"saving": "保存中…",
+		"savedToStorage": "ストレージに保存しました",
 		"imageLoadError": "画像を読み込めませんでした: {{error}}",
 		"loadingImage": "画像を読み込み中…",
 		"statusDecrypting": "復号しています…",
@@ -786,18 +998,20 @@
 		"openVideoAria": "動画を開く {{name}}",
 		"openAudioAria": "音声を開く {{name}}",
 		"openAria": "添付ファイル {{name}} を開く",
-		"layoutGroup": "Attachment layout",
+		"layoutGroup": "添付ファイルのレイアウト",
 		"layoutDuo": "2",
 		"layoutTrio": "3",
 		"layoutQuad": "4",
-		"layoutHero": "Hero",
-		"layoutStack": "Stack",
-		"layoutHint": "Layout is saved in the message and shown the same way to the other person",
-		"videoBadge": "video",
+		"layoutHero": "大きく表示",
+		"layoutStack": "縦に並べる",
+		"layoutHint": "レイアウトはメッセージに保存され、相手にも同じように表示されます",
+		"captionLabel": "キャプション",
+		"captionPlaceholder": "キャプションを追加",
+		"videoBadge": "動画",
 		"moreCount": "+{{count}}",
-		"actionsMenuAria": "Message actions",
-		"downloadNamed": "Download {{name}}",
-		"saveNamed": "Save to storage {{name}}",
+		"actionsMenuAria": "メッセージの操作",
+		"downloadNamed": "{{name}} をダウンロード",
+		"saveNamed": "{{name}} を自分のストレージに保存",
 		"copyKeyMissing": "保存したコピーのキーが見つかりません。",
 		"progress": {
 			"downloading": "ダウンロード中 · {{percent}}%",
@@ -806,7 +1020,9 @@
 			"speed": "{{speed}}/秒",
 			"eta": "残り約{{sec}}秒",
 			"estimate": "約{{sec}}秒"
-		}
+		},
+		"sentShort": "送信",
+		"receivedShort": "受信"
 	},
 	"media": {
 		"buttons": {
@@ -827,9 +1043,12 @@
 			"repeatOff": "リピート: オフ",
 			"repeatAll": "リピート: 全部",
 			"repeatOne": "リピート: 1曲",
+			"shuffleOff": "シャッフル: オフ",
+			"shuffleOn": "シャッフル: オン",
 			"autoplay": "自動再生",
 			"zoomIn": "拡大",
-			"zoomOut": "縮小"
+			"zoomOut": "縮小",
+			"seek": "再生位置"
 		},
 		"classNames": {
 			"audio": "音声",
@@ -851,7 +1070,10 @@
 			"orphaned": "ここに移動しました（親フォルダが削除されました）",
 			"renamed": "名前が変更されました（同期後の名前の衝突）"
 		},
+		"uploadRetrying": "接続が切れました — {{s}} 秒後に再試行（{{n}}/{{max}} 回目）",
+		"uploadWaitingNetwork": "ネットワークなし — 復帰したら再開します",
 		"uploadFailedError": "「{{name}}」: アップロードに失敗しました（ネットワーク接続を確認してください）。",
+		"uploadFailedReason": "「{{name}}」: {{reason}}",
 		"uploadEntryError": "「{{name}}」: {{message}}",
 		"shareFailedGeneric": "フォルダの共有に失敗しました。",
 		"networkUnavailable": "ネットワークに接続できません — 後でもう一度お試しください。",
@@ -883,6 +1105,24 @@
 		"rowActionsAria": "「{{name}}」の操作",
 		"manageAccessButton": "アクセスを管理",
 		"shareButton": "共有する",
+		"sendMenu": "送信",
+		"sendDialogTitle": "「{{name}}」を送信",
+		"sendHint": "これは「共有」ではありません。このファイルの鍵は受け手に残り、あとから取り消せません。",
+		"sendSearchLabel": "名前で検索",
+		"sendSearchPlaceholder": "名前",
+		"sendChannelsHeading": "自分のチャンネル",
+		"sendContactsHeading": "連絡先",
+		"sendNoChannels": "自分のチャンネルはありません。",
+		"sendNoContacts": "連絡先はありません。",
+		"sendNoMatches": "見つかりません。",
+		"sendCaptionLabel": "キャプション",
+		"sendStatusWaiting": "待機",
+		"sendStatusSent": "送信済み",
+		"sendStatusError": "失敗",
+		"sendRetry": "再送",
+		"sendSubmit": "送信（{{count}}）",
+		"sendDoneToast": "ファイルを送信しました。",
+		"sendSizeMeter": "上限の {{percent}}%",
 		"shareDialogHint": "選択した連絡先はフォルダの内容への読み取りアクセス権を得て、以降の変更も見られるようになります。",
 		"uploading": "アップロード中…",
 		"noAccessGranted": "誰にもアクセス権がありません。",
@@ -898,37 +1138,37 @@
 		"moveManyToTrashConfirm": "{{count}} 件のオブジェクトをゴミ箱に移動しますか？",
 		"purgeConfirm": "完全に削除しますか？ この操作は取り消せません。",
 		"sharedFolderDefaultName": "共有フォルダ（{{pubkey}}）",
-		"typeAll": "All",
-		"typeImages": "Images",
-		"typeVideo": "Video",
-		"typeAudio": "Audio",
-		"typeDocs": "Documents",
-		"viewListAria": "List",
-		"viewGridAria": "Tiles",
-		"viewToggleAria": "View",
-		"playSequential": "Play all",
-		"watchSequential": "Watch all",
-		"watch": "View",
-		"clearTypeFilterAria": "Show all",
-		"typeEmpty": "No files of this type",
-		"searchPlaceholder": "Search in this folder",
-		"fileInfoTitle": "File info",
-		"fileInfoCloseAria": "Close",
+		"typeAll": "すべて",
+		"typeImages": "画像",
+		"typeVideo": "動画",
+		"typeAudio": "オーディオ",
+		"typeDocs": "ドキュメント",
+		"viewListAria": "リスト",
+		"viewGridAria": "タイル",
+		"viewToggleAria": "表示",
+		"playSequential": "すべて再生",
+		"watchSequential": "すべて見る",
+		"watch": "見る",
+		"clearTypeFilterAria": "すべて表示",
+		"typeEmpty": "この種類のファイルはありません",
+		"searchPlaceholder": "このフォルダ内を検索",
+		"fileInfoTitle": "ファイル情報",
+		"fileInfoCloseAria": "閉じる",
 		"kindPdf": "PDF",
-		"kindSheet": "Spreadsheet",
-		"kindDocument": "Document",
+		"kindSheet": "スプレッドシート",
+		"kindDocument": "ドキュメント",
 		"fileCount": {
-			"one": "{{count}} file",
-			"few": "{{count}} files",
-			"many": "{{count}} files",
-			"other": "{{count}} files"
+			"one": "{{count}} 個のファイル",
+			"few": "{{count}} 個のファイル",
+			"many": "{{count}} 個のファイル",
+			"other": "{{count}} 個のファイル"
 		},
-		"breadcrumbAria": "Path",
+		"breadcrumbAria": "パス",
 		"objectCount": {
-			"one": "{{count}} item",
-			"few": "{{count}} items",
-			"many": "{{count}} items",
-			"other": "{{count}} items"
+			"one": "{{count}} 個の項目",
+			"few": "{{count}} 個の項目",
+			"many": "{{count}} 個の項目",
+			"other": "{{count}} 個の項目"
 		},
 		"pasteInto": "貼り付け",
 		"pasteHere": "ここに貼り付け",
@@ -936,6 +1176,7 @@
 		"clipboardCut": "切り取り済み: {{count}}",
 		"freedFromServer": "サーバーから削除済み",
 		"freedOpenHint": "「{{name}}」はサーバーから容量が解放され、開けなくなりました。不要なら一覧から削除してください。",
+		"goneHidden": "「{{name}}」はサーバーにありません。ファイルを一覧から外しました。",
 		"shareProgress": "閲覧者向けにコピー中：{{done}} / {{total}} ファイル · {{percent}}% · {{name}}",
 		"shareProgressStart": "閲覧者向けにファイルを準備中…",
 		"columnPreview": "アイコン",
@@ -944,14 +1185,42 @@
 		"columnActions": "操作",
 		"columnSelect": "選択",
 		"columnSize": "サイズ",
+		"columnAdded": "追加日",
 		"columnAccess": "アクセス",
 		"kindFolder": "フォルダ",
 		"sortBy": "並べ替え：{{label}}",
+		"shareSending": "共有フォルダの閲覧者に送信中：「{{name}}」· {{percent}}%",
 		"shareSyncFailedTitle": "共有フォルダを更新できませんでした",
 		"shareSyncFailedBody": "変更は保存されましたが、共有相手にはまだ届いていません。接続を確認して、もう一度変更してください。",
 		"resyncButton": "閲覧者向けに更新",
 		"resyncHint": "フォルダはリアルタイムになりました。今後の変更は自動で閲覧者に届きます。このボタンは、以前に追加・削除した内容を一度だけ送ります。",
-		"resyncDone": "完了：閲覧者に最新の内容が届きました。"
+		"resyncDone": "完了：閲覧者に最新の内容が届きました。",
+		"lostFoundName": "復元された項目",
+		"shareDialogTitle": "フォルダ「{{name}}」を共有",
+		"receivedFrom": "{{name}} から",
+		"addedAt": "追加日: {{date}}",
+		"modifiedOriginalAt": "更新日（元ファイル）: {{date}}",
+		"sharedHubButton": "共有",
+		"sharedTabToMe": "自分宛て",
+		"sharedTabIShare": "共有中",
+		"sharedTabsAria": "共有フォルダー",
+		"sharedNewCount": {
+			"one": "新着 {{count}} 件",
+			"few": "新着 {{count}} 件",
+			"many": "新着 {{count}} 件",
+			"other": "新着 {{count}} 件"
+		},
+		"iShareEmpty": "まだフォルダーを共有していません。フォルダーのメニューから「共有」を選んでください。",
+		"sharedSince": "{{date}} から",
+		"accessSheetTitle": "{{name}} · アクセス",
+		"accessNote": "閲覧のみです。すでにファイルをダウンロードした人は、アクセスを閉じた後も手元に残ります。",
+		"accessRevokeAria": "{{name}} のアクセスを削除",
+		"accessRevokeConfirm": "{{name}} のアクセスを削除しますか？今後のフォルダーの変更は届かなくなります。ダウンロード済みのものは残ります。",
+		"accessAddPeople": "ユーザーを追加",
+		"accessSendChanges": "変更を送信",
+		"accessCloseAll": "全員のアクセスを閉じる",
+		"accessCloseAllConfirm": "「{{name}}」へのアクセスを全員に対して閉じますか？今後の変更は届かなくなります。ダウンロード済みのものは残ります。",
+		"unmountButton": "自分のリストから削除"
 	},
 	"profile": {
 		"server": {
@@ -999,6 +1268,7 @@
 		"identifierHint": "この鍵を使うと、他のユーザーがあなたを追加できます。",
 		"avatarColumnAria": "アバター",
 		"avatarNotSetAria": "アバター未設定",
+		"openAvatarAria": "アバターを開く",
 		"replaceAvatarLabel": "変更",
 		"chooseFromStorageButton": "ストレージから選択",
 		"aboutMeLegend": "自己紹介",
@@ -1015,6 +1285,8 @@
 		"menuAria": "アカウントメニュー",
 		"favAdd": "「{{name}}」をお気に入りに追加",
 		"favRemove": "「{{name}}」をお気に入りから削除",
+		"favAddChat": "チャットをお気に入りに追加",
+		"favInList": "お気に入り済み",
 		"menuJournal": "ジャーナル",
 		"keyCopied": "鍵をコピーしました",
 		"keyCopyFailed": "鍵をコピーできませんでした"
@@ -1023,14 +1295,14 @@
 		"openPhotoAria": "プロフィール写真を開く",
 		"editProfileButton": "プロフィールを編集",
 		"photoAlt": "プロフィール写真",
-		"accountMenuAria": "Account menu",
+		"accountMenuAria": "アカウントメニュー",
 		"storageMenuItem": "ファイル",
 		"menuProfile": "アバターまたは自己紹介",
-		"menuSettings": "Settings",
-		"menuTheme": "Theme",
+		"menuSettings": "設定",
+		"menuTheme": "テーマ",
 		"menuMnemonic": "鍵と復旧",
-		"menuHelp": "Help",
-		"menuDiagnostics": "Diagnostics"
+		"menuHelp": "ヘルプ",
+		"menuDiagnostics": "診断"
 	},
 	"themeStatus": {
 		"panelAria": "テーマ",
@@ -1060,8 +1332,6 @@
 		"endedWithReason": "通話が終了しました: {{reason}}",
 		"incomingAria": "着信",
 		"outgoingAria": "発信",
-		"incomingFrom": "{{name}} から着信",
-		"callingTo": "{{name}} に発信中…",
 		"connectingTo": "{{name}} に接続中…",
 		"reconnectingTitle": "再接続中…",
 		"reconnectingLong": "通話は保留中です。自動的に再開されます。",
@@ -1078,7 +1348,18 @@
 			"remoteHangup": "相手が終了しました",
 			"connectionLost": "接続が失われました",
 			"peerGone": "相手が退出しました",
-			"safetyCap": "接続を復旧できませんでした"
+			"safetyCap": "接続を復旧できませんでした",
+			"micUnavailable": "マイクがオフです"
+		},
+		"callingLabel": "発信中…",
+		"mic": {
+			"title": "マイクがオンになっていません！",
+			"denied": "ブラウザがマイクをブロックしました。サイトの設定で許可してから、もう一度発信してください。",
+			"noDevice": "マイクが見つかりません。接続を確認してから、もう一度発信してください。",
+			"busy": "マイクを開けませんでした。別のアプリが使用中の可能性があります。",
+			"unknown": "マイクがオンになっていません。接続とブラウザの許可を確認してください。",
+			"listenOnly": "マイクがオンになっていません。相手にはあなたの声が聞こえません。",
+			"indicator": "マイクオフ"
 		}
 	},
 	"moderation": {
@@ -1088,15 +1369,15 @@
 		},
 		"banConfirm": "この参加者をBANしますか？ チャンネルへのアクセスを失い、その投稿は他の人から非表示になります。この操作は取り消せません（BAN解除の機能はありません）。",
 		"markAllViewed": "すべて既読にする",
-		"statUnviewed": "unviewed",
-		"statTotal": "total",
-		"statBanned": "banned",
-		"filterUnviewed": "Unviewed ({{count}})",
-		"filterAll": "All ({{count}})",
-		"filterReports": "Reports",
-		"filterIgnores": "Ignores",
-		"emptyTitle": "Nothing here",
-		"emptyHint": "Reports and ignores from this channel's members will show up here.",
+		"statUnviewed": "未確認",
+		"statTotal": "合計",
+		"statBanned": "ブロック",
+		"filterUnviewed": "未確認（{{count}}）",
+		"filterAll": "すべて（{{count}}）",
+		"filterReports": "通報",
+		"filterIgnores": "無視",
+		"emptyTitle": "何もありません",
+		"emptyHint": "このチャンネルのメンバーによる通報と無視がここに表示されます。",
 		"newLabel": "新規",
 		"fromLabel": "通報者:",
 		"toLabel": "対象:",
@@ -1147,7 +1428,7 @@
 			"other": "{{count}}件のファイル · {{size}}"
 		},
 		"collectionMoreTile": "他{{count}}件",
-		"editButton": "Edit"
+		"editButton": "編集"
 	},
 	"recordKind": {
 		"task": "タスク",
@@ -1157,11 +1438,11 @@
 		"note": "メモ"
 	},
 	"today": {
-		"title": "Today",
-		"overdueGroup": "Overdue",
-		"todayGroup": "Today",
-		"laterGroup": "Later",
-		"empty": "No open due items."
+		"title": "今日",
+		"overdueGroup": "期限切れ",
+		"todayGroup": "今日",
+		"laterGroup": "今後",
+		"empty": "期限付きの未完了の項目はありません。"
 	},
 	"markdownToolbar": {
 		"boldAria": "太字",
@@ -1184,16 +1465,40 @@
 		"codeAria": "コード",
 		"bulletListAria": "箇条書きリスト",
 		"orderedListAria": "番号付きリスト",
-		"linkPrompt": "リンクのURLを入力してください",
-		"linkRejected": "このリンクはサポートされていません（https、http、mailto、相対アドレスのみ許可されています）"
+		"linkRejected": "このリンクは使えません。https、http、mailto のアドレスを使ってください",
+		"undoAria": "元に戻す",
+		"redoAria": "やり直す",
+		"moreAria": "その他の書式",
+		"moreTitle": "書式",
+		"toolbarAria": "書式ツールバー",
+		"imageAria": "画像",
+		"linkTitle": "リンク",
+		"linkUrlLabel": "アドレス",
+		"linkTextLabel": "テキスト",
+		"linkRemove": "解除",
+		"linkDone": "完了",
+		"room": {
+			"exit": "終了",
+			"exitAria": "静かな部屋を出る (Esc)",
+			"focusAria": "段落にフォーカス",
+			"outlineTitle": "テキストマップ",
+			"outlineEmpty": "ここに見出しが表示されます。クリックで移動できます",
+			"fillAria": "使用量",
+			"words": {
+				"one": "{{count}} 語",
+				"few": "{{count}} 語",
+				"many": "{{count}} 語",
+				"other": "{{count}} 語"
+			}
+		}
 	},
 	"channelChat": {
 		"messageLabel": "チャンネルチャットへのメッセージ",
 		"readOnlyNotice": "閲覧のみ — チャットに書き込むには登録してください。",
-		"attachFromStorageAria": "Attach file from storage",
-		"placeholder": "Write in the chat…",
-		"emptyTitle": "It's quiet here",
-		"emptyHint": "Write the first message in the channel's chat."
+		"attachFromStorageAria": "ストレージからファイルを添付",
+		"placeholder": "チャットに書き込む…",
+		"emptyTitle": "まだ静かです",
+		"emptyHint": "チャンネルのチャットに最初のメッセージを書きましょう。"
 	},
 	"filePicker": {
 		"dialogAria": "ファイル選択",
@@ -1249,6 +1554,9 @@
 		"filesDone": "ファイル — 完了",
 		"complete": "同期完了"
 	},
+	"identity": {
+		"noProfile": "プロフィールなし · {{npub}}"
+	},
 	"errors": {
 		"blossomChunkTampered": "Blossomサーバーが改ざんされたチャンク{{chunkIndex}}を返しました（ダイジェストが一致しません）",
 		"blossomManifestTampered": "Blossomサーバーが改ざんされたマニフェストを返しました（ダイジェストが一致しません）",
@@ -1284,32 +1592,34 @@
 		"pairingServerRejected": "サーバーがリクエストを拒否しました: {{status}}",
 		"postNotFound": "投稿が見つかりません",
 		"relayRejected": "relayが公開を拒否しました",
+		"noConnection": "接続がありません。何も送信されませんでした。",
+		"publishTimeout": "サーバーが時間内に送信を確認しませんでした。送信済みとしては保存されていません。",
+		"connectionLost": "接続が切れました。サーバーは送信を確認しませんでした。",
 		"selfHostedFingerprintMismatch": "サーバーの指紋がこのアドレスに以前保存されたものと異なります — サーバーがすり替えられた可能性があります",
 		"tooManyAttachments": "一度に添付できるのは最大{{max}}個のファイルです",
 		"urlNotInList": "URLがリストにありません — 先に追加してください",
-		"invalidReactionEmoji": "reaction emoji is not in the allowed set",
-		"invalidReactionTarget": "invalid reaction target type",
-		"onlyAuthorCanEditPost": "only the author can edit the post",
-		"cannotEditDeletedPost": "cannot edit a deleted post",
+		"invalidReactionEmoji": "この絵文字はリアクションに使えません",
+		"invalidReactionTarget": "リアクションの対象が不正です",
+		"onlyAuthorCanEditPost": "投稿を編集できるのは作成者だけです",
+		"cannotEditDeletedPost": "削除された投稿は編集できません",
 		"welcomeTooLargeForDeviceCount": "この相手はデバイスが多すぎて、招待を1つのメッセージで送信できません。しばらくしてからもう一度お試しください。",
+		"noLiveKeyPackage": "この連絡先には有効なデバイス鍵がありません。公開された鍵の期限が切れています。アプリを開いてもらってから、もう一度送ってください。",
+		"welcomeForRetiredKey": "この招待は古い端末の鍵で作られています。この端末では開けません。会話をやり直してください。",
+		"noKeyPackage": "この人はメッセージ用の鍵を公開していません。アプリを開いてもらってから、もう一度試してください。",
 		"blobGone": "このファイルはサーバー上に存在しません（サーバーから容量が解放された可能性があります）。",
 		"fileTooLargeForServer": "「{{name}}」は {{size}} ですが、サーバーが受け付けるのは {{max}} までです。",
 		"quotaExceeded": "「{{name}}」の空きが足りません。必要 {{need}}、空き {{free}}。",
-		"storageReadonly": "現在ストレージは読み取り専用です。新しいファイルはアップロードできませんが、アップロード済みのものは開けます。"
+		"storageReadonly": "現在ストレージは読み取り専用です。新しいファイルはアップロードできませんが、アップロード済みのものは開けます。",
+		"postTooLarge": "投稿がリレーの上限（{{maxKb}} KB）を超えています。短くしてください"
 	},
 	"quick": {
 		"anonymousNick": "Guest",
-		"exitButton": "退出",
 		"overlayAria": "Quick Connect",
 		"minimizeAria": "Minimize to sidebar",
 		"closeAria": "Close and end the call",
 		"entry": {
 			"title": "Quick Connect",
-			"lead": "A temporary room for text and voice — no registration, no key exchange beforehand. The room disappears on its own once everyone leaves.",
-			"tabsAriaLabel": "How to join",
-			"tabCreate": "Create",
-			"tabJoinLink": "By link",
-			"tabJoinPassword": "By name and password",
+			"lead": "登録なしで、今すぐ大切な人と話せます。リンクを受け取って送るだけ — 相手がタップすれば、すぐにつながります。全員が退出すると会話は消えます。",
 			"nickLabel": "Name in the room (optional)",
 			"nameLabel": "Room name",
 			"passwordLabel": "Password",
@@ -1317,49 +1627,85 @@
 			"openModeLabel": "Allow entry by name and password",
 			"openModeHintOn": "Anyone who knows the name and password can join.",
 			"openModeHintOff": "Entry is by invite link only.",
-			"createButton": "Create room",
 			"joinButton": "Join",
-			"anonymityNotice": "Entry is always anonymous, even if you're logged into the app — your main account is never revealed. The relay operator sees that the room exists and is active, but not its content."
+			"anonymityNotice": "Entry is always anonymous, even if you're logged into the app — your main account is never revealed. The relay operator sees that the room exists and is active, but not its content.",
+			"startButton": "会話を始める",
+			"advancedSummary": "その他の設定",
+			"nameOptionalLabel": "名前（任意）",
+			"passwordOptionalLabel": "パスワード（任意）",
+			"defaultRoomName": "会話",
+			"openModeNeedsBoth": "名前とパスワードで入室を許可するには、両方を設定してください。",
+			"pasteLinkAction": "リンクを貼り付ける",
+			"havePasswordAction": "名前とパスワードを持っている",
+			"backToStart": "← 戻る"
+		},
+		"inviteEntry": {
+			"title": "会話に招待されました",
+			"lead": "登録なしで、ここでチャットと音声通話ができます。",
+			"leadNamed": "「{{name}}」— 登録なしで、ここでチャットと音声通話ができます。",
+			"joinButton": "会話に参加",
+			"joining": "接続中…",
+			"notNow": "今はしない",
+			"openInApp": "このパソコンに Ugolok をインストール済みですか？アプリで開く"
 		},
 		"room": {
 			"titleFallback": "Room",
 			"participantsAriaLabel": "Participants",
 			"participantsTitle": "Participants ({{count}})",
-			"selfMarker": "you",
 			"chatPlaceholder": "Message…",
 			"sendButton": "Send",
-			"copyInviteAria": "Copy invite link",
-			"inviteHint": "ルームのリンクです。招待したい人に送ると、その人もここに参加して話せます。",
-			"inviteCopiedStatus": "Copied",
 			"inviteCopyFailedStatus": "Couldn't copy — select and copy manually",
-			"raceWarning": "Someone else created a room with the same name and password at the same time. This copy is not the primary one.",
-			"reconnectButton": "Reconnect to the primary room",
 			"inVoiceMarker": "in voice",
-			"joinVoiceButton": "Connect",
-			"leaveVoiceButton": "Disconnect",
-			"voiceSectionTitle": "Voice chat",
-			"voiceConnected": "Connected {{count}} of {{max}}",
+			"joinVoiceButton": "音声をオンにする",
+			"leaveVoiceButton": "音声から退出",
 			"voiceNoSlots": "All slots taken",
-			"voiceFreeSlots": {
-				"one": "{{count}} slot free out of {{max}}",
-				"few": "{{count}} slots free out of {{max}}",
-				"many": "{{count}} slots free out of {{max}}",
-				"other": "{{count}} slots free out of {{max}}"
-			},
 			"voiceFullError": "The room's voice part is full (maximum participants reached).",
 			"voiceMicDeniedError": "Microphone access wasn't granted. You're still in the room as a listener — chat works as usual.",
 			"voiceJoinError": "Couldn't connect to voice. Check your connection and try again — chat keeps working in the meantime.",
-			"volumeLabel": "Volume",
-			"ephemeralNotice": "Messages aren't saved or loaded on join — anyone who joins later won't see the history. A message sent right when the recipient briefly drops offline is lost for good.",
-			"edgeSilentHint": "can't hear you",
-			"edgeOpeningHint": "connecting…",
-			"edgeRecoveringHint": "reconnecting",
-			"edgeBrokenHint": "can't hear you",
-			"edgeRetryButton": "Reconnect",
-			"edgeAttemptLabel": "attempt {{n}}",
-			"turnUnavailableWarning": "Relay is unavailable; you may not be able to hear everyone",
+			"edgeOpeningHint": "接続中…",
+			"edgeBrokenHint": "あなたの声が届いていません",
+			"edgeRetryButton": "再試行",
 			"enableSoundButton": "Enable sound",
-			"emptyChat": "No messages yet. Send the first one."
+			"emptyChat": "No messages yet. Send the first one.",
+			"aloneTitle": "今はあなただけです",
+			"aloneHint": "話したい相手にリンクを送ってください。開くとすぐここに表示されます。",
+			"copyInviteButton": "リンクをコピー",
+			"shareText": "話そう — リンクをタップしてね：",
+			"peopleCount": {
+				"one": "{{count}}人",
+				"few": "{{count}}人",
+				"many": "{{count}}人",
+				"other": "{{count}}人"
+			},
+			"inVoiceCount": {
+				"one": "音声 {{count}}人",
+				"few": "音声 {{count}}人",
+				"many": "音声 {{count}}人",
+				"other": "音声 {{count}}人"
+			},
+			"subtitleAlone": "今はあなただけ",
+			"subtitleWithVoice": "{{people}} · {{voice}}",
+			"inviteButton": "招待",
+			"linkCopied": "リンクをコピーしました",
+			"minimizeAria": "ウィンドウを最小化（会話は続きます）",
+			"endButton": "終了",
+			"endConfirmTitle": "会話を終了しますか？",
+			"endConfirmText": "メッセージは消え、元に戻せません。",
+			"endConfirmYes": "終了",
+			"endConfirmStay": "残る",
+			"noticeRace": "同じ瞬間に誰かが同じ会話を始めました。みんなと一緒にいるには、メインの会話に移ってください。",
+			"noticeRaceAction": "移動",
+			"noticeOffline": "接続が切れました。戻り次第メッセージが届きます。",
+			"noticeConnecting": "会話に接続しています…",
+			"noticeRelayVoice": "一部の参加者に声が届かない可能性があります：相手のネットワークが接続を妨げています。",
+			"ephemeralShort": "メッセージはどこにも保存されません。",
+			"ephemeralMore": "後から入った人には見えません。",
+			"selfName": "あなた",
+			"sendLinkButton": "リンクを送る",
+			"joiningVoice": "接続中…",
+			"micButton": "マイク",
+			"micOffButton": "マイクオフ",
+			"noticeAudioBlocked": "ブラウザが相手の音声をブロックしています。"
 		},
 		"errors": {
 			"createFailed": "Couldn't create the room. Check your connection and try again.",
@@ -1403,14 +1749,20 @@
 		"metrics": {
 			"ms": "{{n}} ms",
 			"noAnswer": "応答なし",
+			"noAnswerWithin": "{{s}} 秒以内に応答なし",
 			"unknown": "不明",
 			"relays": "最速リレー · {{total}}件中{{online}}件がオンライン",
 			"deviceOf": "端末上の使用量（全{{total}}中）",
 			"ofTotal": "{{total}}中{{used}}",
 			"deviceNoQuota": "端末上の使用量",
-			"storageUnknown": "—",
-			"storageServerHint": "ファイルサーバー上の使用量",
-			"problems": "要対応"
+			"problems": "要対応",
+			"titleLink": "接続",
+			"titleServices": "サービス",
+			"titleDevice": "容量",
+			"titleProblems": "注意",
+			"servicesOk": "{{total}} 中 {{ok}}",
+			"openJournal": "ログ ›",
+			"openJournalAria": "状態ログを開く：{{area}}"
 		},
 		"engine": {
 			"crypto": "暗号処理",
@@ -1424,19 +1776,278 @@
 			"transport": "リレーと同期"
 		},
 		"trace": {
-			"title": "Call tracing",
-			"hint": "Detailed record of call events (ICE, TURN, signaling) — for diagnosing dropped calls. No message content or private keys are recorded.",
-			"enable": "Start recording",
-			"recording": "Recording",
-			"notRecording": "Not recording",
-			"recordsCount": "Records: {{count}}",
-			"recordsEmpty": "No records yet",
+			"title": "通話トレース",
+			"hint": "通話イベント（ICE、TURN、シグナリング）の詳細な記録で、切断の診断に使います。メッセージの内容や秘密鍵は記録されません。",
+			"enable": "記録を開始",
+			"recording": "記録中",
+			"notRecording": "記録していません",
+			"recordsCount": "記録数: {{count}}",
+			"recordsEmpty": "まだ記録はありません",
 			"period": "{{from}} — {{to}}",
-			"download": "Download file",
-			"copy": "Copy to clipboard",
-			"copied": "Copied",
-			"share": "Share",
-			"clear": "Clear recording"
+			"download": "ファイルをダウンロード",
+			"downloadChain": "通知と通話の記録をダウンロード",
+			"chainHint": "端末側の通話と通知の判断記録は常に残ります。通話トレースをオンにする必要はありません。",
+			"copy": "クリップボードにコピー",
+			"copied": "コピーしました",
+			"share": "共有",
+			"clear": "記録を消去",
+			"disable": "記録を停止"
+		},
+		"selfCheck": {
+			"eventIdVector": "validateEventId: 既知のテストベクタが不合格",
+			"eventIdTamper": "validateEventId: 内容の改ざんを検出できませんでした",
+			"mergeIdempotent": "mergeEvent: 冪等性が崩れています",
+			"lwwTiebreak": "lwwWinner: id による同点判定が誤っています",
+			"enqueueMissing": "enqueue: listPending にエントリがありません",
+			"markSentPending": "markSent: エントリがまだ listPending にあります",
+			"nip06Priv": "mnemonicToPrivateKey: NIP-06 テストベクタが一致しません (privKey)",
+			"nip06Pub": "getPublicKey: NIP-06 テストベクタが一致しません (pubKey)",
+			"masterSecret": "deriveMasterSecret: 結果が決定的ではありません",
+			"dbKeyLength": "deriveDbKey: 鍵の長さが不正です",
+			"opaqueDTag": "opaqueDTag: チェック不合格",
+			"keystoreRoundtrip": "キーストア: 復号した鍵が元の鍵と一致しません",
+			"signVerify": "sign/verify: 正しいイベントが検証に失敗しました",
+			"verifyTamper": "verify: 改ざんを検出できませんでした",
+			"nip44Roundtrip": "nip44: 往復の結果が一致しません",
+			"nip59Kind": "nip59: ラップが kind 1059 ではありません",
+			"nip59Unwrap": "nip59: アンラップ結果が一致しません",
+			"batchVerify": "batchVerify: 結果が不正です {{results}}",
+			"fileCrypto": "file-crypto: 復号したファイルがバイト単位で一致しません",
+			"connTimeout": "接続が時間内に期待した状態になりませんでした（現在: 「{{state}}」）",
+			"relayRejected": "relay が公開を拒否しました（アドレスがホワイトリストにない？）",
+			"bootstrapCount": "初期読み込みで見つかったイベントは期待した 2 件中 {{found}} 件",
+			"syncNotConfirmed": "同期が relay に追いついたことを確認できませんでした",
+			"okNip06": "NIP-06 テストベクタ",
+			"okKeys": "鍵の導出とキーストア",
+			"okWorker": "batchVerify（ワーカー）、ファイル暗号化"
+		},
+		"status": {
+			"checking": "確認中…",
+			"okDetail": "OK（{{detail}}）",
+			"error": "エラー: {{message}}",
+			"unsupported": "非対応",
+			"skippedDev": "スキップ（開発ビルド）",
+			"nativeShell": "対象外（ネイティブアプリ）",
+			"dbOpen": "開いています（テーブル数: {{count}}）",
+			"swState": {
+				"active": "有効",
+				"installing": "インストール中",
+				"waiting": "待機中"
+			},
+			"swNotRegistered": "未登録",
+			"swRegistered": "登録済み（{{state}}）",
+			"cacheReady": "{{name}}、キャッシュ済みファイル: {{count}}",
+			"cacheEmpty": "キャッシュ {{name}} は作成済みですが空です",
+			"cacheTimeout": "キャッシュが時間内に作成されませんでした",
+			"notRun": "未実行",
+			"connecting": "接続中…",
+			"publishing": "プロフィールとリレー一覧を公開中…",
+			"bootstrap": "初回読み込み中…",
+			"syncing": "同期中…",
+			"transportOk": "OK（リレー {{relay}}、読み込んだイベント: {{added}}、同期を確認）"
+		},
+		"units": {
+			"b": "B",
+			"kb": "KB",
+			"mb": "MB",
+			"gb": "GB"
+		},
+		"delivery": {
+			"title": "メッセージ配信",
+			"hint": "ダイレクトメッセージの送受信手順の記録とキューのスナップショットです。メッセージが止まった原因を調べるためのもので、本文は記録されません。",
+			"download": "ログをダウンロード",
+			"snapshot": "状態スナップショット（JSON）",
+			"undeliverable": {
+				"one": "{{count}} 件のメッセージが配信されませんでした（一度も成功しないままバッファが期限切れ）。詳細は状態スナップショットにあります。",
+				"few": "{{count}} 件のメッセージが配信されませんでした（一度も成功しないままバッファが期限切れ）。詳細は状態スナップショットにあります。",
+				"many": "{{count}} 件のメッセージが配信されませんでした（一度も成功しないままバッファが期限切れ）。詳細は状態スナップショットにあります。",
+				"other": "{{count}} 件のメッセージが配信されませんでした（一度も成功しないままバッファが期限切れ）。詳細は状態スナップショットにあります。"
+			}
+		},
+		"copyReportDone": "レポートをコピーしました",
+		"copyReportFailed": "コピーできませんでした",
+		"connStatus": "状態: {{status}}",
+		"transport": {
+			"offline": "オフライン",
+			"switching": "リレーを切り替え中",
+			"connecting": "接続中",
+			"reconnecting": "接続が切れました。再接続中",
+			"logging-in": "サインイン中",
+			"login-interrupted": "サインインが中断されました。自動で再試行します",
+			"syncing": "同期中",
+			"sending": "オンライン、キューを送信中",
+			"online": "オンライン"
+		},
+		"bootLogAt": "+{{s}} 秒",
+		"tabsAria": "診断のセクション",
+		"tabs": {
+			"overview": "概要",
+			"journal": "状態ログ"
+		},
+		"journal": {
+			"now": "現在",
+			"zone": "現地時刻、{{zone}}",
+			"empty": "まだ遷移はありません。何か変化すると表示されます。",
+			"filterAria": "表示するステートマシン",
+			"all": "すべて",
+			"notChecked": "未確認",
+			"noPeers": "接続中の相手はいません",
+			"entries": {
+				"one": "{{count}} 件の遷移",
+				"few": "{{count}} 件の遷移",
+				"many": "{{count}} 件の遷移",
+				"other": "{{count}} 件の遷移"
+			},
+			"peers": {
+				"one": "相手 {{count}} 人",
+				"few": "相手 {{count}} 人",
+				"many": "相手 {{count}} 人",
+				"other": "相手 {{count}} 人"
+			},
+			"source": {
+				"relay": "リレー",
+				"login": "サインイン",
+				"outbox": "キュー",
+				"status": "総合",
+				"health": "サービス"
+			},
+			"state": {
+				"relay": {
+					"disconnected": "未接続",
+					"switching": "切り替え中",
+					"connecting": "接続中",
+					"connected": "接続済み",
+					"reconnecting": "再接続中"
+				},
+				"login": {
+					"locked": "未サインイン",
+					"logging-in": "サインイン中",
+					"ready": "サインイン済み",
+					"login-interrupted": "中断"
+				},
+				"outbox": {
+					"idle": "待機中",
+					"sending": "送信中",
+					"waiting-for-connection": "接続待ち"
+				},
+				"health": {
+					"checking": "確認中",
+					"ok": "正常",
+					"bad": "応答なし"
+				},
+				"quick": {
+					"opening": "接続中",
+					"live": "音声通話中",
+					"recovering": "回復中",
+					"broken": "切断",
+					"closed": "終了",
+					"quiet": "表示なし",
+					"connecting": "「接続中…」",
+					"lost": "「あなたの声が届いていません」"
+				}
+			},
+			"why": {
+				"relay": {
+					"attach": "リレーへの新しい接続",
+					"switch": "リレーの変更または再サインイン",
+					"stop": "サインアウト",
+					"up": "リレーが応答しました",
+					"down": "接続が切れました。再試行します",
+					"closed": "ソケットが閉じられました（{{code}}）",
+					"closedMeaning": "ソケットが閉じられました（{{code}}: {{meaning}}）"
+				},
+				"login": {
+					"begin": "サインインを開始",
+					"ready": "サインイン完了",
+					"failed": "サインインが完了しませんでした（切断またはリレー無応答）",
+					"resume": "接続が回復しました。サインインを続行します",
+					"reset": "セッションをリセット",
+					"failedTimeout": "サインインが完了しませんでした — リレーが時間内に応答しませんでした",
+					"failedNetwork": "サインインが完了しませんでした — リレーとの接続が切れました",
+					"failedError": "サインインが完了しませんでした — エラー（詳細はレポート）"
+				},
+				"outbox": {
+					"sending": "キューを送信中",
+					"waiting": "接続なし。待機中（送信回数は消費しません）",
+					"linkUp": "接続が回復しました。送信します",
+					"done": "キューの処理が完了",
+					"stop": "セッションをリセット"
+				},
+				"health": {
+					"ok": "{{ms}} ms で応答",
+					"bad": "何度か続けて応答がありません",
+					"checking": "再確認中"
+				},
+				"quick": {
+					"live": "音声が届いています",
+					"recovering": "相手との接続が弱まっています。回復中",
+					"broken": "接続が切れました。少し待って再接続します",
+					"reopen": "再接続中（{{count}} 回目）",
+					"retry": "「再試行」が押されました",
+					"closed": "相手が退出したか通話が終了しました",
+					"view": {
+						"quiet": "参加者一覧の表示なし",
+						"connecting": "参加者一覧に「接続中…」",
+						"lost": "参加者一覧に「あなたの声が届いていません」と「再試行」"
+					}
+				}
+			},
+			"closeCode": {
+				"c1000": "通常の切断",
+				"c1001": "サーバーまたはタブが終了",
+				"c1006": "正常に閉じずに切断（ネットワーク）",
+				"c1008": "リレーのポリシーで拒否",
+				"c1011": "サーバーエラー"
+			}
+		},
+		"serverStorage": "ファイルサーバー上",
+		"advancedSummary": "詳細設定",
+		"routes": {
+			"title": "リレーのアドレス",
+			"hint": "まずメインのアドレスを試し、応答がなければ予備のアドレスに切り替えます。",
+			"viaPrimary": "メインのアドレスで接続中",
+			"viaBackup": "予備のアドレスで接続中",
+			"notConnected": "現在は接続されていません",
+			"primary": "メイン",
+			"backup": "予備",
+			"state": {
+				"active": "使用中",
+				"ok": "動作中",
+				"cooldown": "失敗のため一時停止",
+				"failed": "最近失敗",
+				"unknown": "未確認"
+			},
+			"checkAll": "すべてのアドレスを確認",
+			"resetMemory": "記憶したアドレスを消去",
+			"noReply": "応答なし"
+		},
+		"config": {
+			"title": "設定",
+			"hint": "サーバー接続の設定です。電子署名で検証されています。",
+			"status": {
+				"ok": "署名を確認しました",
+				"stale": "署名の期限切れ（猶予期間中）",
+				"error": "更新できなかったため、保存済みのコピーを使っています",
+				"unsigned": "署名なしのファイル（移行モード）",
+				"none": "設定を受信していません"
+			},
+			"source": {
+				"label": "取得元",
+				"origin": "このサイト",
+				"mirror": "ミラー",
+				"cache": "保存済みのコピー",
+				"seed": "アプリに内蔵",
+				"flat": "署名なしのサイトのファイル",
+				"none": "なし"
+			},
+			"version": "バージョン",
+			"issued": "発行日",
+			"expires": "有効期限",
+			"key": "鍵",
+			"clockHint": "端末の時計がずれているようです。日付と時刻を確認してください。",
+			"restartNote": "新しい設定は再起動後に反映されます。",
+			"refresh": "設定を更新",
+			"refreshing": "更新中…"
 		}
 	},
 	"storage": {
@@ -1573,7 +2184,84 @@
 			"uploading": "添付ファイルをアップロード中 · {{percent}}%",
 			"publishing": "公開中…",
 			"sending": "送信中…",
-			"saving": "保存中…"
+			"saving": "保存中…",
+			"preparing": "準備中… · {{percent}}%",
+			"sendingBytes": "送信中 {{done}} / {{total}}",
+			"finishing": "仕上げ中…"
 		}
+	},
+	"download": {
+		"title": "Ugolok をダウンロード",
+		"versionLine": "バージョン {{version}}（{{date}}）",
+		"unavailable": "このサーバーのインストールファイルはまだ公開されていません。Ugolok はブラウザでそのまま使えます。スマホやパソコンに追加する方法は下をご覧ください。",
+		"filesMissing": "このシステム用のファイルはまだ公開されていません。ブラウザで Ugolok を開いてください。インストールなしで使えます。",
+		"forYourDevice": "お使いの端末向け",
+		"otherSystems": "ほかのシステム",
+		"checksumTitle": "ファイルを確認（SHA-256）",
+		"checksumHint": "ファイルが改ざんされていないか確かめるには、SHA-256 の値をここに表示されたものと比べてください。",
+		"button": {
+			"android": "Android 版をダウンロード · {{size}}",
+			"windows": "Windows 版をダウンロード · {{size}}",
+			"macos": "Mac 版をダウンロード · {{size}}",
+			"linuxAppImage": "AppImage · {{size}}",
+			"linuxDeb": ".deb パッケージ · {{size}}"
+		},
+		"platform": {
+			"android": {
+				"title": "Android",
+				"note": "APK ファイルです。Ugolok は Google Play にないため、直接インストールします。",
+				"step1": "「ダウンロード」をタップし、完了するまで待ちます。",
+				"step2": "通知または「ダウンロード」フォルダからファイルを開きます。",
+				"step3": "確認された場合は、このソースからのインストールを許可して「インストール」をタップします。Google Play プロテクトが不明なアプリと警告したら「インストールする」を選びます。"
+			},
+			"windows": {
+				"title": "Windows",
+				"note": "Windows 10 / 11（64 ビット）。",
+				"step1": "インストーラーをダウンロードして実行します。",
+				"step2": "「Windows によって PC が保護されました」と出たら「詳細情報」→「実行」をクリックします。有料の署名がないプログラムには必ず表示されます。",
+				"step3": "インストーラーの手順に従います。Ugolok がスタートメニューに表示されます。"
+			},
+			"macos": {
+				"title": "Mac",
+				"note": "Apple シリコン搭載の Mac（M1 以降）専用です。",
+				"step1": "ファイルを開き、Ugolok を「アプリケーション」にドラッグします。",
+				"step2": "初回起動時に開発元を確認できないと表示されたら「完了」をクリックします。",
+				"step3": "「システム設定」→「プライバシーとセキュリティ」を開き、下までスクロールして「このまま開く」をクリックします。"
+			},
+			"linux": {
+				"title": "Linux",
+				"note": "64 ビット（x86_64）。",
+				"step1": "AppImage：ファイルの実行を許可（プロパティ →「プログラムとして実行を許可」または chmod +x）してから開きます。",
+				"step2": "Debian・Ubuntu など：sudo apt install ./ファイル名.deb でインストールします"
+			},
+			"ios": {
+				"title": "iPhone と iPad",
+				"note": "専用アプリはありません。Ugolok は Safari で動き、普通のアイコンのようにホーム画面に追加できます。",
+				"step1": "Safari で {{site}} を開きます。",
+				"step2": "共有ボタン（上向き矢印の四角）をタップします。",
+				"step3": "「ホーム画面に追加」を選び、「追加」をタップします。"
+			},
+			"web": {
+				"title": "ブラウザで",
+				"note": "Chrome・Edge・Firefox・Safari でインストールなしで使えます。パソコンでもスマホでも。",
+				"installButton": "ブラウザからインストール",
+				"step1": "{{site}} を開くだけ。インストールは不要です。",
+				"step2": "アイコンが欲しい場合：Chrome や Edge で ⋮ メニューから「アプリをインストール」（スマホでは「ホーム画面に追加」）を選びます。"
+			}
+		}
+	},
+	"bootLog": {
+		"start": "起動、ビルド {{hash}}",
+		"dbOpen": "データベースを開きました（スキーマ {{schema}}）",
+		"swRegistered": "オフラインモード準備完了（Service Worker 登録済み）",
+		"keysDecrypted": "鍵を復号しました",
+		"relayConnected": "リレー: 接続しました",
+		"relayLost": "リレー: 接続が切れました",
+		"syncDone": "同期が完了しました",
+		"turnNoCreds": "TURN: 認証情報がないため通話は STUN のみ",
+		"syncNoEose": "同期: リレーが {{ms}} ms 以内に応答しませんでした。追いついたものとみなします",
+		"bootstrapNoEose": "初回読み込み: リレーが {{ms}} ms 以内に応答しませんでした。受信済みのイベント（{{count}}）で続行します",
+		"configLoadFailed": "プラットフォーム設定を読み込めなかったため既定値を使用します: {{message}}",
+		"resumeSourcesFailed": "「接続が戻った」通知を登録できませんでした: {{message}}"
 	}
 }

@@ -114,11 +114,11 @@ test("liveChildCount: длина живых детей папки", () => {
 	assert.equal(liveChildCount(null, "root"), 0);
 });
 
-test("MediaButtons по-прежнему зовёт onOpen с чипа (чат/канал не ломаем)", () => {
+test("MediaSlices в режиме onOpen по-прежнему зовёт onOpen с чипа (пост/карточка не ломаем)", () => {
 	const src = readFileSync(
-		join(dirname(fileURLToPath(import.meta.url)), "../src/ui/components/media/media-buttons.jsx"),
+		join(dirname(fileURLToPath(import.meta.url)), "../src/ui/components/media/media-slices.jsx"),
 		"utf8",
 	);
 	assert.match(src, /onClick=\{\(\) => onOpen\(cls\)\}/);
-	assert.match(src, /export default function MediaButtons/);
+	assert.match(src, /export default function MediaSlices/);
 });

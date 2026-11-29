@@ -20,7 +20,7 @@
 // не в скоупе этого этапа, при необходимости — отдельное решение.
 import { getManifest, getRange } from "../../files/content.js";
 import { resolveReadServers } from "../../files/servers.js";
-import { registerPlayerFile, unregisterPlayerFile } from "../../files/player-bridge.js";
+import { registerPlayerFile, unregisterPlayerFile, filesContentSrc } from "../../files/player-bridge.js";
 import { resolveImageOverlayUrl } from "../image-preview.js";
 import { putPlaintextBytes } from "../plaintext-cache.js";
 import { recordControllerCheck } from "../perf-trace.js";
@@ -100,6 +100,16 @@ export async function decryptWholeFileToBlobUrl(ref, { serverUrl, fetchImpl, onP
 }
 
 export async function acquireMediaUrl(ref, { serverUrl, fetchImpl, rasterAdapters, onProgress, useFilesContentBridge } = {}) {
+	// Аватар профиля — уже готовый data: или https:, не зашифрованный файл.
+	// Ранний выход до resolveReadServers/getManifest: иначе просмотрщик
+	// пытается расшифровать картинку и падает.
+	if (ref?.sourceKind === "url" && typeof ref.url === "string" && ref.url) {
+		const cachedDirect = handles.get(ref.digest);
+		if (cachedDirect) return cachedDirect;
+		const direct = Promise.resolve({ kind: "direct", url: ref.url, src: ref.url });
+		handles.set(ref.digest, direct);
+		return direct;
+	}
 	const cached = handles.get(ref.digest);
 	if (cached) {
 		const handle = await cached;
@@ -161,7 +171,7 @@ export async function acquireMediaUrl(ref, { serverUrl, fetchImpl, rasterAdapter
 			return { kind: "object-url", url, src: url };
 		}
 		registerPlayerFile(ref.digest, { manifest, fileKey: ref.key, serverUrl, fetchImpl });
-		const src = `/files-content/${ref.digest}`;
+		const src = filesContentSrc(ref.digest);
 		return { kind: "bridge", src, url: src, manifest, fileKey: ref.key, serverUrl, fetchImpl };
 	})();
 
@@ -184,6 +194,8 @@ export async function releaseMediaUrlHandle(digest) {
 		const handle = await pending;
 		if (handle.kind === "bridge") unregisterPlayerFile(digest);
 		else if (handle.kind === "object-url") URL.revokeObjectURL(handle.url);
+		// kind "direct" — data:/https: аватара. URL создан не здесь, revoke
+		// погасил бы ту же картинку в настройках.
 		// Э2.1 — platform-media: релиз делегирован адаптеру (web.js/capacitor.js/
 		// tauri.js сами знают, как освобождать то, что вернул getPlayableSource —
 		// URL.revokeObjectURL сегодня, возможно удаление временного файла в Э2.2).

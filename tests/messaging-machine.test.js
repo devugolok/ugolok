@@ -7,6 +7,7 @@ const EVENTS = ["ESTABLISHED", "SEND", "ACK", "READ", "FAIL", "RETRY", "DISCARD"
 
 const VALID = new Set([
 	"queued:ESTABLISHED",
+	"queued:FAIL",
 	"created:SEND",
 	"sending:ACK",
 	"sending:FAIL",
@@ -15,8 +16,9 @@ const VALID = new Set([
 	"failed:DISCARD",
 ]);
 
-test("TECH.md §9.1 + Этап 1 (MESSAGE-DELIVERY-TZ.md, З1.2) — ровно 7 валидных переходов, буквально как в спецификации", () => {
+test("TECH.md §9.1 + Этап 1 (MESSAGE-DELIVERY-TZ.md, З1.2) — валидные переходы, буквально как в спецификации", () => {
 	assert.equal(transitionMessage("queued", "ESTABLISHED"), "sending");
+	assert.equal(transitionMessage("queued", "FAIL"), "failed");
 	assert.equal(transitionMessage("created", "SEND"), "sending");
 	assert.equal(transitionMessage("sending", "ACK"), "sent");
 	assert.equal(transitionMessage("sending", "FAIL"), "failed");
@@ -40,8 +42,8 @@ test("исчерпывающий перебор всех 49 пар (state,event)
 			}
 		}
 	}
-	assert.equal(validCount, 7);
-	assert.equal(invalidCount, 42);
+	assert.equal(validCount, 8);
+	assert.equal(invalidCount, 41);
 });
 
 test("read и discarded — финальные состояния, без исходящих переходов вообще", () => {

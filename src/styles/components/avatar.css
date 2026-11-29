@@ -1,0 +1,40 @@
+/* Аватар: фото или первая буква имени в круге (ui/components/avatar.jsx).
+   Размер — модификатор шкалы --avatar-* (minimal.css). Без модификатора
+   размер берётся из публичной --avatar-size, её выставляет раскладка
+   вокруг (карточка человека подгоняет аватар под свою колонку).
+   Буква — 0.4 размера: на любом шаге шкалы одна пропорция. */
+.avatar {
+	--_size: var(--avatar-size, var(--avatar-m));
+	display: inline-grid;
+	place-items: center;
+	flex: none;
+	inline-size: var(--_size);
+	block-size: var(--_size);
+	border-radius: var(--radius-pill);
+	overflow: hidden;
+	object-fit: cover;
+	background-color: var(--surface-raised);
+	color: var(--muted);
+	font-size: calc(var(--_size) * 0.4);
+	font-weight: var(--weight-medium);
+	line-height: 1;
+	user-select: none;
+}
+.avatar--xs {
+	--_size: var(--avatar-xs);
+}
+.avatar--s {
+	--_size: var(--avatar-s);
+}
+.avatar--m {
+	--_size: var(--avatar-m);
+}
+.avatar--l {
+	--_size: var(--avatar-l);
+}
+.avatar--xl {
+	--_size: var(--avatar-xl);
+}
+.avatar--preview {
+	cursor: pointer;
+}

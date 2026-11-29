@@ -1,11 +1,13 @@
+import CountBadge from "./count-badge.jsx";
 import { useState, useEffect, useId } from "preact/hooks";
+import { formatUntil } from "../format-until.js";
 import { currentUser, privKeySig, dbKeySig } from "../signals/auth.js";
 import { publish, fetchProfiles } from "../signals/transport.js";
 import { messagingActivity } from "../signals/chats.js";
 import { contacts, profiles, ensureProfilesFetched, ownDiscoveryVisible, discoveryProfiles, incomingRequests } from "../signals/contacts.js";
 import { place, openChat, openChannel, openSearch, closeSearch, goTo } from "../signals/place.js";
 import { roomsScreenActive, roomsMinimized } from "../signals/rooms.js";
-import { activeRoomSummary } from "../screens/quick.jsx";
+import { activeRoomSummary } from "../screens/quick/index.jsx";
 import { listConversations } from "../../domain/messaging/chat-activity.js";
 import { listOwnedChannels, listSubscribedChannels } from "../../domain/content/channel.js";
 import { loadPinned, pinChannel, unpinChannel, pinPerson, unpinPerson } from "../../domain/contacts/pinned.js";
@@ -17,10 +19,9 @@ import {
 	refreshUnreadChannelsCount,
 } from "../signals/notifications.js";
 import { useDetailsMenu } from "../hooks/use-details-menu.js";
-import { shortPubkey } from "../format.js";
+import { personLabel } from "../person-label.js";
 import ChannelAvatarThumb from "./channel-avatar-thumb.jsx";
 import BracketCount from "./bracket-count.jsx";
-import AddContactModal from "./add-contact-modal.jsx";
 import IconMagnifyingGlass from "../icons/magnifying-glass.jsx";
 import IconCross from "../icons/cross.jsx";
 import IconStar from "../icons/star.jsx";
@@ -35,6 +36,7 @@ import IconHash from "../icons/hash.jsx";
 import IconFolder from "../icons/folder.jsx";
 import { loadDiscoverySettings } from "../../domain/discovery/discovery.js";
 import { t, currentLocale } from "../signals/i18n.js";
+import Avatar from "./avatar.jsx";
 
 // Редизайн интерфейса, этап 10.2 (CONTRACTS.md) — "Люди" здесь это
 // ПЕРЕПИСКИ (listConversations, этап 5) ДОПОЛНЕННЫЕ остальными контактами
@@ -42,26 +44,14 @@ import { t, currentLocale } from "../signals/i18n.js";
 // отображаются, а должно отображаться хотя бы несколько контактов"; пустой
 // список конверсий на свежем аккаунте не должен означать пустую группу),
 // НЕ полный экран управления контактами (группы/заявки — по-прежнему
-// только на "Люди", REDESIGN-SPEC.md). Буква — фолбэк, когда реальной
-// картинки нет (профиля не расшифровать/канал без аватара).
-function initial(name) {
-	return (name || "?").trim().charAt(0).toUpperCase() || "?";
-}
+// только на "Люди", REDESIGN-SPEC.md).
 
 // profile.picture — уже готовый URL из kind:0 (публичные метаданные, не
 // зашифрованное вложение канала) — тот же приём, что ContactIdentity
 // (contacts.jsx). Каналы — отдельный ChannelAvatarThumb (зашифрованный
 // дескриптор, нужны расшифровка+скачивание, см. этот компонент).
 function PersonAvatar({ pubkey, name }) {
-	const picture = profiles.value[pubkey]?.picture;
-	if (picture) {
-		return <img src={picture} alt="" class="stream-ava" />;
-	}
-	return (
-		<span class="stream-ava bar" aria-hidden="true" style={{ "--align": "center", justifyContent: "center" }}>
-			{initial(name)}
-		</span>
-	);
+	return <Avatar src={profiles.value[pubkey]?.picture} name={name} size="s" />;
 }
 
 // Избранное (ASIDE-REDESIGN/SIDEBAR-SPEC-2.md, этап 3) — было текстовым
@@ -84,10 +74,10 @@ function FavToggle({ pinned, onToggle, label }) {
 // active (ASIDE-REDESIGN/SIDEBAR-SPEC.md, этап 4) — строка текущего места
 // (place.value, сравнение в NavGroups): без неё в списке из тридцати
 // переписок/каналов не видно, где находишься. .bar, не .row — строка
-// никогда не переносится (длинное имя обрезается .stream__name).
+// никогда не переносится (длинное имя обрезается .nav-item__label).
 //
 // unread (этап 3) — точка на аватаре, число НЕ показываем (пользователь:
-// счётчик в строке отнимает у имени четверть ширины панели). .stream-ava
+// счётчик в строке отнимает у имени четверть ширины панели). аватар
 // иногда рендерится как <img> (PersonAvatar с реальным фото) — у img не
 // бывает дочерних узлов, поэтому .ava-dot кладём не ВНУТРЬ аватара
 // (ТЗ-2 §5.2 предполагало именно так), а в тонкую позиционирующую обёртку
@@ -95,13 +85,13 @@ function FavToggle({ pinned, onToggle, label }) {
 // DOM.
 function StreamItem({ avatar, name, onOpen, active, pinned, onTogglePin, pinLabel, unread = 0 }) {
 	return (
-		<li class={`stream-row bar${active ? " is-active" : ""}${unread > 0 ? " has-unread" : ""}`} style={{ "--gap": "0", "--align": "center" }}>
-			<button type="button" class="stream bar grow" style={{ "--gap": "var(--space-2xs)", "--align": "center" }} onClick={onOpen}>
-				<span style={{ position: "relative", display: "inline-flex", flex: "none" }}>
+		<li class="stream-row">
+			<button type="button" class={`nav-item${unread > 0 ? " nav-item--unread" : ""}`} aria-current={active ? "page" : undefined} onClick={onOpen}>
+				<span class="nav-item__ava">
 					{avatar}
-					{unread > 0 && <span class="ava-dot" aria-hidden="true" />}
+					{unread > 0 && <span class="ava-dot dot dot--ring" aria-hidden="true" />}
 				</span>
-				<span class="stream__name">{name}</span>
+				<span class="nav-item__label">{name}</span>
 			</button>
 			<FavToggle pinned={pinned} onToggle={onTogglePin} label={pinLabel} />
 		</li>
@@ -111,19 +101,20 @@ function StreamItem({ avatar, name, onOpen, active, pinned, onTogglePin, pinLabe
 // Пункт главного меню (макет ggQHr.jpg): иконка, подпись, необязательная
 // вторая строка-пояснение, бейдж-счётчик и метка «живого» состояния (открытая
 // комната / включённая видимость в «Знакомствах»). Пустой/нулевой badge не рисуется.
+// badge — число или сигнал: сигнал читает только сам бейдж, меню при новом сообщении не перерисовывается.
 function DrawerLink({ icon: Icon, label, hint, active, badge = 0, count = null, live = false, onClick }) {
 	return (
-		<button type="button" class={"drawer-link" + (active ? " is-active" : "") + (live ? " is-live" : "")} aria-current={active ? "page" : undefined} onClick={onClick}>
-			<Icon class="icon drawer-link__icon" aria-hidden="true" />
-			<span class="drawer-link__text">
-				<span class="drawer-link__label">
+		<button type="button" class={live ? "nav-item nav-item--live" : "nav-item"} aria-current={active ? "page" : undefined} onClick={onClick}>
+			<Icon class="icon nav-item__icon" aria-hidden="true" />
+			<span class="nav-item__text">
+				<span class="nav-item__label">
 					{label}
-					{count != null && <BracketCount class="drawer-link__count" value={count} />}
+					{count != null && <BracketCount value={count} />}
 				</span>
-				{hint && <small class="drawer-link__hint">{hint}</small>}
+				{hint && <small class="t-hint">{hint}</small>}
 			</span>
-			{live && <span class="drawer-link__live" aria-hidden="true" />}
-			{badge > 0 && <span class="chat-row__badge">{badge}</span>}
+			{live && <span class="dot dot--good nav-item__live" aria-hidden="true" />}
+			<CountBadge count={badge} />
 		</button>
 	);
 }
@@ -135,9 +126,6 @@ export default function NavGroups({ unreadJournalCount }) {
 	const searchId = useId();
 
 	const [query, setQuery] = useState("");
-	// Пользователь (item 2) — "Добавить контакт" открывает модальное окно с
-	// формой заявки, а не отдельный экран (см. AddContactModal).
-	const [showAddContact, setShowAddContact] = useState(false);
 
 	// Вход на экран поиска — поле показывает зафиксированный запрос
 	// (SEARCH-SPEC.md §3.7). Дальше это снова обычное локальное поле:
@@ -207,7 +195,7 @@ export default function NavGroups({ unreadJournalCount }) {
 	const allChannels = [...owned, ...subscribed];
 	const channelName = (id) => allChannels.find((c) => c.id === id)?.name || null;
 	const channelByIdMap = new Map(allChannels.map((c) => [c.id, c]));
-	const personName = (pubkey) => profiles.value[pubkey]?.name || shortPubkey(pubkey);
+	const personName = (pubkey) => personLabel(pubkey, profiles.value[pubkey]).text;
 
 	const matches = (name) => !query.trim() || name.toLowerCase().includes(query.trim().toLowerCase());
 
@@ -230,9 +218,9 @@ export default function NavGroups({ unreadJournalCount }) {
 				<label class="visually-hidden" for={searchId}>
 					{t("shell.searchLabel")}
 				</label>
-				<div class="file-search-field row" style={{ "--gap": "var(--space-2xs)", "--align": "center" }}>
+				<div class="search">
 					<IconMagnifyingGlass aria-hidden="true" />
-					<input id={searchId} type="search" placeholder={t("shell.searchPlaceholder")} value={query} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={handleSearchKeyDown} />
+					<input id={searchId} type="search" class="search__input" placeholder={t("shell.searchPlaceholder")} value={query} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={handleSearchKeyDown} />
 					{/* Живой фидбек: после запуска поиска это поле молча "висит" с
 					    зафиксированным запросом, и не каждый догадается про Escape
 					    или кнопку "Назад" на самом экране результатов. Явная кнопка
@@ -240,7 +228,7 @@ export default function NavGroups({ unreadJournalCount }) {
 					    самое заметное место. Возвращает на экран, с которого искали
 					    (closeSearch, place.js), не жёстко в Журнал. */}
 					{place.value.kind === "search" && (
-						<button type="button" class="icon-btn" aria-label={t("search.closeAria")} onClick={closeSearch}>
+						<button type="button" class="icon-btn search__clear" aria-label={t("search.closeAria")} onClick={closeSearch}>
 							<IconCross aria-hidden="true" />
 						</button>
 					)}
@@ -266,10 +254,9 @@ export default function NavGroups({ unreadJournalCount }) {
 			<div class="pane__body stack scroller grow" style={{ "--gap": "var(--space-s)" }}>
 				<nav class="drawer-nav stack" aria-label={t("shell.navAriaLabel")}>
 					<p class="drawer-section">{t("shell.sectionTalk")}</p>
-					<DrawerLink icon={IconChatBubble} label={t("shell.navChats")} active={place.value.kind === "chat"} badge={unreadMessagesCount.value} onClick={() => openChat(null)} />
+					<DrawerLink icon={IconChatBubble} label={t("shell.navChats")} active={place.value.kind === "chat"} badge={unreadMessagesCount} onClick={() => openChat(null)} />
 					<DrawerLink icon={IconActivityLog} label={t("nav.journal")} active={place.value.kind === "journal"} badge={unreadJournalCount} onClick={() => goTo({ kind: "journal" })} />
 					<DrawerLink icon={IconPerson} label={t("nav.contacts")} active={place.value.kind === "people" && place.value.section !== "requests"} onClick={() => goTo({ kind: "people" })} />
-					<DrawerLink icon={IconPersonAdd} label={t("shell.addContact")} onClick={() => setShowAddContact(true)} />
 					<DrawerLink
 						icon={IconPersonAdd}
 						label={t("shell.navRequests")}
@@ -286,7 +273,7 @@ export default function NavGroups({ unreadJournalCount }) {
 						count={discoveryProfiles.value.length}
 						hint={
 							ownDiscoveryVisible.value && ownVisibleUntil > 0
-								? t("shell.discoverHintVisible", { time: new Date(ownVisibleUntil * 1000).toLocaleTimeString(currentLocale.value, { hour: "2-digit", minute: "2-digit" }) })
+								? t("shell.discoverHintVisible", { time: formatUntil(ownVisibleUntil * 1000, currentLocale.value) })
 								: t("shell.discoverHintHidden")
 						}
 						active={place.value.kind === "discovery"}
@@ -306,7 +293,7 @@ export default function NavGroups({ unreadJournalCount }) {
 							{favoriteChannels.map((c) => (
 								<StreamItem
 									key={`fc-${c.id}`}
-									avatar={<ChannelAvatarThumb channel={channelByIdMap.get(c.id) ?? c} small />}
+									avatar={<ChannelAvatarThumb channel={channelByIdMap.get(c.id) ?? c} size="s" />}
 									name={c.name}
 									onOpen={() => openChannel(c.id)}
 									active={isChannelActive(c.id)}
@@ -334,7 +321,6 @@ export default function NavGroups({ unreadJournalCount }) {
 				)}
 
 			</div>
-			{showAddContact && <AddContactModal onClose={() => setShowAddContact(false)} />}
 		</>
 	);
 }

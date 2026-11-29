@@ -42,7 +42,7 @@ test("happy caller: IDLE -> OUTGOING_RINGING -> CONNECTING -> CONNECTED", () => 
 	assert.equal(r.state.polite, true); // ALICE < BOB
 	assert.ok(r.state.sessionId, "sessionId сгенерирован");
 	assert.deepEqual(names(r.commands), ["ACQUIRE_MIC", "CREATE_OFFER", "START_TIMER", "EMIT"]);
-	assert.deepEqual(findCmd(r.commands, "START_TIMER"), { type: "START_TIMER", name: "ring", ms: 30000 });
+	assert.deepEqual(findCmd(r.commands, "START_TIMER"), { type: "START_TIMER", name: "ring", ms: 60000 });
 	s = r.state;
 	const sid = s.sessionId;
 
@@ -558,4 +558,12 @@ test("trickle ICE: LOCAL_ICE/REMOTE_ICE в OUTGOING_RINGING остаются в 
 	r = reduce(s, { type: "REMOTE_ICE", sessionId: SID, candidate: "cand-2" });
 	assert.equal(r.state.name, "OUTGOING_RINGING");
 	assert.deepEqual(r.commands, [{ type: "ADD_ICE", candidate: "cand-2" }]);
+});
+
+test("P5: два reduce USER_PLACE_CALL с одним sessionId совпадают", () => {
+	const event = { type: "USER_PLACE_CALL", peerPubkey: BOB, myPubkey: ALICE, sessionId: "fixed-session" };
+	const a = reduce(idle(), event);
+	const b = reduce(idle(), event);
+	assert.equal(a.state.sessionId, "fixed-session");
+	assert.deepEqual(a, b);
 });

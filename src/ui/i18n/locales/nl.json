@@ -75,7 +75,8 @@
 			"terracotta": "Terracotta",
 			"steel": "Staal",
 			"sand": "Zand",
-			"ink": "Inkt"
+			"ink": "Inkt",
+			"coffee": "Koffie"
 		},
 		"notificationsTitle": "Meldingen",
 		"enableNotifications": "Meldingen inschakelen",
@@ -130,6 +131,15 @@
 			"light": "Licht",
 			"dark": "Donker"
 		},
+		"homeLabel": "Startpagina",
+		"homeHint": "Wat meteen na het aanmelden opent. Het journaal blijft achter de bel.",
+		"home": {
+			"chat": "Chats",
+			"channels": "Mijn kanalen",
+			"subscriptions": "Abonnementen",
+			"storage": "Bestanden",
+			"discovery": "Wie is er"
+		},
 		"otherSectionTitle": "Overig",
 		"contactExceptions": "Uitzonderingen voor afzonderlijke contacten · {{count}}",
 		"channelExceptions": "Uitzonderingen voor afzonderlijke kanalen · {{count}}",
@@ -143,6 +153,13 @@
 		"perfLogManualHint": "Klembord niet beschikbaar — selecteer en kopieer handmatig",
 		"sendReadReceiptsLabel": "Leesbevestigingen sturen",
 		"sendReadReceiptsHint": "Je contact ziet dat je de chat hebt geopend. Afleverbevestigingen gaan nog steeds mee — ze betekenen alleen dat het bericht dit apparaat heeft bereikt.",
+		"autoDownloadLabel": "Bijlagen op de achtergrond downloaden",
+		"autoDownloadHint": "Bijlagen van de geopende chat of het geopende kanaal worden vooraf gedownload terwijl je op andere schermen bent, zodat ze daarna meteen openen.",
+		"autoDownload": {
+			"always": "Altijd",
+			"wifi": "Alleen wifi",
+			"never": "Nooit"
+		},
 		"pushBackground": {
 			"title": "Meldingen op de achtergrond",
 			"hint": "Ontvang meldingen van nieuwe berichten en oproepen, ook als Ugolok gesloten is",
@@ -151,6 +168,12 @@
 			"batteryLabel": "Geen batterijbeperkingen",
 			"notificationsLabel": "Meldingen toegestaan",
 			"fullScreenLabel": "Volledig scherm voor oproepen toegestaan",
+			"callUnlockLabel": "Oproepen beantwoorden met vingerafdruk",
+			"callUnlockHint": "De vingerafdruk opent de app en neemt op. Het wachtwoord blijft voor normaal aanmelden.",
+			"callUnlockEnrollTitle": "Oproepen beantwoorden met vingerafdruk",
+			"callUnlockEnrollSubtitle": "Bevestig je vingerafdruk één keer. Het volgende gesprek vraagt niet om het app-wachtwoord.",
+			"callUnlockUnlockTitle": "Inkomend gesprek",
+			"callUnlockUnlockSubtitle": "Bevestig je vingerafdruk om op te nemen",
 			"runningLabel": "Verbinding actief",
 			"fixButton": "Oplossen",
 			"lastConnectedLabel": "Laatste verbinding",
@@ -159,9 +182,86 @@
 			"autostartHint": "Op sommige telefoons (Xiaomi, Huawei, Samsung, Oppo/Realme/OnePlus, Vivo) sluit het systeem zelf achtergrond-apps af om de batterij te sparen. Sta Ugolok toe om op de achtergrond te draaien en automatisch te starten in de instellingen van de fabrikant, zodat meldingen betrouwbaar aankomen.",
 			"openAutostartButton": "Instellingen voor automatisch starten openen",
 			"privacyExplanation": "De meldingenserver weet alleen het moment waarop een bericht of oproep binnenkomt — net als een gewone relayserver. Hij ziet nooit de tekst, de afzender of de inhoud.",
-			"unlockLimitation": "Als het systeem de app uit het geheugen heeft verwijderd, moet u bij het aantikken van een melding opnieuw uw wachtwoord invoeren — een oproep kan eindigen voordat u klaar bent met typen.",
+			"unlockLimitation": "Als beantwoorden met vingerafdruk uit staat en het systeem de app heeft verwijderd, vraagt een melding opnieuw het wachtwoord — het gesprek kan eerder eindigen.",
 			"onboardingToastTitle": "Meldingen op de achtergrond",
 			"onboardingToastBody": "Ontvang meldingen van berichten en oproepen, ook als Ugolok gesloten is. Tik om in te stellen."
+		},
+		"webhook": {
+			"title": "Webhook",
+			"hint": "Een korte melding ‘er is iets binnengekomen’ naar je eigen URL — voor je bot, server of slimme huis. Werkt in elke versie van Ugolok.",
+			"privacy": "Naar de URL gaat alleen het feit van een gebeurtenis: type (bericht, verzoek, oproep), hoeveel en wanneer, met chats als anonieme labels. Geen tekst en geen afzender. De Ugolok-server kent je webhook-URL en, als ‘Niet wekken voor mijn eigen berichten’ aan staat, welke berichten van jou zijn. Gebruik alleen een URL die je vertrouwt.",
+			"loading": "Laden…",
+			"urlLabel": "URL (https)",
+			"urlHint": "Alleen https en een openbaar adres. Bij opslaan stuurt de server een testverzoek — de URL moet antwoorden met een 2xx-code.",
+			"createButton": "Verbinden",
+			"saveButton": "URL opslaan",
+			"testButton": "Testen",
+			"deleteButton": "Ontkoppelen",
+			"deleteConfirm": "Webhook ontkoppelen? Meldingen naar deze URL stoppen.",
+			"rotateButton": "Geheim wijzigen",
+			"rotateConfirm": "Ondertekeningsgeheim wijzigen? Het oude werkt meteen niet meer — zet het nieuwe in je ontvanger.",
+			"reenableButton": "Opnieuw inschakelen",
+			"kindsTitle": "Melden bij",
+			"kindMessages": "Chatberichten",
+			"kindRequests": "Verzoeken en uitnodigingen",
+			"kindCalls": "Oproepen",
+			"suppressOwnLabel": "Niet wekken voor mijn eigen berichten",
+			"suppressOwnHint": "Berichten die je vanaf een ander apparaat stuurt, geven geen melding. Daarvoor krijgt de server een sleutel die jouw berichten herkent.",
+			"windowLabel": "Bundelen: {{sec}} s",
+			"windowHint": "De eerste gebeurtenis komt meteen, de rest in deze tijd als één melding.",
+			"secretTitle": "Ondertekeningsgeheim",
+			"secretHint": "Wordt alleen nu getoond. Bewaar het in je ontvanger: daarmee wordt de header X-Ugolok-Signature gecontroleerd.",
+			"copyButton": "Geheim kopiëren",
+			"copiedButton": "Gekopieerd",
+			"secretDoneButton": "Ik heb het geheim bewaard",
+			"lastOk": "Laatste levering: {{when}}",
+			"lastError": "Laatste fout: {{reason}}",
+			"expires": "Geldig tot {{date}}, wordt verlengd als je inlogt in Ugolok",
+			"testOk": "De URL antwoordde — alles werkt",
+			"testFail": "Test mislukt: {{reason}}",
+			"status": {
+				"active": "Actief",
+				"pending_verify": "De URL heeft de ontvangst nog niet bevestigd",
+				"disabled": "Uitgeschakeld"
+			},
+			"disabledReason": {
+				"failures": "te veel mislukte leveringen achter elkaar",
+				"silence": "een dag zonder geslaagde levering"
+			},
+			"delivery": {
+				"timeout": "de URL antwoordde niet op tijd",
+				"network": "de URL is onbereikbaar",
+				"redirect": "de URL antwoordde met een omleiding",
+				"http": "de URL antwoordde met code {{code}}"
+			},
+			"errors": {
+				"generic": "Dat lukte niet — probeer het opnieuw",
+				"urlInvalid": "Deze URL is niet bruikbaar",
+				"urlScheme": "De URL moet beginnen met https://",
+				"urlIp": "Gebruik een hostnaam, geen IP-adres",
+				"urlInternal": "Dit adres mag niet: het is intern of geblokkeerd op de server",
+				"notAWriter": "Op deze server zijn webhooks alleen voor leden met schrijfrechten",
+				"rateLimited": "Te veel wijzigingen — probeer het over een uur opnieuw",
+				"unavailable": "De server ondersteunt geen webhooks of is nu onbereikbaar",
+				"headerName": "Headernaam: Latijnse letters, cijfers en tekens zoals - _ . ~, zonder spaties, max. 64 tekens",
+				"headerReserved": "Deze header is gereserveerd — kies een andere naam, bijv. Authorization of X-Api-Key",
+				"headerValue": "Waarde: gewone ASCII-tekens zonder regeleinden, max. 1024 tekens",
+				"headerValueRequired": "Vul de waarde van de header in",
+				"chatNames": "Chatnamen geweigerd: ongeldige tekens of langer dan 64 tekens",
+				"tooManyChatNames": "Te veel chats om namen voor te sturen — maximaal 200",
+				"chatNamesDisabled": "Chatnamen staan uit — zet de schakelaar aan en probeer het opnieuw"
+			},
+			"authHeaderTitle": "Autorisatieheader",
+			"authHeaderHint": "Optioneel. Voor ontvangers die een afzendersleutel in een requestheader controleren in plaats van de handtekening. De header wordt bij elke bezorging en test meegestuurd, naast de handtekening X-Ugolok-Signature. De waarde wordt versleuteld op de server bewaard en nooit meer getoond.",
+			"authHeaderNameLabel": "Headernaam",
+			"authHeaderValueLabel": "Waarde (geheim)",
+			"authHeaderValueSetPlaceholder": "Ingesteld — typ een nieuwe om te vervangen",
+			"authHeaderSet": "Header {{name}} is ingesteld",
+			"authHeaderSaveButton": "Header opslaan",
+			"authHeaderClearButton": "Header verwijderen",
+			"chatNamesLabel": "Chatnaam tonen in meldingen",
+			"chatNamesWarning": "De namen van je contacten en groepen worden (versleuteld) op de Ugolok-server opgeslagen en met elke melding naar het webhookadres gestuurd. De dienst die de webhook ontvangt, ziet wie je wanneer berichten stuurt. Berichttekst wordt nog steeds nooit verstuurd.",
+			"chatNamesCount": "Namen op de server: {{count}}"
 		}
 	},
 	"shell": {
@@ -169,7 +269,7 @@
 		"navAriaLabel": "Hoofdmenu",
 		"logout": "Uitloggen",
 		"unreadAriaLabel": "ongelezen: {{count}}",
-		"searchLabel": "Search chats and channels",
+		"searchLabel": "Zoeken in chats en kanalen",
 		"searchPlaceholder": "Search chats and channels",
 		"discoverHeading": "Wie is er",
 		"discoverHintVisible": "Zichtbaar tot {{time}}",
@@ -178,14 +278,14 @@
 		"emptyTitle": "Nog leeg",
 		"emptyBody": "Niemand in je lijst. Kijk bij „Ontdekken“ — daar zijn mensen die open staan om kennis te maken.",
 		"emptyAction": "Ontdekken openen",
-		"favoritesHeading": "Favorites",
+		"favoritesHeading": "Favorieten",
 		"peopleGroupHeading": "Contacten",
 		"peopleGroupTitle": "Alle contacten, groepen en verzoeken",
-		"myChannelsGroupHeading": "My channels",
-		"myChannelsGroupTitle": "All my channels",
-		"subscriptionsGroupHeading": "Subscriptions",
-		"subscriptionsGroupTitle": "All subscriptions and other channels",
-		"groupAllLink": "all",
+		"myChannelsGroupHeading": "Mijn kanalen",
+		"myChannelsGroupTitle": "Al mijn kanalen",
+		"subscriptionsGroupHeading": "Abonnementen",
+		"subscriptionsGroupTitle": "Alle abonnementen en andere kanalen",
+		"groupAllLink": "alle",
 		"openMenu": "Menu openen",
 		"closeMenu": "Menu sluiten",
 		"switchToLightTheme": "Overschakelen naar licht thema",
@@ -200,11 +300,23 @@
 		"sectionMore": "Meer",
 		"navChats": "Chats",
 		"navRequests": "Verzoeken",
-		"navNetwork": "Netwerk"
+		"navNetwork": "Netwerk",
+		"bottomNavAria": "Hoofdonderdelen",
+		"reelAria": "Meer onderdelen",
+		"searchOpenAria": "Zoeken openen",
+		"searchBackAria": "Zoeken sluiten",
+		"sectionAccount": "Accountgegevens",
+		"editProfile": "(wijzigen)",
+		"sectionHelpChats": "Hulp en chats",
+		"navProblems": "Problemen en oplossingen",
+		"problemsTitle": "Dit onderdeel wordt nog voorbereid",
+		"problemsBody": "Het kanaal Problemen en oplossingen verschijnt hier later. Het is nog niet beschikbaar.",
+		"splitEmptyChat": "Kies een gesprek",
+		"splitEmptyChannel": "Kies een kanaal",
+		"requestsBadgeAria": "Binnenkomende verzoeken: {{count}}"
 	},
 	"unlock": {
 		"checking": "Bezig met controleren…",
-		"immutableNotice": "Bijnaam en hoofdwachtwoord kunnen na het aanmaken niet meer worden gewijzigd — kies zorgvuldig.",
 		"dbError": {
 			"message": "Kan de lokale database niet openen — deze is mogelijk in een onverenigbaar formaat achtergebleven na een app-update.",
 			"warning": "Hierdoor worden alle lokale gegevens op dit apparaat gewist (accounts, gesprekken, kanalen) en moet je opnieuw inloggen of registreren.",
@@ -213,22 +325,10 @@
 			"retryButton": "Opnieuw proberen"
 		},
 		"createGenerate": {
-			"title": "Herstelzin",
-			"instructions": "Schrijf deze 12 woorden op een veilige plek op. Dit is de enige manier om toegang tot je account te herstellen.",
-			"savedButton": "Ik heb de zin opgeslagen",
 			"copyButton": "Zin kopiëren",
 			"copiedButton": "Gekopieerd"
 		},
-		"createConfirm": {
-			"title": "Zin bevestigen",
-			"instructions": "Voer de zin nogmaals in om te bevestigen dat je hem hebt opgeslagen.",
-			"label": "Herstelzin (12 woorden gescheiden door spaties)",
-			"mismatchError": "De zin komt niet overeen. Controleer hem en probeer het opnieuw."
-		},
 		"importMnemonic": {
-			"title": "Inloggen met herstelzin",
-			"instructions": "Voer je herstelzin in (12 woorden gescheiden door spaties).",
-			"label": "Herstelzin",
 			"invalidError": "Ongeldige herstelzin (checksumcontrole mislukt)."
 		},
 		"importKey": {
@@ -241,16 +341,8 @@
 			"parseError": "Kon de sleutel niet herkennen: {{message}}"
 		},
 		"advancedPassword": {
-			"title": "Accountgegevens",
 			"loginLabel": "Login",
-			"passwordLabel": "Wachtwoord (minstens {{min}} tekens)",
 			"passwordConfirmLabel": "Herhaal wachtwoord"
-		},
-		"done": {
-			"title": "Klaar",
-			"message": "Klaar! Je publieke identifier:",
-			"quickRegisterWarning": "Snelle registratie: je geheime herstelzin is niet getoond of ergens opgeslagen. Als dit apparaat of de browseropslag verloren gaat, is er geen manier om toegang tot je account te herstellen. Je kunt de zin later in de instellingen tonen voor een back-up.",
-			"continueButton": "Naar de app"
 		},
 		"main": {
 			"navAriaLabel": "Hoofdmenu",
@@ -263,48 +355,32 @@
 			},
 			"loginForm": {
 				"passwordLabel": "Wachtwoord voor deze ruimte",
+				"deviceHint": "Dit wachtwoord opent een account dat al in deze browser staat. Na het wissen van de sitegegevens logt u in met uw 12 woorden.",
 				"submitButton": "Inloggen bij {{appName}}",
 				"switchAccountButton": "Ander account kiezen",
 				"selectAccountError": "Kies een account.",
 				"wrongPasswordError": "Onjuist wachtwoord."
 			},
 			"registerBox": {
-				"title": "Nieuwe ruimte aanmaken",
-				"subtitle": "Het account wordt lokaal op dit apparaat aangemaakt.",
-				"loginLabel": "Kies een unieke bijnaam",
-				"passwordLabel": "Hoofdwachtwoord (voor het versleutelen van je gegevens)",
-				"submitButton": "Registreren",
+				"loginLabel": "Inlognaam",
+				"passwordLabel": "Wachtwoord",
 				"loginRequiredError": "Voer een login in.",
 				"passwordTooShortError": "Het wachtwoord is te kort (minstens {{min}} tekens).",
 				"passwordMismatchError": "De wachtwoorden komen niet overeen."
 			},
-			"otherWays": {
-				"title": "Andere manieren",
-				"subtitle": "Voor gevorderde gebruikers.",
-				"createWithPhrase": "Aanmaken met weergave van de herstelzin",
-				"importMnemonic": "Inloggen met herstelzin",
-				"importKey": "Inloggen met een sleutel (nsec)"
-			},
 			"hero": {
-				"title": "Een gezellige messenger",
-				"lead": "Berichten, gesprekken en kanalen.\nZonder telefoonnummer en zonder afhankelijkheid van één server."
+				"title": "Chat en bel zonder grenzen",
+				"lead": "Geen telefoonnummer. Op dit apparaat een login en wachtwoord. Een nieuwe browser of gewiste gegevens hebben de 12 woorden nodig.",
+				"titleBack": "Welkom terug"
 			},
 			"footer": {
-				"tagline": "{{appName}} — een privémessenger.",
+				"tagline": "{{appName}} is een privémessenger op het open Nostr-protocol",
 				"alphaNotice": "Alfatest. Gegevens worden versleuteld met een sleutel afgeleid van je hoofdwachtwoord en lokaal op dit apparaat opgeslagen."
 			},
 			"sidebarAriaLabel": "Accounts en toegang beheren",
 			"navTempChat": "Quick Connect",
-			"modes": {
-				"login": "Inloggen",
-				"create": "Aanmaken"
-			},
 			"recentBadge": "recent",
 			"orDivider": "of",
-			"quickCard": {
-				"title": "Snelle verbinding",
-				"subtitle": "Kamer zonder account · via link of code"
-			},
 			"helpLink": "Help",
 			"logoHomeAria": "Home",
 			"create": {
@@ -330,11 +406,14 @@
 				"latency": "reactie {{ms}} ms",
 				"hintBad": "controleer het adres en of de dienst draait",
 				"hintIdle": "plak een URL — de controle start meteen",
+				"turnAfterLogin": "wordt gecontroleerd na het inloggen",
 				"resetDefaults": "Standaardadressen herstellen",
 				"invalidRelay": "dit lijkt geen Relay-adres",
 				"invalidBlossom": "dit lijkt geen Blossom-adres",
 				"invalidTurn": "dit lijkt geen TURN-adres",
-				"ariaLabel": "Verbindingsadressen"
+				"ariaLabel": "Verbindingsadressen",
+				"recheck": "Adressen opnieuw controleren",
+				"viaBackup": "via reserveadres"
 			},
 			"accountMeta": {
 				"today": "aanmelding: vandaag",
@@ -346,6 +425,104 @@
 					"other": "aanmelding: {{count}} dagen geleden"
 				},
 				"date": "aanmelding: {{date}}"
+			},
+			"downloadLink": "Downloaden",
+			"downloadHint": "Er is een app voor {{platform}} — downloaden",
+			"downloadHintIos": "Je kunt Ugolok op het beginscherm van je iPhone zetten — zo werkt het"
+		},
+		"start": {
+			"firstTitle": "Ik ben hier voor het eerst",
+			"firstText": "Maak in een minuut een account",
+			"haveTitle": "Ik heb al een account",
+			"haveText": "Log in met je 12 woorden",
+			"quickLink": "Snel chatten zonder account",
+			"returning": {
+				"create": "Nieuw account maken",
+				"restore": "Inloggen met 12 woorden"
+			},
+			"steps": {
+				"label": "Stappen",
+				"account": "Account",
+				"phrase": "12 woorden",
+				"check": "Controle",
+				"words": "12 woorden",
+				"key": "Sleutel",
+				"login": "Login en wachtwoord",
+				"done": "gedaan"
+			},
+			"passwordHint": "Minstens {{min}} tekens",
+			"create": {
+				"title": "Kies een login en wachtwoord",
+				"text": "Daarmee log je in op dit apparaat. Geen telefoonnummer nodig."
+			},
+			"phrase": {
+				"title": "Bewaar je 12 woorden",
+				"text": "Dit is de sleutel van je account: daarmee log je in vanaf elk apparaat. Schrijf de woorden op in volgorde.",
+				"warn": "Zonder deze woorden kan het account niet worden hersteld: wij bewaren ze niet en kunnen niet helpen.",
+				"saved": "Ik heb de woorden bewaard"
+			},
+			"check": {
+				"title": "Even controleren of je ze hebt bewaard",
+				"text": "Vul de woorden op de aangegeven posities in.",
+				"wordLabel": "Woord nr. {{n}}",
+				"done": "Klaar, inloggen",
+				"again": "Woorden opnieuw tonen",
+				"mismatch": "De woorden komen niet overeen. Controleer je notities en probeer opnieuw."
+			},
+			"restore": {
+				"title": "Voer je 12 woorden in",
+				"text": "De woorden die je bij het aanmaken van je account hebt bewaard.",
+				"label": "12 woorden",
+				"placeholder": "woord1 woord2 woord3 …",
+				"keyLink": "Inloggen met sleutel (nsec)",
+				"help": "Scheid de woorden met spaties of nieuwe regels. Ze verlaten dit apparaat nooit."
+			},
+			"device": {
+				"title": "Login en wachtwoord voor dit apparaat",
+				"text": "Stel ze nu in: de volgende keer log je sneller in.",
+				"submit": "Inloggen"
+			},
+			"status": {
+				"checking": "Verbinding controleren…",
+				"good": "Alles werkt",
+				"slow": "De verbinding is traag",
+				"slowHint": "Berichten komen aan, maar niet direct",
+				"files": "Bestanden en foto's zijn niet beschikbaar",
+				"filesHint": "Berichten werken, uploads niet",
+				"calls": "Bellen is niet beschikbaar",
+				"callsHint": "Berichten en bestanden werken",
+				"bad": "Server niet bereikbaar",
+				"badHint": "Tik voor details"
+			},
+			"sheet": {
+				"title": "Status van Ugolok",
+				"server": "Server: {{host}}",
+				"messages": "Berichten",
+				"files": "Bestanden en foto's",
+				"calls": "Gesprekken",
+				"okMs": "Werkt · {{ms}} ms",
+				"slowMs": "Traag · {{ms}} ms",
+				"down": "Niet beschikbaar",
+				"checking": "Controleren…",
+				"later": "Wordt na het inloggen gecontroleerd",
+				"remeasure": "Opnieuw meten",
+				"otherServer": "Andere server…"
+			},
+			"server": {
+				"text": "Voer het serveradres in: alle instellingen worden automatisch opgehaald.",
+				"label": "Serveradres",
+				"placeholder": "chat.example.org",
+				"finding": "Serverinstellingen zoeken…",
+				"foundCalls": "Server “{{name}}” gevonden: berichten, bestanden en gesprekken",
+				"foundNoCalls": "Server “{{name}}” gevonden: berichten en bestanden; bellen is niet ingesteld",
+				"connect": "Verbinden",
+				"check": "Adres controleren",
+				"reset": "Terug naar {{host}}",
+				"errEmpty": "Voer een serveradres in",
+				"errInvalid": "Dat lijkt niet op een serveradres",
+				"errUnreachable": "De server reageert niet. Controleer het adres en je verbinding.",
+				"errNotConfig": "Op dit adres staan geen Ugolok-instellingen (config.json).",
+				"errIncomplete": "De serverinstellingen zijn onvolledig: er ontbreken service-adressen."
 			}
 		}
 	},
@@ -359,7 +536,7 @@
 		"filterAria": "Filteren op categorie",
 		"markAllRead": "Als gelezen markeren",
 		"markOneRead": "Als gelezen markeren",
-		"dueButton": "Today",
+		"dueButton": "Vandaag",
 		"showMoreDay": "Meer van {{date}} tonen",
 		"today": "Vandaag",
 		"yesterday": "Gisteren",
@@ -386,7 +563,8 @@
 			"calls": "Oproepen",
 			"moderation": "Moderatie",
 			"inbox": "Verzoeken",
-			"discovery": "Ontdekken"
+			"discovery": "Ontdekken",
+			"files": "Bestanden"
 		},
 		"category": {
 			"messages": "Bericht",
@@ -396,10 +574,13 @@
 			"calls": "Oproep",
 			"moderation": "Moderatie",
 			"inbox": "Onbekende",
-			"discovery": "Ontdekken"
+			"discovery": "Ontdekken",
+			"files": "Bestanden"
 		},
 		"strangerRequestTitle": "Nieuw verzoek van een onbekende",
 		"strangerRequestBody": "{{username}} wil u schrijven",
+		"staleWelcomeTitle": "Uitnodiging voor een oude sleutel",
+		"staleWelcomeBody": "{{username}} heeft u geschreven, maar de uitnodiging is gemaakt voor een sleutel die dit apparaat niet meer heeft.",
 		"reportTitle": "Nieuwe melding in kanaal ‘{{channel}}’",
 		"newPostTitle": "Nieuwe post in kanaal ‘{{channel}}’",
 		"newCommentTitle": "Reactie in kanaal ‘{{channel}}’",
@@ -417,7 +598,9 @@
 		"contactAcceptedTitle": "{{username}} heeft uw verzoek geaccepteerd",
 		"contactRejectedTitle": "{{username}} heeft uw verzoek afgewezen",
 		"contactCrossedTitle": "{{username}} — u bent nu contacten, verzoeken kwamen overeen",
-		"incomingCallTitle": "Inkomend gesprek van {{username}}"
+		"incomingCallTitle": "Inkomend gesprek van {{username}}",
+		"sharedFolderTitle": "Map “{{folder}}” is met u gedeeld",
+		"sharedFolderBody": "Gedeelde map van {{username}} — hij staat al bij Bestanden."
 	},
 	"discovery": {
 		"noOwnChannels": "Je hebt nog geen eigen kanalen.",
@@ -463,7 +646,6 @@
 		"emptyTitle": "Nu niemand in Ontdekken",
 		"emptyBody": "Mensen verschijnen hier alleen voor de tijd die ze zelf kiezen.",
 		"emptyTitleSelfVisible": "Voorlopig ben jij hier de enige",
-		"emptyConfigureButton": "Zichtbaarheid instellen",
 		"reportReasonLabel": "Reden voor de melding",
 		"timeRemainingBadge": "nog {{time}}",
 		"channelsHeading": "Kanalen",
@@ -541,31 +723,35 @@
 		"settings": {
 			"visibilityLabel": "Zichtbaarheid (groepen)",
 			"deleteButton": "Kanaal verwijderen",
-			"groupAppearance": "Appearance",
-			"groupAppearanceHint": "Name, description, rules and avatar — visible to all subscribers.",
-			"chooseAvatarButton": "Choose image",
-			"avatarHint": "Square image, up to 5 MB.",
-			"nameHint": "Shown in the channel list and header.",
-			"groupRules": "Rules",
-			"groupRulesHint": "What's allowed for channel members.",
-			"allowChatAttachmentsHint": "Members will be able to attach files and media to messages in the shared chat.",
-			"dirtyNotice": "Unsaved changes",
-			"savedNotice": "All changes saved",
-			"deleteTitle": "Delete channel",
-			"deleteExplain": "The channel will disappear for all subscribers. This is irreversible.",
-			"deleteTypeName": "Type \"{{name}}\" to confirm deletion"
+			"groupAppearance": "Uiterlijk",
+			"groupAppearanceHint": "Naam, beschrijving, regels en avatar – zichtbaar voor alle abonnees.",
+			"chooseAvatarButton": "Afbeelding kiezen",
+			"avatarHint": "Vierkante afbeelding, maximaal 5 MB.",
+			"nameHint": "Zichtbaar in de kanalenlijst en de koptekst.",
+			"groupRules": "Regels",
+			"groupRulesHint": "Wat kanaalleden mogen.",
+			"allowChatAttachmentsHint": "Leden kunnen bestanden en media aan berichten in de gezamenlijke chat toevoegen.",
+			"dirtyNotice": "Niet-opgeslagen wijzigingen",
+			"savedNotice": "Alle wijzigingen opgeslagen",
+			"deleteTitle": "Kanaal verwijderen",
+			"deleteExplain": "Het kanaal verdwijnt voor alle abonnees. Dit kan niet ongedaan worden gemaakt.",
+			"deleteTypeName": "Typ ‘{{name}}’ om het verwijderen te bevestigen"
 		},
 		"composer": {
 			"newPostTitle": "Nieuw bericht",
 			"postTextLabel": "Berichttekst",
 			"attachButton": "Bijvoegen",
-			"attachFromStorageButton": "From storage",
+			"attachFromStorageButton": "Uit de opslag",
 			"publishingButton": "Publiceren…",
 			"publishButton": "Publiceren",
 			"tooLongError": "Tekst te lang (limiet: {{max}} tekens)",
-			"titleLabel": "Title (optional)",
+			"titleLabel": "Titel (optioneel)",
 			"newPostHeading": "Nieuw bericht",
-			"editPostHeading": "Bericht bewerken"
+			"editPostHeading": "Bericht bewerken",
+			"fullscreenEnter": "Volledig scherm",
+			"fullscreenExit": "Verkleinen",
+			"tooLargeError": "Het bericht past niet in één relaybericht (tot 64 KB inclusief opmaak en bijlagen) — maak het korter",
+			"sizeMeter": "{{percent}}% van de berichtgrootte gebruikt"
 		},
 		"commentComposer": {
 			"ariaLabel": "Nieuwe reactie",
@@ -577,7 +763,8 @@
 		"comment": {
 			"authorBadge": "auteur",
 			"replyButton": "Reageren",
-			"moreActionsAria": "Meer acties voor {{name}}"
+			"moreActionsAria": "Meer acties voor {{name}}",
+			"likeAria": "Vind ik leuk: {{count}}"
 		},
 		"repliesCount": {
 			"one": "{{count}} reactie",
@@ -599,32 +786,40 @@
 			"chat": "Kanaalchat",
 			"moderation": "Moderatie",
 			"editChannelWithName": "Kanaal ‘{{name}}’ bewerken",
-			"settings": "Settings"
+			"settings": "Instellingen"
 		},
 		"writePostButton": "Bericht schrijven",
 		"loadOlderButton": "Oudere berichten laden",
-		"postPageTitle": "Post",
-		"postUnavailable": "This post is unavailable.",
-		"sortNewestFirst": "newest first",
-		"moreComments": "More comments",
+		"postPageTitle": "Bericht",
+		"postUnavailable": "Dit bericht is niet beschikbaar.",
+		"sortNewestFirst": "nieuwste eerst",
+		"moreComments": "Meer reacties",
 		"feedCommentCount": "{{count}}",
-		"backToFeed": "Back to channel",
-		"updatedLabel": "updated {{date}}",
-		"aboutToggle": "About channel",
-		"channelActionsAria": "Channel actions for \"{{name}}\"",
-		"feedUnreadAria": "Unread",
-		"emptyPostsTitle": "No posts yet",
-		"emptyPostsOwnerHint": "Write your first post — it will show up in the channel feed.",
-		"emptyPostsGuestHint": "The channel owner hasn't published anything yet.",
+		"backToFeed": "Terug naar het kanaal",
+		"updatedLabel": "bijgewerkt {{date}}",
+		"aboutToggle": "Over het kanaal",
+		"channelActionsAria": "Kanaalacties voor ‘{{name}}’",
+		"feedUnreadAria": "Ongelezen",
+		"emptyPostsTitle": "Nog geen berichten",
+		"emptyPostsOwnerHint": "Schrijf je eerste bericht – het verschijnt in de feed van het kanaal.",
+		"emptyPostsGuestHint": "De eigenaar van het kanaal heeft nog niets gepubliceerd.",
 		"kicker": {
-			"owner": "your channel",
-			"subscriber": "subscriber",
-			"available": "available"
+			"owner": "jouw kanaal",
+			"subscriber": "geabonneerd",
+			"available": "beschikbaar"
 		},
 		"reactions": {
-			"addAria": "Add reaction",
-			"pickerAria": "Reaction picker"
-		}
+			"addAria": "Reactie toevoegen",
+			"pickerAria": "Reactie kiezen"
+		},
+		"subscribersCount": {
+			"one": "{{count}} abonnee",
+			"few": "{{count}} abonnees",
+			"many": "{{count}} abonnees",
+			"other": "{{count}} abonnees"
+		},
+		"moreDetails": "meer",
+		"detailsAria": "Meer over {{name}}"
 	},
 	"contacts": {
 		"openChatAria": "Chat met {{name}} openen",
@@ -680,7 +875,9 @@
 		},
 		"groupsPrefix": "Groepen:",
 		"newGroupOk": "OK",
-		"groupsIntro": "Groepen zijn er niet alleen om mensen te onderscheiden. Later bepaalt u er mee wie welk kanaal ziet: Ugolok heeft geen openbare kanalen — een kanaal is alleen zichtbaar voor de contactgroepen waarvoor u het opent."
+		"groupsIntro": "Groepen zijn er niet alleen om mensen te onderscheiden. Later bepaalt u er mee wie welk kanaal ziet: Ugolok heeft geen openbare kanalen — een kanaal is alleen zichtbaar voor de contactgroepen waarvoor u het opent.",
+		"queuedOfflineTitle": "Wordt later verstuurd",
+		"queuedOfflineBody": "De server reageerde niet: de actie staat in de wachtrij en wordt vanzelf verstuurd zodra de verbinding terug is."
 	},
 	"chat": {
 		"list": {
@@ -688,6 +885,7 @@
 			"noInboxRequests": "Geen nieuwe gespreksverzoeken van onbekenden.",
 			"chatsHeading": "Chats ({{count}})",
 			"noChatsYet": "Je hebt nog geen chats — open een gesprek via de bijnaam van een contact in de sectie ‘{{contactsLabel}}’.",
+			"rejoining": "Dit apparaat koppelt aan bestaande gesprekken. De geschiedenis staat er al. Nieuwe berichten gaan open zodra de ander online is — niemand hoeft opnieuw uitgenodigd te worden.",
 			"unreadAria": "Ongelezen: {{count}}",
 			"composeButton": "Opstellen",
 			"composeTitle": "Bericht opstellen",
@@ -700,14 +898,16 @@
 				"title": "Gesprek met {{name}} verwijderen?",
 				"body": "Het gesprek wordt definitief van dit apparaat verwijderd. De ander krijgt geen melding en houdt zijn eigen kopie. Als een van jullie opnieuw schrijft, verschijnt de chat weer in de lijst.",
 				"confirm": "Gesprek verwijderen"
-			}
+			},
+			"startOver": "Opnieuw beginnen",
+			"startOverBusy": "Opnieuw beginnen…"
 		},
 		"window": {
 			"clearHistoryButton": "Gesprek wissen",
 			"recordingStatus": "Spraakbericht opnemen…",
 			"deleteRecordingButton": "Opname verwijderen",
 			"uploadingAttachment": "Bijlage uploaden…",
-			"awaitingCommitter": "Het gesprek is nog niet tot stand gekomen. Het bericht wordt verzonden zodra de ander online is.",
+			"awaitingCommitter": "Het gesprek is nog niet aangemaakt. Het bericht gaat weg zodra de ander het aanmaakt.",
 			"awaitingCommitterDurationSeconds": "(minder dan een minuut)",
 			"awaitingCommitterDurationMinutes": "({{minutes}} min)",
 			"awaitingCommitterDurationHours": "({{hours}} u)",
@@ -718,17 +918,29 @@
 			"recordVoiceAria": "Spraakbericht opnemen",
 			"messageLabel": "Bericht",
 			"loadOlderButton": "Oudere berichten laden",
+			"newMessages": {
+				"one": "{{count}} nieuw",
+				"few": "{{count}} nieuwe",
+				"many": "{{count}} nieuwe",
+				"other": "{{count}} nieuwe"
+			},
 			"noMessagesYet": "Nog geen berichten — schrijf het eerste!",
 			"messageTooLong": "Bericht is te lang (maximaal {{max}} tekens)",
 			"clearHistoryConfirm": "Gesprek wissen? Berichten worden alleen bij jou verwijderd — je contact behoudt alles.",
 			"fileKeyNotFoundError": "Bestandssleutel niet gevonden — het bestand is mogelijk nog niet volledig gesynchroniseerd.",
 			"sendAttachmentConfirm": "Het bestand wordt als bijlage verzonden — na verzending gaat de sleutel naar de ontvanger en kan dit niet ongedaan worden gemaakt. Doorgaan?",
-			"chatMenuAria": "Chat actions",
-			"searchChatMenu": "Search in chat",
-			"searchChatSoon": "Coming soon",
-			"clearHistoryMenu": "Clear history",
+			"chatMenuAria": "Chatacties",
+			"searchChatMenu": "Zoeken in chat",
+			"searchChatSoon": "Binnenkort",
+			"clearHistoryMenu": "Geschiedenis wissen",
 			"emojiMenuItem": "Emoji",
-			"emojiBack": "Terug"
+			"emojiBack": "Terug",
+			"awaitingCommitterResendFailed": "Versturen mislukt, probeer het opnieuw",
+			"awaitingOwnDevice": "Deze browser is nog niet met het gesprek verbonden. Open Ugolok op een ander apparaat van je — dat verbindt deze automatisch.",
+			"recoverChat": "Gesprek herstellen",
+			"recoverChatBusy": "Herstellen…",
+			"recoverChatFailed": "Dat lukte niet, probeer het opnieuw",
+			"pendingInvite": "De uitnodiging van deze persoon is op dit apparaat nog niet geopend. Als «Accepteren» niet lukt, begin het gesprek opnieuw — de ander krijgt een nieuwe uitnodiging voor de huidige sleutel."
 		},
 		"voiceMessageName": "Spraakbericht"
 	},
@@ -768,9 +980,9 @@
 		"loadingVoice": "Spraakbericht laden…",
 		"downloading": "Downloaden…",
 		"download": "Downloaden",
-		"saveToStorage": "Save to storage",
-		"saving": "Saving…",
-		"savedToStorage": "Saved to storage",
+		"saveToStorage": "Opslaan in mijn opslag",
+		"saving": "Opslaan…",
+		"savedToStorage": "Opgeslagen in de opslag",
 		"imageLoadError": "Kon afbeelding niet laden: {{error}}",
 		"loadingImage": "Afbeelding laden…",
 		"statusDecrypting": "Ontsleutelen…",
@@ -786,18 +998,20 @@
 		"openVideoAria": "Video openen {{name}}",
 		"openAudioAria": "Audio openen {{name}}",
 		"openAria": "Bijlage {{name}} openen",
-		"layoutGroup": "Attachment layout",
+		"layoutGroup": "Indeling van bijlagen",
 		"layoutDuo": "2",
 		"layoutTrio": "3",
 		"layoutQuad": "4",
-		"layoutHero": "Hero",
-		"layoutStack": "Stack",
-		"layoutHint": "Layout is saved in the message and shown the same way to the other person",
+		"layoutHero": "Groot",
+		"layoutStack": "Onder elkaar",
+		"layoutHint": "De indeling wordt in het bericht opgeslagen en ziet er bij de ander hetzelfde uit",
+		"captionLabel": "Bijschrift",
+		"captionPlaceholder": "Bijschrift toevoegen",
 		"videoBadge": "video",
 		"moreCount": "+{{count}}",
-		"actionsMenuAria": "Message actions",
-		"downloadNamed": "Download {{name}}",
-		"saveNamed": "Save to storage {{name}}",
+		"actionsMenuAria": "Berichtacties",
+		"downloadNamed": "{{name}} downloaden",
+		"saveNamed": "{{name}} opslaan in mijn opslag",
 		"copyKeyMissing": "De sleutel van de opgeslagen kopie is niet gevonden.",
 		"progress": {
 			"downloading": "Downloaden · {{percent}}%",
@@ -806,7 +1020,9 @@
 			"speed": "{{speed}}/s",
 			"eta": "nog ~{{sec}} s",
 			"estimate": "≈ {{sec}} s"
-		}
+		},
+		"sentShort": "verzonden",
+		"receivedShort": "ontvangen"
 	},
 	"media": {
 		"buttons": {
@@ -827,9 +1043,12 @@
 			"repeatOff": "Herhalen: uit",
 			"repeatAll": "Herhalen: alles",
 			"repeatOne": "Herhalen: één",
+			"shuffleOff": "Willekeurige volgorde: uit",
+			"shuffleOn": "Willekeurige volgorde: aan",
 			"autoplay": "Automatisch afspelen",
 			"zoomIn": "Inzoomen",
-			"zoomOut": "Uitzoomen"
+			"zoomOut": "Uitzoomen",
+			"seek": "Positie"
 		},
 		"classNames": {
 			"audio": "audio",
@@ -851,7 +1070,10 @@
 			"orphaned": "hierheen verplaatst (bovenliggende map verwijderd)",
 			"renamed": "hernoemd (naamconflict na synchronisatie)"
 		},
+		"uploadRetrying": "Verbinding verbroken — nieuwe poging over {{s}} s (poging {{n}} van {{max}})",
+		"uploadWaitingNetwork": "Geen netwerk — gaat verder zodra het terug is",
 		"uploadFailedError": "‘{{name}}’: uploaden mislukt (geen netwerk?).",
+		"uploadFailedReason": "‘{{name}}’: {{reason}}",
 		"uploadEntryError": "‘{{name}}’: {{message}}",
 		"shareFailedGeneric": "De map delen is mislukt.",
 		"networkUnavailable": "Geen netwerk — probeer het later opnieuw.",
@@ -883,6 +1105,24 @@
 		"rowActionsAria": "Acties voor ‘{{name}}’",
 		"manageAccessButton": "Toegang beheren",
 		"shareButton": "Delen",
+		"sendMenu": "Versturen",
+		"sendDialogTitle": "«{{name}}» versturen",
+		"sendHint": "Dit is niet «Delen». De sleutel van dit bestand gaat voor altijd naar de ontvanger en kan niet worden teruggenomen.",
+		"sendSearchLabel": "Zoeken op naam",
+		"sendSearchPlaceholder": "Naam",
+		"sendChannelsHeading": "Eigen kanalen",
+		"sendContactsHeading": "Contacten",
+		"sendNoChannels": "Geen eigen kanalen.",
+		"sendNoContacts": "Geen contacten.",
+		"sendNoMatches": "Niets gevonden.",
+		"sendCaptionLabel": "Bijschrift",
+		"sendStatusWaiting": "Wacht",
+		"sendStatusSent": "Verstuurd",
+		"sendStatusError": "Mislukt",
+		"sendRetry": "Opnieuw",
+		"sendSubmit": "Versturen ({{count}})",
+		"sendDoneToast": "Bestand verstuurd.",
+		"sendSizeMeter": "{{percent}}% van de limiet",
 		"shareDialogHint": "Geselecteerde contacten krijgen leestoegang tot de inhoud van de map en zien toekomstige wijzigingen.",
 		"uploading": "Uploaden…",
 		"noAccessGranted": "Niemand heeft toegang.",
@@ -898,32 +1138,32 @@
 		"moveManyToTrashConfirm": "{{count}} items naar de prullenbak verplaatsen?",
 		"purgeConfirm": "Definitief verwijderen? Dit kan niet ongedaan worden gemaakt.",
 		"sharedFolderDefaultName": "Gedeelde map ({{pubkey}})",
-		"typeAll": "All",
-		"typeImages": "Images",
+		"typeAll": "Alles",
+		"typeImages": "Afbeeldingen",
 		"typeVideo": "Video",
 		"typeAudio": "Audio",
-		"typeDocs": "Documents",
-		"viewListAria": "List",
-		"viewGridAria": "Tiles",
-		"viewToggleAria": "View",
-		"playSequential": "Play all",
-		"watchSequential": "Watch all",
-		"watch": "View",
-		"clearTypeFilterAria": "Show all",
-		"typeEmpty": "No files of this type",
-		"searchPlaceholder": "Search in this folder",
-		"fileInfoTitle": "File info",
-		"fileInfoCloseAria": "Close",
+		"typeDocs": "Documenten",
+		"viewListAria": "Lijst",
+		"viewGridAria": "Tegels",
+		"viewToggleAria": "Weergave",
+		"playSequential": "Alles afspelen",
+		"watchSequential": "Alles bekijken",
+		"watch": "Bekijken",
+		"clearTypeFilterAria": "Alles tonen",
+		"typeEmpty": "Geen bestanden van dit type",
+		"searchPlaceholder": "Zoeken in deze map",
+		"fileInfoTitle": "Bestandsinfo",
+		"fileInfoCloseAria": "Sluiten",
 		"kindPdf": "PDF",
 		"kindSheet": "Spreadsheet",
 		"kindDocument": "Document",
 		"fileCount": {
-			"one": "{{count}} file",
-			"few": "{{count}} files",
-			"many": "{{count}} files",
-			"other": "{{count}} files"
+			"one": "{{count}} bestand",
+			"few": "{{count}} bestanden",
+			"many": "{{count}} bestanden",
+			"other": "{{count}} bestanden"
 		},
-		"breadcrumbAria": "Path",
+		"breadcrumbAria": "Pad",
 		"objectCount": {
 			"one": "{{count}} item",
 			"few": "{{count}} items",
@@ -936,6 +1176,7 @@
 		"clipboardCut": "Geknipt: {{count}}",
 		"freedFromServer": "Van de server verwijderd",
 		"freedOpenHint": "“{{name}}” is van de server vrijgemaakt en gaat niet meer open. Haal het uit de lijst als je het niet nodig hebt.",
+		"goneHidden": "‘{{name}}’ staat niet meer op de server — het bestand is uit de lijst gehaald.",
 		"shareProgress": "Kopiëren voor lezers: bestand {{done}} van {{total}} · {{percent}}% · {{name}}",
 		"shareProgressStart": "Bestanden voor lezers voorbereiden…",
 		"columnPreview": "Pictogram",
@@ -944,14 +1185,42 @@
 		"columnActions": "Acties",
 		"columnSelect": "Selectie",
 		"columnSize": "Grootte",
+		"columnAdded": "Toegevoegd",
 		"columnAccess": "Toegang",
 		"kindFolder": "Map",
 		"sortBy": "Sorteren op: {{label}}",
+		"shareSending": "Verzenden naar lezers van de gedeelde map: ‘{{name}}’ · {{percent}}%",
 		"shareSyncFailedTitle": "Gedeelde map kon niet worden bijgewerkt",
 		"shareSyncFailedBody": "Uw wijzigingen zijn opgeslagen, maar mensen met toegang hebben ze nog niet ontvangen. Controleer de verbinding en voer de wijziging opnieuw uit.",
 		"resyncButton": "Bijwerken voor lezers",
 		"resyncHint": "De map is nu live: nieuwe wijzigingen bereiken lezers vanzelf. Deze knop stuurt hen eenmalig wat u eerder hebt toegevoegd of verwijderd.",
-		"resyncDone": "Klaar: lezers hebben de actuele inhoud."
+		"resyncDone": "Klaar: lezers hebben de actuele inhoud.",
+		"lostFoundName": "Teruggevonden",
+		"shareDialogTitle": "Map ‘{{name}}’ delen",
+		"receivedFrom": "van {{name}}",
+		"addedAt": "Toegevoegd: {{date}}",
+		"modifiedOriginalAt": "Gewijzigd (origineel): {{date}}",
+		"sharedHubButton": "Gedeeld",
+		"sharedTabToMe": "Met mij",
+		"sharedTabIShare": "Ik deel",
+		"sharedTabsAria": "Gedeelde mappen",
+		"sharedNewCount": {
+			"one": "{{count}} nieuw",
+			"few": "{{count}} nieuw",
+			"many": "{{count}} nieuw",
+			"other": "{{count}} nieuw"
+		},
+		"iShareEmpty": "Je deelt nog geen mappen. Open het menu van een map en kies ‘Delen’.",
+		"sharedSince": "sinds {{date}}",
+		"accessSheetTitle": "{{name}} · toegang",
+		"accessNote": "Alleen lezen. Wie al bestanden heeft gedownload, houdt ze ook nadat de toegang is gesloten.",
+		"accessRevokeAria": "Toegang van {{name}} intrekken",
+		"accessRevokeConfirm": "Toegang van {{name}} intrekken? Nieuwe wijzigingen in de map komen niet meer aan; wat al gedownload is, blijft.",
+		"accessAddPeople": "Mensen toevoegen",
+		"accessSendChanges": "Wijzigingen naar hen sturen",
+		"accessCloseAll": "Toegang voor iedereen sluiten",
+		"accessCloseAllConfirm": "Toegang tot ‘{{name}}’ voor iedereen sluiten? Nieuwe wijzigingen komen niet meer aan; wat al gedownload is, blijft.",
+		"unmountButton": "Uit mijn lijst verwijderen"
 	},
 	"profile": {
 		"server": {
@@ -999,6 +1268,7 @@
 		"identifierHint": "Je kunt deze sleutel gebruiken zodat andere gebruikers je kunnen toevoegen.",
 		"avatarColumnAria": "Avatar",
 		"avatarNotSetAria": "Geen avatar ingesteld",
+		"openAvatarAria": "Avatar openen",
 		"replaceAvatarLabel": "Vervangen",
 		"chooseFromStorageButton": "Kiezen uit opslag",
 		"aboutMeLegend": "Over mij",
@@ -1015,6 +1285,8 @@
 		"menuAria": "Accountmenu",
 		"favAdd": "„{{name}}“ toevoegen aan favorieten",
 		"favRemove": "„{{name}}“ verwijderen uit favorieten",
+		"favAddChat": "Chat aan favorieten toevoegen",
+		"favInList": "In favorieten",
 		"menuJournal": "Journaal",
 		"keyCopied": "Sleutel gekopieerd",
 		"keyCopyFailed": "Kopiëren van sleutel mislukt"
@@ -1023,14 +1295,14 @@
 		"openPhotoAria": "Profielfoto openen",
 		"editProfileButton": "Profiel bewerken",
 		"photoAlt": "Profielfoto",
-		"accountMenuAria": "Account menu",
+		"accountMenuAria": "Accountmenu",
 		"storageMenuItem": "Bestanden",
 		"menuProfile": "Avatar of bio",
-		"menuSettings": "Settings",
-		"menuTheme": "Theme",
+		"menuSettings": "Instellingen",
+		"menuTheme": "Thema",
 		"menuMnemonic": "Sleutel en herstel",
 		"menuHelp": "Help",
-		"menuDiagnostics": "Diagnostics"
+		"menuDiagnostics": "Diagnose"
 	},
 	"themeStatus": {
 		"panelAria": "Thema",
@@ -1060,8 +1332,6 @@
 		"endedWithReason": "Gesprek beëindigd: {{reason}}",
 		"incomingAria": "Inkomend gesprek",
 		"outgoingAria": "Uitgaand gesprek",
-		"incomingFrom": "Inkomend gesprek van {{name}}",
-		"callingTo": "Bellen naar {{name}}…",
 		"connectingTo": "Verbinden met {{name}}…",
 		"reconnectingTitle": "Opnieuw verbinden…",
 		"reconnectingLong": "Het gesprek staat in de wacht en wordt automatisch hervat.",
@@ -1078,7 +1348,18 @@
 			"remoteHangup": "door de ander beëindigd",
 			"connectionLost": "verbinding verloren",
 			"peerGone": "de ander heeft het gesprek verlaten",
-			"safetyCap": "verbinding kon niet worden hersteld"
+			"safetyCap": "verbinding kon niet worden hersteld",
+			"micUnavailable": "microfoon staat uit"
+		},
+		"callingLabel": "Bellen…",
+		"mic": {
+			"title": "Microfoon staat niet aan!",
+			"denied": "De browser heeft de microfoon geblokkeerd — sta hem toe in de site-instellingen en bel opnieuw.",
+			"noDevice": "Geen microfoon gevonden — controleer de aansluiting en bel opnieuw.",
+			"busy": "De microfoon kon niet worden geopend — misschien gebruikt een andere app hem.",
+			"unknown": "Microfoon staat niet aan — controleer de aansluiting en de browsertoestemming.",
+			"listenOnly": "Microfoon staat niet aan — de ander hoort je niet.",
+			"indicator": "Microfoon uit"
 		}
 	},
 	"moderation": {
@@ -1088,15 +1369,15 @@
 		},
 		"banConfirm": "Dit lid verbannen? Diegene verliest toegang tot het kanaal en de inhoud wordt voor anderen verborgen. Dit is onomkeerbaar (geen ontbanning mogelijk).",
 		"markAllViewed": "Alles als gezien markeren",
-		"statUnviewed": "unviewed",
-		"statTotal": "total",
-		"statBanned": "banned",
-		"filterUnviewed": "Unviewed ({{count}})",
-		"filterAll": "All ({{count}})",
-		"filterReports": "Reports",
-		"filterIgnores": "Ignores",
-		"emptyTitle": "Nothing here",
-		"emptyHint": "Reports and ignores from this channel's members will show up here.",
+		"statUnviewed": "niet bekeken",
+		"statTotal": "totaal",
+		"statBanned": "verbannen",
+		"filterUnviewed": "Niet bekeken ({{count}})",
+		"filterAll": "Alle ({{count}})",
+		"filterReports": "Meldingen",
+		"filterIgnores": "Genegeerd",
+		"emptyTitle": "Hier is niets",
+		"emptyHint": "Meldingen en negeringen van leden van dit kanaal verschijnen hier.",
 		"newLabel": "nieuw",
 		"fromLabel": "Van:",
 		"toLabel": "Aan:",
@@ -1147,7 +1428,7 @@
 			"other": "{{count}} bestanden · {{size}}"
 		},
 		"collectionMoreTile": "nog {{count}}",
-		"editButton": "Edit"
+		"editButton": "Bewerken"
 	},
 	"recordKind": {
 		"task": "taak",
@@ -1157,11 +1438,11 @@
 		"note": "notitie"
 	},
 	"today": {
-		"title": "Today",
-		"overdueGroup": "Overdue",
-		"todayGroup": "Today",
+		"title": "Vandaag",
+		"overdueGroup": "Achterstallig",
+		"todayGroup": "Vandaag",
 		"laterGroup": "Later",
-		"empty": "No open due items."
+		"empty": "Geen openstaande taken met een deadline."
 	},
 	"markdownToolbar": {
 		"boldAria": "Vet",
@@ -1184,16 +1465,40 @@
 		"codeAria": "Code",
 		"bulletListAria": "Opsommingslijst",
 		"orderedListAria": "Genummerde lijst",
-		"linkPrompt": "Voer de link-URL in",
-		"linkRejected": "Deze link wordt niet ondersteund (toegestaan: https, http, mailto en relatieve adressen)"
+		"linkRejected": "Deze link wordt niet ondersteund: gebruik een https://, http:// of mailto: adres",
+		"undoAria": "Ongedaan maken",
+		"redoAria": "Opnieuw",
+		"moreAria": "Meer opmaak",
+		"moreTitle": "Opmaak",
+		"toolbarAria": "Opmaakbalk",
+		"imageAria": "Afbeelding",
+		"linkTitle": "Link",
+		"linkUrlLabel": "Adres",
+		"linkTextLabel": "Tekst",
+		"linkRemove": "Verwijderen",
+		"linkDone": "Klaar",
+		"room": {
+			"exit": "Verlaten",
+			"exitAria": "Stille kamer verlaten (Esc)",
+			"focusAria": "Focus op alinea",
+			"outlineTitle": "Tekstkaart",
+			"outlineEmpty": "Hier verschijnen de koppen — spring ermee door de tekst",
+			"fillAria": "Gevuld",
+			"words": {
+				"one": "{{count}} woord",
+				"few": "{{count}} woorden",
+				"many": "{{count}} woorden",
+				"other": "{{count}} woorden"
+			}
+		}
 	},
 	"channelChat": {
 		"messageLabel": "Bericht in de kanaalchat",
 		"readOnlyNotice": "Alleen-lezen — abonneer om in de chat te schrijven.",
-		"attachFromStorageAria": "Attach file from storage",
-		"placeholder": "Write in the chat…",
-		"emptyTitle": "It's quiet here",
-		"emptyHint": "Write the first message in the channel's chat."
+		"attachFromStorageAria": "Bestand uit de opslag toevoegen",
+		"placeholder": "Schrijf in de chat…",
+		"emptyTitle": "Het is hier stil",
+		"emptyHint": "Schrijf het eerste bericht in de chat van het kanaal."
 	},
 	"filePicker": {
 		"dialogAria": "Bestand selecteren",
@@ -1249,6 +1554,9 @@
 		"filesDone": "Bestanden — gereed",
 		"complete": "Synchronisatie voltooid"
 	},
+	"identity": {
+		"noProfile": "Geen profiel · {{npub}}"
+	},
 	"errors": {
 		"blossomChunkTampered": "De Blossom-server retourneerde een gemanipuleerd chunk {{chunkIndex}} (digest komt niet overeen)",
 		"blossomManifestTampered": "De Blossom-server retourneerde een gemanipuleerd manifest (digest komt niet overeen)",
@@ -1284,32 +1592,34 @@
 		"pairingServerRejected": "de server heeft het verzoek geweigerd: {{status}}",
 		"postNotFound": "bericht niet gevonden",
 		"relayRejected": "de relay heeft de publicatie geweigerd",
+		"noConnection": "Geen verbinding. Er is niets verzonden.",
+		"publishTimeout": "De server bevestigde de aflevering niet op tijd. Het is niet als verzonden opgeslagen.",
+		"connectionLost": "De verbinding viel weg. De server bevestigde de aflevering niet.",
 		"selfHostedFingerprintMismatch": "de vingerafdruk van de server wijkt af van de eerder voor dit adres opgeslagen vingerafdruk — de server is mogelijk vervangen",
 		"tooManyAttachments": "je kunt maximaal {{max}} bestanden tegelijk bijvoegen",
 		"urlNotInList": "de URL staat niet in de lijst — voeg deze eerst toe",
-		"invalidReactionEmoji": "reaction emoji is not in the allowed set",
-		"invalidReactionTarget": "invalid reaction target type",
-		"onlyAuthorCanEditPost": "only the author can edit the post",
-		"cannotEditDeletedPost": "cannot edit a deleted post",
+		"invalidReactionEmoji": "deze emoji is niet toegestaan als reactie",
+		"invalidReactionTarget": "ongeldig doel voor reactie",
+		"onlyAuthorCanEditPost": "alleen de auteur kan het bericht bewerken",
+		"cannotEditDeletedPost": "een verwijderd bericht kan niet worden bewerkt",
 		"welcomeTooLargeForDeviceCount": "Dit contact heeft te veel apparaten om een uitnodiging in één bericht te versturen. Probeer het later nog eens.",
+		"noLiveKeyPackage": "Dit contact heeft geen geldige apparaatsleutel — de gepubliceerde sleutels zijn verlopen. Vraag om de app te openen en probeer het opnieuw.",
+		"welcomeForRetiredKey": "Deze uitnodiging is gemaakt met een oude apparaatsleutel. Op dit apparaat is die niet te openen — begin het gesprek opnieuw.",
+		"noKeyPackage": "Deze persoon heeft geen sleutel voor berichten gepubliceerd. Vraag om de app te openen en probeer het opnieuw.",
 		"blobGone": "Het bestand is niet meer beschikbaar op de server (mogelijk is het van de server vrijgemaakt).",
 		"fileTooLargeForServer": "“{{name}}” is {{size}}, maar de server accepteert bestanden tot {{max}}.",
 		"quotaExceeded": "Niet genoeg ruimte voor “{{name}}”: {{need}} nodig, {{free}} vrij.",
-		"storageReadonly": "De opslag is nu alleen-lezen: nieuwe bestanden uploaden kan niet. Alles wat al is geüpload blijft openen."
+		"storageReadonly": "De opslag is nu alleen-lezen: nieuwe bestanden uploaden kan niet. Alles wat al is geüpload blijft openen.",
+		"postTooLarge": "Het bericht overschrijdt de relaylimiet ({{maxKb}} KB) — maak het korter"
 	},
 	"quick": {
 		"anonymousNick": "Guest",
-		"exitButton": "Verlaten",
 		"overlayAria": "Quick Connect",
 		"minimizeAria": "Minimize to sidebar",
 		"closeAria": "Close and end the call",
 		"entry": {
 			"title": "Quick Connect",
-			"lead": "A temporary room for text and voice — no registration, no key exchange beforehand. The room disappears on its own once everyone leaves.",
-			"tabsAriaLabel": "How to join",
-			"tabCreate": "Create",
-			"tabJoinLink": "By link",
-			"tabJoinPassword": "By name and password",
+			"lead": "Praat nu meteen met iemand dichtbij, zonder registratie. Je krijgt een link — stuur die door, de ander tikt erop en jullie zijn samen. Het gesprek verdwijnt als iedereen weggaat.",
 			"nickLabel": "Name in the room (optional)",
 			"nameLabel": "Room name",
 			"passwordLabel": "Password",
@@ -1317,49 +1627,85 @@
 			"openModeLabel": "Allow entry by name and password",
 			"openModeHintOn": "Anyone who knows the name and password can join.",
 			"openModeHintOff": "Entry is by invite link only.",
-			"createButton": "Create room",
 			"joinButton": "Join",
-			"anonymityNotice": "Entry is always anonymous, even if you're logged into the app — your main account is never revealed. The relay operator sees that the room exists and is active, but not its content."
+			"anonymityNotice": "Entry is always anonymous, even if you're logged into the app — your main account is never revealed. The relay operator sees that the room exists and is active, but not its content.",
+			"startButton": "Gesprek starten",
+			"advancedSummary": "Meer opties",
+			"nameOptionalLabel": "Naam (optioneel)",
+			"passwordOptionalLabel": "Wachtwoord (optioneel)",
+			"defaultRoomName": "Gesprek",
+			"openModeNeedsBoth": "Stel zowel een naam als een wachtwoord in om toegang daarmee toe te staan.",
+			"pasteLinkAction": "Link plakken",
+			"havePasswordAction": "Ik heb een naam en wachtwoord",
+			"backToStart": "← Terug"
+		},
+		"inviteEntry": {
+			"title": "Je bent uitgenodigd voor een gesprek",
+			"lead": "Chat en spraak hier, zonder registratie.",
+			"leadNamed": "‘{{name}}’ — chat en spraak hier, zonder registratie.",
+			"joinButton": "Deelnemen aan gesprek",
+			"joining": "Verbinden…",
+			"notNow": "Niet nu",
+			"openInApp": "Ugolok op deze computer geïnstalleerd? Openen in de app"
 		},
 		"room": {
 			"titleFallback": "Room",
 			"participantsAriaLabel": "Participants",
 			"participantsTitle": "Participants ({{count}})",
-			"selfMarker": "you",
 			"chatPlaceholder": "Message…",
 			"sendButton": "Send",
-			"copyInviteAria": "Copy invite link",
-			"inviteHint": "Link naar de kamer. Stuur hem naar mensen die je wilt uitnodigen — daarmee kunnen ze meedoen en hier chatten.",
-			"inviteCopiedStatus": "Copied",
 			"inviteCopyFailedStatus": "Couldn't copy — select and copy manually",
-			"raceWarning": "Someone else created a room with the same name and password at the same time. This copy is not the primary one.",
-			"reconnectButton": "Reconnect to the primary room",
 			"inVoiceMarker": "in voice",
-			"joinVoiceButton": "Connect",
-			"leaveVoiceButton": "Disconnect",
-			"voiceSectionTitle": "Voice chat",
-			"voiceConnected": "Connected {{count}} of {{max}}",
+			"joinVoiceButton": "Spraak aanzetten",
+			"leaveVoiceButton": "Spraak verlaten",
 			"voiceNoSlots": "All slots taken",
-			"voiceFreeSlots": {
-				"one": "{{count}} slot free out of {{max}}",
-				"few": "{{count}} slots free out of {{max}}",
-				"many": "{{count}} slots free out of {{max}}",
-				"other": "{{count}} slots free out of {{max}}"
-			},
 			"voiceFullError": "The room's voice part is full (maximum participants reached).",
 			"voiceMicDeniedError": "Microphone access wasn't granted. You're still in the room as a listener — chat works as usual.",
 			"voiceJoinError": "Couldn't connect to voice. Check your connection and try again — chat keeps working in the meantime.",
-			"volumeLabel": "Volume",
-			"ephemeralNotice": "Messages aren't saved or loaded on join — anyone who joins later won't see the history. A message sent right when the recipient briefly drops offline is lost for good.",
-			"edgeSilentHint": "can't hear you",
-			"edgeOpeningHint": "connecting…",
-			"edgeRecoveringHint": "reconnecting",
-			"edgeBrokenHint": "can't hear you",
-			"edgeRetryButton": "Reconnect",
-			"edgeAttemptLabel": "attempt {{n}}",
-			"turnUnavailableWarning": "Relay is unavailable; you may not be able to hear everyone",
+			"edgeOpeningHint": "verbinden…",
+			"edgeBrokenHint": "hoort je niet",
+			"edgeRetryButton": "opnieuw",
 			"enableSoundButton": "Enable sound",
-			"emptyChat": "No messages yet. Send the first one."
+			"emptyChat": "No messages yet. Send the first one.",
+			"aloneTitle": "Voorlopig ben jij hier alleen",
+			"aloneHint": "Stuur de link naar wie je wilt spreken. Zodra die hem opent, verschijnt die hier.",
+			"copyInviteButton": "Link kopiëren",
+			"shareText": "Laten we praten — tik op de link:",
+			"peopleCount": {
+				"one": "{{count}} persoon",
+				"few": "{{count}} personen",
+				"many": "{{count}} personen",
+				"other": "{{count}} personen"
+			},
+			"inVoiceCount": {
+				"one": "{{count}} in spraak",
+				"few": "{{count}} in spraak",
+				"many": "{{count}} in spraak",
+				"other": "{{count}} in spraak"
+			},
+			"subtitleAlone": "voorlopig alleen jij",
+			"subtitleWithVoice": "{{people}} · {{voice}}",
+			"inviteButton": "Uitnodigen",
+			"linkCopied": "Link gekopieerd",
+			"minimizeAria": "Venster minimaliseren, het gesprek gaat door",
+			"endButton": "Beëindigen",
+			"endConfirmTitle": "Gesprek beëindigen?",
+			"endConfirmText": "De berichten verdwijnen en kunnen niet worden teruggehaald.",
+			"endConfirmYes": "Beëindigen",
+			"endConfirmStay": "Blijven",
+			"noticeRace": "Iemand begon op hetzelfde moment hetzelfde gesprek. Ga naar het hoofdgesprek om bij iedereen te zijn.",
+			"noticeRaceAction": "Overstappen",
+			"noticeOffline": "Verbinding verbroken. Berichten worden verstuurd zodra die terug is.",
+			"noticeConnecting": "Verbinden met het gesprek…",
+			"noticeRelayVoice": "Je stem bereikt sommige mensen misschien niet: hun netwerk blokkeert de verbinding.",
+			"ephemeralShort": "Berichten worden nergens opgeslagen.",
+			"ephemeralMore": "Wie later binnenkomt, ziet ze niet.",
+			"selfName": "Jij",
+			"sendLinkButton": "Link versturen",
+			"joiningVoice": "Verbinden…",
+			"micButton": "Microfoon",
+			"micOffButton": "Microfoon uit",
+			"noticeAudioBlocked": "De browser blokkeert het geluid van de anderen."
 		},
 		"errors": {
 			"createFailed": "Couldn't create the room. Check your connection and try again.",
@@ -1403,14 +1749,20 @@
 		"metrics": {
 			"ms": "{{n}} ms",
 			"noAnswer": "geen antwoord",
+			"noAnswerWithin": "geen antwoord binnen {{s}} s",
 			"unknown": "onbekend",
 			"relays": "snelste relay · {{online}} van {{total}} online",
 			"deviceOf": "gebruikt op apparaat van {{total}}",
 			"ofTotal": "{{used}} van {{total}}",
 			"deviceNoQuota": "gebruikt op apparaat",
-			"storageUnknown": "—",
-			"storageServerHint": "gebruikt op bestandsserver",
-			"problems": "vereisen aandacht"
+			"problems": "vereisen aandacht",
+			"titleLink": "Verbinding",
+			"titleServices": "Diensten",
+			"titleDevice": "Ruimte",
+			"titleProblems": "Aandacht",
+			"servicesOk": "{{ok}} van {{total}}",
+			"openJournal": "Logboek ›",
+			"openJournalAria": "Statuslogboek openen: {{area}}"
 		},
 		"engine": {
 			"crypto": "Cryptografie",
@@ -1424,19 +1776,278 @@
 			"transport": "Relays en synchronisatie"
 		},
 		"trace": {
-			"title": "Call tracing",
-			"hint": "Detailed record of call events (ICE, TURN, signaling) — for diagnosing dropped calls. No message content or private keys are recorded.",
-			"enable": "Start recording",
-			"recording": "Recording",
-			"notRecording": "Not recording",
-			"recordsCount": "Records: {{count}}",
-			"recordsEmpty": "No records yet",
+			"title": "Gesprekstracering",
+			"hint": "Gedetailleerd logboek van gespreksgebeurtenissen (ICE, TURN, signalering) om weggevallen verbindingen te onderzoeken. Berichtinhoud en privésleutels worden niet vastgelegd.",
+			"enable": "Opname starten",
+			"recording": "Opname bezig",
+			"notRecording": "Neemt niet op",
+			"recordsCount": "Items: {{count}}",
+			"recordsEmpty": "Nog geen items",
 			"period": "{{from}} — {{to}}",
-			"download": "Download file",
-			"copy": "Copy to clipboard",
-			"copied": "Copied",
-			"share": "Share",
-			"clear": "Clear recording"
+			"download": "Bestand downloaden",
+			"downloadChain": "Meldingen- en gesprekslogboek downloaden",
+			"chainHint": "Het telefoonlogboek van gespreks- en meldingsbeslissingen loopt altijd. Gesprekstracering hoeft niet aan.",
+			"copy": "Kopiëren naar klembord",
+			"copied": "Gekopieerd",
+			"share": "Delen",
+			"clear": "Opname wissen",
+			"disable": "Opname stoppen"
+		},
+		"selfCheck": {
+			"eventIdVector": "validateEventId: bekende testvector niet geslaagd",
+			"eventIdTamper": "validateEventId: manipulatie van inhoud niet gedetecteerd",
+			"mergeIdempotent": "mergeEvent: idempotentie geschonden",
+			"lwwTiebreak": "lwwWinner: verkeerde gelijkspelbeslissing op id",
+			"enqueueMissing": "enqueue: item niet gevonden in listPending",
+			"markSentPending": "markSent: item staat nog in listPending",
+			"nip06Priv": "mnemonicToPrivateKey: NIP-06-testvector komt niet overeen (privKey)",
+			"nip06Pub": "getPublicKey: NIP-06-testvector komt niet overeen (pubKey)",
+			"masterSecret": "deriveMasterSecret: resultaat niet deterministisch",
+			"dbKeyLength": "deriveDbKey: verkeerde sleutellengte",
+			"opaqueDTag": "opaqueDTag: controle mislukt",
+			"keystoreRoundtrip": "sleutelopslag: ontsleutelde sleutel komt niet overeen met het origineel",
+			"signVerify": "sign/verify: geldige gebeurtenis niet geverifieerd",
+			"verifyTamper": "verify: manipulatie niet gedetecteerd",
+			"nip44Roundtrip": "nip44: heen-en-terug komt niet overeen",
+			"nip59Kind": "nip59: verpakking is niet kind 1059",
+			"nip59Unwrap": "nip59: uitgepakte inhoud komt niet overeen",
+			"batchVerify": "batchVerify: verkeerd resultaat {{results}}",
+			"fileCrypto": "file-crypto: ontsleuteld bestand wijkt byte voor byte af",
+			"connTimeout": "verbinding bereikte de verwachte status niet op tijd (nu: ‘{{state}}’)",
+			"relayRejected": "relay weigerde de publicatie (adres niet op de whitelist?)",
+			"bootstrapCount": "eerste lading vond {{found}} van 2 verwachte gebeurtenissen",
+			"syncNotConfirmed": "synchronisatie bevestigde niet dat ze de relay heeft ingehaald",
+			"okNip06": "NIP-06-testvector",
+			"okKeys": "sleutelafleiding en sleutelopslag",
+			"okWorker": "batchVerify (worker), bestandsversleuteling"
+		},
+		"status": {
+			"checking": "controleren…",
+			"okDetail": "ok ({{detail}})",
+			"error": "fout: {{message}}",
+			"unsupported": "niet ondersteund",
+			"skippedDev": "overgeslagen (ontwikkelbuild)",
+			"nativeShell": "niet van toepassing (native app)",
+			"dbOpen": "geopend, tabellen: {{count}}",
+			"swState": {
+				"active": "actief",
+				"installing": "wordt geïnstalleerd",
+				"waiting": "wacht"
+			},
+			"swNotRegistered": "niet geregistreerd",
+			"swRegistered": "geregistreerd ({{state}})",
+			"cacheReady": "{{name}}, bestanden in cache: {{count}}",
+			"cacheEmpty": "cache {{name}} bestaat maar is leeg",
+			"cacheTimeout": "cache is niet op tijd aangemaakt",
+			"notRun": "nog niet uitgevoerd",
+			"connecting": "verbinden…",
+			"publishing": "profiel en relaylijst publiceren…",
+			"bootstrap": "eerste lading…",
+			"syncing": "synchroniseren…",
+			"transportOk": "ok (relay {{relay}}, geladen gebeurtenissen: {{added}}, synchronisatie bevestigd)"
+		},
+		"units": {
+			"b": "B",
+			"kb": "KB",
+			"mb": "MB",
+			"gb": "GB"
+		},
+		"delivery": {
+			"title": "Berichtbezorging",
+			"hint": "Logboek van verzend- en ontvangststappen van directe berichten plus een momentopname van de wachtrijen — om te achterhalen waarom een bericht vastzit. Berichttekst wordt niet vastgelegd.",
+			"download": "Logboek downloaden",
+			"snapshot": "Momentopname van de status (JSON)",
+			"undeliverable": {
+				"one": "{{count}} bericht is nooit bezorgd (buffer verlopen zonder één succes) — details in de momentopname van de status.",
+				"few": "{{count}} berichten zijn nooit bezorgd (buffer verlopen zonder één succes) — details in de momentopname van de status.",
+				"many": "{{count}} berichten zijn nooit bezorgd (buffer verlopen zonder één succes) — details in de momentopname van de status.",
+				"other": "{{count}} berichten zijn nooit bezorgd (buffer verlopen zonder één succes) — details in de momentopname van de status."
+			}
+		},
+		"copyReportDone": "Rapport gekopieerd",
+		"copyReportFailed": "Kopiëren mislukt",
+		"connStatus": "Status: {{status}}",
+		"transport": {
+			"offline": "offline",
+			"switching": "relay wisselen",
+			"connecting": "verbinden",
+			"reconnecting": "verbinding verbroken, opnieuw verbinden",
+			"logging-in": "inloggen",
+			"login-interrupted": "inloggen onderbroken, wordt automatisch opnieuw geprobeerd",
+			"syncing": "synchroniseren",
+			"sending": "online, wachtrij wordt verzonden",
+			"online": "online"
+		},
+		"bootLogAt": "+{{s}} s",
+		"tabsAria": "Diagnoseonderdelen",
+		"tabs": {
+			"overview": "Overzicht",
+			"journal": "Statuslogboek"
+		},
+		"journal": {
+			"now": "Nu",
+			"zone": "lokale tijd, {{zone}}",
+			"empty": "Nog geen overgangen — ze verschijnen zodra er iets verandert.",
+			"filterAria": "Welke automaten tonen",
+			"all": "Alle",
+			"notChecked": "nog niet gecontroleerd",
+			"noPeers": "niemand verbonden",
+			"entries": {
+				"one": "{{count}} overgang",
+				"few": "{{count}} overgangen",
+				"many": "{{count}} overgangen",
+				"other": "{{count}} overgangen"
+			},
+			"peers": {
+				"one": "{{count}} deelnemer",
+				"few": "{{count}} deelnemers",
+				"many": "{{count}} deelnemers",
+				"other": "{{count}} deelnemers"
+			},
+			"source": {
+				"relay": "Relay",
+				"login": "Inloggen",
+				"outbox": "Wachtrij",
+				"status": "Totaal",
+				"health": "Diensten"
+			},
+			"state": {
+				"relay": {
+					"disconnected": "niet verbonden",
+					"switching": "wisselen",
+					"connecting": "verbinden",
+					"connected": "verbonden",
+					"reconnecting": "opnieuw verbinden"
+				},
+				"login": {
+					"locked": "uitgelogd",
+					"logging-in": "inloggen",
+					"ready": "ingelogd",
+					"login-interrupted": "onderbroken"
+				},
+				"outbox": {
+					"idle": "inactief",
+					"sending": "verzenden",
+					"waiting-for-connection": "wacht op verbinding"
+				},
+				"health": {
+					"checking": "controleren",
+					"ok": "werkt",
+					"bad": "reageert niet"
+				},
+				"quick": {
+					"opening": "verbinden",
+					"live": "spraak actief",
+					"recovering": "herstellen",
+					"broken": "verbroken",
+					"closed": "gesloten",
+					"quiet": "geen melding",
+					"connecting": "‘verbinden…’",
+					"lost": "‘hoort je niet’"
+				}
+			},
+			"why": {
+				"relay": {
+					"attach": "nieuwe verbinding met relay",
+					"switch": "ander relay of opnieuw inloggen",
+					"stop": "uitgelogd",
+					"up": "het relay antwoordde",
+					"down": "verbinding weg, opnieuw proberen",
+					"closed": "socket gesloten ({{code}})",
+					"closedMeaning": "socket gesloten ({{code}}: {{meaning}})"
+				},
+				"login": {
+					"begin": "inloggen gestart",
+					"ready": "inloggen voltooid",
+					"failed": "inloggen niet voltooid — verbinding weg of relay antwoordde niet",
+					"resume": "verbinding terug — inloggen gaat verder",
+					"reset": "sessie gereset",
+					"failedTimeout": "inloggen niet voltooid — de relay antwoordde niet op tijd",
+					"failedNetwork": "inloggen niet voltooid — de verbinding met de relay viel weg",
+					"failedError": "inloggen niet voltooid — er ging iets mis (details in het rapport)"
+				},
+				"outbox": {
+					"sending": "wachtrij verzenden",
+					"waiting": "geen verbinding — wachten, verzendpogingen worden niet verbruikt",
+					"linkUp": "verbinding terug — verzenden",
+					"done": "wachtrijronde voltooid",
+					"stop": "sessie gereset"
+				},
+				"health": {
+					"ok": "antwoordde in {{ms}} ms",
+					"bad": "meerdere keren achter elkaar geen antwoord",
+					"checking": "opnieuw controleren"
+				},
+				"quick": {
+					"live": "spraak komt door",
+					"recovering": "verbinding met deze persoon wordt zwakker — herstellen",
+					"broken": "verbinding verbroken — na een pauze opnieuw verbinden",
+					"reopen": "opnieuw verbinden, poging {{count}}",
+					"retry": "“opnieuw” ingedrukt",
+					"closed": "persoon vertrokken of gesprek beëindigd",
+					"view": {
+						"quiet": "geen melding in de deelnemerslijst",
+						"connecting": "deelnemerslijst toont ‘verbinden…’",
+						"lost": "deelnemerslijst toont ‘hoort je niet’ en ‘opnieuw’"
+					}
+				}
+			},
+			"closeCode": {
+				"c1000": "normale afsluiting",
+				"c1001": "server of tabblad verdwijnt",
+				"c1006": "verbroken zonder afsluiting — netwerk",
+				"c1008": "geweigerd door relayregels",
+				"c1011": "serverfout"
+			}
+		},
+		"serverStorage": "Op de bestandsserver",
+		"advancedSummary": "Geavanceerd",
+		"routes": {
+			"title": "Relay-adressen",
+			"hint": "De app probeert eerst het hoofdadres en schakelt over op een reserveadres als dat niet antwoordt.",
+			"viaPrimary": "Verbonden via het hoofdadres",
+			"viaBackup": "Verbonden via een reserveadres",
+			"notConnected": "Momenteel geen verbinding",
+			"primary": "hoofd",
+			"backup": "reserve",
+			"state": {
+				"active": "in gebruik",
+				"ok": "werkt",
+				"cooldown": "gepauzeerd na een storing",
+				"failed": "recent mislukt",
+				"unknown": "nog niet gecontroleerd"
+			},
+			"checkAll": "Alle adressen controleren",
+			"resetMemory": "Onthouden adressen vergeten",
+			"noReply": "geen antwoord"
+		},
+		"config": {
+			"title": "Configuratie",
+			"hint": "Verbindingsinstellingen voor de server, gecontroleerd met een digitale handtekening.",
+			"status": {
+				"ok": "Handtekening gecontroleerd",
+				"stale": "Handtekening verlopen, respijtperiode",
+				"error": "Bijwerken mislukt, opgeslagen kopie in gebruik",
+				"unsigned": "Bestand zonder handtekening (overgangsmodus)",
+				"none": "Geen configuratie ontvangen"
+			},
+			"source": {
+				"label": "Bron",
+				"origin": "Deze site",
+				"mirror": "Spiegelserver",
+				"cache": "Opgeslagen kopie",
+				"seed": "In de app ingebouwd",
+				"flat": "Sitebestand zonder handtekening",
+				"none": "Geen"
+			},
+			"version": "Versie",
+			"issued": "Uitgegeven",
+			"expires": "Geldig tot",
+			"key": "Sleutel",
+			"clockHint": "De klok van het apparaat lijkt niet te kloppen. Controleer datum en tijd.",
+			"restartNote": "De nieuwe configuratie gaat in na herstart.",
+			"refresh": "Configuratie bijwerken",
+			"refreshing": "Bijwerken…"
 		}
 	},
 	"storage": {
@@ -1573,7 +2184,84 @@
 			"uploading": "Bijlagen uploaden · {{percent}}%",
 			"publishing": "Publiceren…",
 			"sending": "Verzenden…",
-			"saving": "Opslaan…"
+			"saving": "Opslaan…",
+			"preparing": "Voorbereiden… · {{percent}}%",
+			"sendingBytes": "Verzenden {{done}} / {{total}}",
+			"finishing": "Afronden…"
 		}
+	},
+	"download": {
+		"title": "Ugolok downloaden",
+		"versionLine": "Versie {{version}} van {{date}}",
+		"unavailable": "Installatiebestanden voor deze server zijn nog niet gepubliceerd. Ugolok werkt gewoon in de browser — hieronder staat hoe je het op je telefoon of computer zet.",
+		"filesMissing": "Bestanden voor dit systeem zijn nog niet gepubliceerd. Open Ugolok in de browser — het werkt ook zonder installatie.",
+		"forYourDevice": "Voor jouw apparaat",
+		"otherSystems": "Andere systemen",
+		"checksumTitle": "Bestanden controleren (SHA-256)",
+		"checksumHint": "Wil je zeker weten dat een bestand niet is gewijzigd? Vergelijk de SHA-256-vingerafdruk met die hier.",
+		"button": {
+			"android": "Downloaden voor Android · {{size}}",
+			"windows": "Downloaden voor Windows · {{size}}",
+			"macos": "Downloaden voor Mac · {{size}}",
+			"linuxAppImage": "AppImage · {{size}}",
+			"linuxDeb": ".deb-pakket · {{size}}"
+		},
+		"platform": {
+			"android": {
+				"title": "Android",
+				"note": "Een APK-bestand — Ugolok staat niet in Google Play en wordt direct geïnstalleerd.",
+				"step1": "Tik op ‘Downloaden’ en wacht tot het klaar is.",
+				"step2": "Open het bestand via de melding of de map ‘Downloads’.",
+				"step3": "Vraagt je telefoon erom, sta installatie uit deze bron toe en tik op ‘Installeren’. Waarschuwt Google Play Protect voor een onbekende app, tik dan op ‘Toch installeren’."
+			},
+			"windows": {
+				"title": "Windows",
+				"note": "Windows 10 en 11, 64-bit.",
+				"step1": "Download het installatieprogramma en start het.",
+				"step2": "Zie je ‘Windows heeft uw pc beschermd’, klik dan op ‘Meer informatie’ en daarna ‘Toch uitvoeren’. Windows toont dit bij elk programma zonder betaalde handtekening.",
+				"step3": "Volg het installatieprogramma — Ugolok verschijnt in het Startmenu."
+			},
+			"macos": {
+				"title": "Mac",
+				"note": "Alleen voor Macs met Apple-chip (M1 of nieuwer).",
+				"step1": "Open het bestand en sleep Ugolok naar Apps.",
+				"step2": "Bij de eerste keer openen meldt de Mac dat de ontwikkelaar niet kan worden gecontroleerd — klik op ‘Gereed’.",
+				"step3": "Open Systeeminstellingen → Privacy en beveiliging, scrol omlaag en klik op ‘Toch openen’."
+			},
+			"linux": {
+				"title": "Linux",
+				"note": "64-bit (x86_64).",
+				"step1": "AppImage: maak het bestand uitvoerbaar (Eigenschappen → ‘Uitvoeren als programma toestaan’ of chmod +x) en open het.",
+				"step2": "Debian, Ubuntu en vergelijkbaar: installeer het pakket met sudo apt install ./bestandsnaam.deb"
+			},
+			"ios": {
+				"title": "iPhone en iPad",
+				"note": "Er is geen aparte app: Ugolok werkt in Safari en komt als gewoon icoon op je beginscherm.",
+				"step1": "Open {{site}} in Safari.",
+				"step2": "Tik op ‘Deel’ — het vierkant met de pijl omhoog.",
+				"step3": "Kies ‘Zet op beginscherm’ en tik op ‘Voeg toe’."
+			},
+			"web": {
+				"title": "In de browser",
+				"note": "Werkt zonder installatie in Chrome, Edge, Firefox en Safari — op computer en telefoon.",
+				"installButton": "Installeren vanuit browser",
+				"step1": "Open gewoon {{site}} — niets te installeren.",
+				"step2": "Voor een icoon: open in Chrome of Edge het menu ⋮ en kies ‘App installeren’ (op een telefoon ‘Toevoegen aan startscherm’)."
+			}
+		}
+	},
+	"bootLog": {
+		"start": "gestart, build {{hash}}",
+		"dbOpen": "database geopend, schema {{schema}}",
+		"swRegistered": "offlinemodus klaar (service worker geregistreerd)",
+		"keysDecrypted": "sleutels ontsleuteld",
+		"relayConnected": "relay: verbonden",
+		"relayLost": "relay: verbinding verbroken",
+		"syncDone": "synchronisatie voltooid",
+		"turnNoCreds": "TURN: geen inloggegevens, gesprekken alleen via STUN",
+		"syncNoEose": "synchronisatie: relay antwoordde niet binnen {{ms}} ms — beschouwd als bijgewerkt",
+		"bootstrapNoEose": "eerste lading: relay antwoordde niet binnen {{ms}} ms — doorgaan met ontvangen gebeurtenissen ({{count}})",
+		"configLoadFailed": "platforminstellingen niet geladen, ingebouwde standaardwaarden gebruikt: {{message}}",
+		"resumeSourcesFailed": "signalen \"verbinding terug\" niet gekoppeld: {{message}}"
 	}
 }

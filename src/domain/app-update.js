@@ -44,3 +44,25 @@ export function buildLabel(version, hash) {
 	if (v && h) return `${v} (${h})`;
 	return v || h || "";
 }
+
+// Та же ли это сборка, что уже запущена на странице. Живой прогон 0.0.27 (прод, 2026-10-21): плашка
+// «Обновление готово, 0.0.27 (5b0bc5a) → 0.0.27 (5b0bc5a)» и просьба перезапуститься (с повторным
+// вводом пароля). Так бывает, когда страница уже загрузила свежий index.html, а воркер той же сборки
+// ставится после неё (первая загрузка новой версии под старым воркером, переустановка воркера):
+// SW честно шлёт sw-update:*, но обновлять нечего. Сравниваем версию и сборку (первые 7 знаков хеша,
+// как в метке); неизвестная часть (dev-сборка, воркер без версии) — «не знаем», то есть не та же.
+export function isSameBuild(newVersion, newHash, currentVersion, currentHash) {
+	const a = buildLabel(newVersion, newHash);
+	const b = buildLabel(currentVersion, currentHash);
+	if (!a || !b) return false;
+	if (!newVersion || !newHash || !currentVersion || !currentHash) return false;
+	return a === b;
+}
+
+// Показывать ли плашку: идёт скачивание или обновление готово — и при этом это не та же сборка.
+export function shouldShowUpdateBanner(state, available, currentVersion, currentHash) {
+	const s = state ?? IDLE_UPDATE_STATE;
+	const active = s.phase === "downloading" || s.phase === "ready" || (s.phase === "idle" && !!available);
+	if (!active) return false;
+	return !isSameBuild(s.newVersion, s.newHash, currentVersion, currentHash);
+}

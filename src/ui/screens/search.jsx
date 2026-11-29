@@ -12,6 +12,7 @@ import IconReader from "../icons/reader.jsx";
 import IconFormatQuote from "../icons/format-quote.jsx";
 import IconPeople from "../icons/people.jsx";
 import { t } from "../signals/i18n.js";
+import Avatar from "../components/avatar.jsx";
 
 const GROUP_ICON = {
 	contact: IconPerson,
@@ -69,13 +70,7 @@ function ContactChannelHit({ item, parts, cursor, cursorKeyValue, onOpen }) {
 			<div class="ucard ucard--row" tabindex={cursor ? 0 : -1} data-hit data-cursor-key={cursorKeyValue} data-cursor={cursor ? "true" : undefined}>
 				<button class="ucard__who" type="button" tabindex={-1} onClick={onOpen}>
 					<figure class="ucard__avatar">
-						{item.avatarUrl ? (
-							<img src={item.avatarUrl} alt="" class="ucard__photo" />
-						) : (
-							<div aria-hidden="true" class="ucard__photo ucard__photo--empty row" style={{ "--align": "center", justifyContent: "center" }}>
-								{item.avatarInitial}
-							</div>
-						)}
+						<Avatar src={item.avatarUrl} name={item.avatarInitial} />
 					</figure>
 					<span class="ucard__name"><Snippet text={item.name} parts={parts} /></span>
 					<span class="ucard__bio"><Snippet text={item.bio} parts={parts} /></span>
@@ -90,9 +85,7 @@ function TextHit({ type, item, parts, cursor, cursorKeyValue, onOpen }) {
 	return (
 		<li>
 			<button class="sr-hit" type="button" tabindex={cursor ? 0 : -1} data-hit data-cursor-key={cursorKeyValue} data-cursor={cursor ? "true" : undefined} onClick={onOpen}>
-				<span class="sr-hit-ava" aria-hidden="true">
-					{item.avatarUrl ? <img src={item.avatarUrl} alt="" class="sr-hit-ava-img" /> : item.avatarInitial}
-				</span>
+				<Avatar src={item.avatarUrl} name={item.avatarInitial} size="s" class="sr-hit-ava" />
 				<span class="sr-hit-head bar">
 					<span class="sr-hit-who">{item.who}</span>
 					<span class="sr-hit-where"><Icon aria-hidden="true" />{item.where}</span>
@@ -112,8 +105,8 @@ function PostHit({ item, parts, cursor, cursorKeyValue, onOpen }) {
 		<li>
 			<div class="feed-item" tabindex={cursor ? 0 : -1} data-hit data-cursor-key={cursorKeyValue} data-cursor={cursor ? "true" : undefined} onClick={onOpen} style={{ cursor: "pointer" }}>
 				<span class="feed-meta bar" style={{ "--gap": "var(--space-2xs)" }}>
-					<span class="feed-kind">{item.channelName}</span>
-					<span class="feed-time">{item.time}</span>
+					<span class="t-overline">{item.channelName}</span>
+					<span class="t-hint">{item.time}</span>
 				</span>
 				<h3 class="feed-title"><Snippet text={item.title} parts={parts} /></h3>
 				<p class="feed-excerpt"><Snippet text={item.excerpt} parts={parts} /></p>
@@ -132,7 +125,7 @@ function Group({ group, parts, cursorKey, onOpen, jumpId, onLoadMore }) {
 			<header class="sr-group-head bar">
 				<Icon aria-hidden="true" />
 				<h2 class="section-label">{t(`search.group.${group.type}`)}</h2>
-				<span class="sr-group-count">{t("search.shown", { n: group.hits.length })}</span>
+				<span class="sr-group-count t-hint">{t("search.shown", { n: group.hits.length })}</span>
 				{group.running && <span class="spinner" aria-hidden="true" />}
 			</header>
 			<ul class={`ucard-list${isUcard ? " ucard-list--divided" : ""}`}>
@@ -146,7 +139,7 @@ function Group({ group, parts, cursorKey, onOpen, jumpId, onLoadMore }) {
 				})}
 			</ul>
 			{!group.exhausted && (
-				<button class="btn btn--ghost btn--sm load-more" type="button" onClick={() => onLoadMore(group.type)}>
+				<button class="btn btn--secondary load-more" type="button" onClick={() => onLoadMore(group.type)}>
 					{t("search.more")}
 				</button>
 			)}
@@ -157,8 +150,8 @@ function Group({ group, parts, cursorKey, onOpen, jumpId, onLoadMore }) {
 function NothingFound() {
 	return (
 		<div class="empty sr-nothing">
-			<p class="sr-nothing-title">{t("search.nothing.title")}</p>
-			<p style={{ color: "var(--muted)" }}>{t("search.nothing.lead")}</p>
+			<p class="t-title">{t("search.nothing.title")}</p>
+			<p class="t-hint">{t("search.nothing.lead")}</p>
 			<ul class="sr-nothing-list stack">
 				<li>{t("search.nothing.tip1")}</li>
 				<li>{t("search.nothing.tip2")}</li>
@@ -172,9 +165,9 @@ function NothingFound() {
 function Cancelled({ onResume }) {
 	return (
 		<div class="empty sr-nothing">
-			<p class="sr-nothing-title">{t("search.cancelled.title")}</p>
-			<p style={{ color: "var(--muted)" }}>{t("search.cancelled.lead")}</p>
-			<button class="btn load-more" type="button" onClick={onResume}>
+			<p class="t-title">{t("search.cancelled.title")}</p>
+			<p class="t-hint">{t("search.cancelled.lead")}</p>
+			<button class="btn btn--secondary load-more" type="button" onClick={onResume}>
 				{t("search.cancelled.resume")}
 			</button>
 		</div>
@@ -282,6 +275,7 @@ export default function Search() {
 		<div ref={rootRef} tabIndex={-1} style={{ outline: "none" }} onKeyDown={handleKeyDown}>
 			<Screen
 				breadcrumb={{ label: t("nav.journal"), onBack: close }}
+				wrapTitle
 				title={
 					<span class="sr-title-line">
 						<span class="sr-title-label">
@@ -309,7 +303,7 @@ export default function Search() {
 							<div class="sr-status rigid bar" style={{ "--gap": "var(--space-2xs)", "--align": "center" }} aria-live="polite">
 								<span class="spinner" aria-hidden="true" />
 								<span class="grow">{state.currentSource ? t("search.reading", { source: t(`search.group.${state.currentSource}`) }) : ""}</span>
-								<button class="btn btn--ghost btn--sm" type="button" onClick={cancelSearch}>
+								<button class="btn btn--secondary" type="button" onClick={cancelSearch}>
 									{t("search.cancel")}
 								</button>
 							</div>

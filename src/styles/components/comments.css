@@ -1,0 +1,199 @@
+/* Дерево комментариев (comment-node.jsx) — вариант «Нить» (выбран
+   владельцем 2026-10-29, макет channel-compare/comments-A-thread):
+   без пузыря. Шапка одной строкой (аватар --avatar-xs, имя, «автор»,
+   время), текст на всю ширину колонки записи, тихий подвал «Ответить» +
+   сердечко. Ответы — отступ ~1rem и тонкая нить слева. Ширину задаёт
+   .post-page (46rem) — на телефоне, планшете и десктопе одинаково
+   «на всю колонку»; цвета — токены, светлая и тёмная темы сами. */
+.cmt-list,
+.cmt-list li {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.cmt + .cmt {
+	margin-block-start: var(--space-m);
+}
+.cmt__box {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3xs);
+	min-inline-size: 0;
+	border-radius: var(--radius-sm);
+}
+.cmt__head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-3xs) 0.4rem;
+	min-inline-size: 0;
+	font-size: var(--step--1);
+	line-height: var(--leading-snug);
+	color: var(--muted);
+}
+.cmt__name {
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+	font-weight: var(--weight-bold);
+	font-size: var(--step--1);
+	color: var(--fg);
+}
+.cmt__name--npub {
+	font-family: var(--font-mono);
+	font-weight: var(--weight-normal);
+	color: var(--muted);
+}
+/* "автор" — автор ЗАПИСИ написал этот комментарий; заливка --accent
+   ("это твой свет", тот же смысл, что у исходящих сообщений). */
+.cmt__op {
+	font-size: var(--step--2);
+	font-weight: var(--weight-medium);
+	color: var(--accent-contrast);
+	background-color: var(--accent);
+	padding: 1px var(--space-2xs);
+	border-radius: var(--radius-full);
+}
+.cmt__time {
+	white-space: nowrap;
+}
+.cmt__time::before {
+	content: "·";
+	margin-inline-end: 0.4rem;
+}
+/* Текст — под шапкой, на всю ширину (без отступа под аватар). */
+.cmt__body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3xs);
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+	line-height: 1.5;
+}
+/* Абзацы .md-view (margin 0, p+p 0.5em) задаёт shell.css — слой screens, здесь не дублируем. */
+.cmt__body .bubble-media {
+	inline-size: min(100%, 24rem);
+}
+/* Подвал — тихие текстовые кнопки; левое поле кнопки "съедено"
+   отрицательным отступом, чтобы «Ответить» стояло ровно под текстом. */
+.cmt__foot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-3xs) var(--space-xs);
+	margin-inline-start: -0.45rem;
+}
+.cmt__act {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
+	min-block-size: 2rem;
+	padding: 0 0.45rem;
+	border: 0;
+	border-radius: var(--radius-full);
+	background: none;
+	color: var(--muted);
+	font: inherit;
+	font-size: var(--step--1);
+	font-weight: var(--weight-medium);
+	line-height: 1;
+}
+.cmt__act .icon {
+	inline-size: 1.05rem;
+	block-size: 1.05rem;
+}
+.cmt__act:where(:hover):not(:disabled) {
+	color: var(--fg);
+	background-color: color-mix(in oklch, var(--fg) 7%, transparent);
+}
+.cmt__act[aria-expanded="true"] {
+	color: var(--fg);
+}
+/* Моё ❤️ стоит — сердечко залито акцентом (иконка heart-fill), счётчик тоже акцентом. */
+/* 0,2,0 — после hover-правила той же специфичности, поэтому акцент держится и при наведении. */
+.cmt__like.is-liked {
+	color: var(--accent);
+}
+.cmt__like:disabled {
+	opacity: 1;
+	cursor: default;
+}
+.cmt__count {
+	font-variant-numeric: tabular-nums;
+}
+summary.cmt__act {
+	cursor: pointer;
+}
+/* «⋯» (модерация) — к правому краю; смайлик-пикер реакций остаётся в ряду рядом с сердечком. */
+:where(.cmt__foot) > .menu:has(> .cmt__more) {
+	margin-inline-start: auto;
+}
+/* Отказ реакции (лимитер, сеть) — прямо под подвалом своего комментария. */
+.cmt__error {
+	margin: 0;
+	font-size: var(--step--1);
+	color: var(--bad);
+}
+.cmt__chip {
+	min-block-size: 2rem;
+	font-size: 1.15rem;
+}
+.cmt__chip .reaction-chip__count {
+	font-size: var(--step--1);
+	color: var(--muted);
+}
+/* Палец — не мышь: цель нажатия по высоте не меньше --tap. */
+@media (pointer: coarse) {
+	.cmt__act,
+	.cmt__chip {
+		min-block-size: var(--tap);
+	}
+}
+
+/* Ответы: отступ ~1rem и тонкая нить по центру аватара родителя. */
+.cmt-list--replies {
+	margin-block-start: var(--space-s);
+	margin-inline-start: calc(var(--avatar-xs) / 2 - 1px);
+	padding-inline-start: 0.85rem;
+	border-inline-start: 2px solid color-mix(in oklch, var(--accent) 22%, var(--border));
+}
+.cmt-list--replies > :where(.cmt) + .cmt {
+	margin-block-start: var(--space-s);
+}
+/* Планшет и шире — места больше, ветка дышит свободнее. */
+@media (min-width: 48em) {
+	.cmt-list--replies {
+		padding-inline-start: 1.1rem;
+	}
+}
+.cmt-reply-form {
+	margin-block-start: var(--space-2xs);
+}
+
+/* D4.2 — комментарий, на который привёл переход из уведомления. outline, не
+   border: рамка сдвинула бы соседей на свою толщину. */
+.is-target-comment > .cmt__box {
+	outline: 2px solid var(--accent);
+	outline-offset: var(--space-3xs);
+}
+/* Переход по цитате к исходному комментарию — та же вспышка, что в чате. */
+.cmt__box.is-jump-target {
+	animation: reply-jump-flash 1.6s ease-out;
+}
+.cmt-section {
+	border-top: var(--border-width) solid var(--border);
+	margin-top: var(--space-m);
+	padding-top: var(--space-m);
+	margin-block-start: var(--space-s);
+	/* Серия правок 5 — список комментариев сливался с формой под ним. */
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-m);
+}
+.cmt-head {
+	justify-content: space-between;
+	margin-bottom: var(--space-s);
+	display: flex;
+	align-items: center;
+	gap: var(--space-s);
+	padding-block-end: var(--space-2xs);
+}

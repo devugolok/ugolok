@@ -6,8 +6,8 @@ import { getPublicKey } from "../src/core/crypto/keys.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { unwrap as nip59Unwrap, wrap as nip59Wrap } from "../src/core/crypto/nip59.js";
 import { createContactRuntime, migrateLegacyContactTables, SelfContactRequestError } from "../src/domain/contacts/contact-runtime.js";
-import { CONTACT_REQUEST_KIND, CONTACT_ACCEPTED_KIND, CONTACT_REJECTED_KIND, ACQUAINT_CANCELLED_KIND, buildContactRequestRumor } from "../src/domain/contacts/requests.js";
-import { parseContactListEvent, parseMuteListEvent } from "../src/domain/contacts/contacts.js";
+import { CONTACT_REQUEST_KIND, CONTACT_ACCEPTED_KIND, CONTACT_REJECTED_KIND, ACQUAINT_CANCELLED_KIND, CONTACT_REMOVED_KIND, buildContactRequestRumor, buildContactAcceptedRumor, buildContactRemovedRumor } from "../src/domain/contacts/requests.js";
+import { parseContactListEvent, parseMuteListEvent, buildContactListEvent } from "../src/domain/contacts/contacts.js";
 import { toEncryptedRow, fromEncryptedRow } from "../src/core/store/encrypted-table.js";
 import { CONTACT_REQUESTS_PLAINTEXT_FIELDS } from "../src/core/store/table-fields.js";
 
@@ -66,6 +66,11 @@ function incomingRequestRumor(senderPriv, ownerPubkey, greeting, createdAt) {
 	const rumor = nip59Unwrap(giftWrap, OWNER_PRIV);
 	if (createdAt !== undefined) rumor.created_at = createdAt;
 	return rumor;
+}
+
+function incomingAcceptRumor(senderPriv, ownerPubkey, createdAt) {
+	const giftWrap = nip59Wrap(buildContactAcceptedRumor(createdAt), senderPriv, ownerPubkey);
+	return nip59Unwrap(giftWrap, OWNER_PRIV);
 }
 
 function makeRuntime(extra = {}) {
@@ -152,6 +157,114 @@ test("accept: публикует PUBLISH_ACCEPT rumor И обновлённый 
 	assert.equal(row.state, "CONTACT");
 });
 
+test("accept: таймаут kind-3 не откатывает контакт и кладёт список в outbox", async () => {
+	await db.table("outbox").clear();
+	const published = [];
+	const runtime = createContactRuntime({
+		ownerPubkey: OWNER_PUBKEY,
+		privKey: OWNER_PRIV,
+		dbKey: DB_KEY,
+		publish: async (event) => {
+			published.push(event);
+			if (event.kind === 3) throw new Error("publisher: таймаут ожидания OK");
+			return { ok: true };
+		},
+		onStateChange: () => {},
+		onJournal: () => {},
+	});
+	await runtime.load();
+	await runtime.handleIncomingRumor(incomingRequestRumor(BOB_PRIV, OWNER_PUBKEY, "x", 100));
+	await runtime.accept(BOB_PUBKEY);
+
+	const row = await readRelationship(OWNER_PUBKEY, BOB_PUBKEY);
+	assert.equal(row.state, "CONTACT");
+	const pending = await db.table("outbox").toArray();
+	assert.equal(pending.length, 1);
+	const stored = fromEncryptedRow(pending[0], DB_KEY);
+	assert.equal(stored.event.kind, 3);
+	assert.deepEqual(parseContactListEvent(stored.event), [BOB_PUBKEY]);
+	assert.ok(published.some((event) => event.kind === 3));
+});
+
+test("REMOTE_ACCEPT: таймаут kind-3 всё равно пишет контакт на экран и в outbox", async () => {
+	await db.table("outbox").clear();
+	const stateChanges = [];
+	const runtime = createContactRuntime({
+		ownerPubkey: OWNER_PUBKEY,
+		privKey: OWNER_PRIV,
+		dbKey: DB_KEY,
+		publish: async (event) => {
+			if (event.kind === 3) throw new Error("publisher: таймаут ожидания OK");
+			return { ok: true };
+		},
+		onStateChange: (peer, stateName) => stateChanges.push({ peer, stateName }),
+		onJournal: () => {},
+	});
+	await runtime.load();
+	await runtime.sendRequest(BOB_PUBKEY, "привет");
+	await runtime.handleIncomingRumor(incomingAcceptRumor(BOB_PRIV, OWNER_PUBKEY, Math.floor(Date.now() / 1000) + 5));
+
+	const row = await readRelationship(OWNER_PUBKEY, BOB_PUBKEY);
+	assert.equal(row.state, "CONTACT");
+	assert.ok(stateChanges.some((change) => change.peer === BOB_PUBKEY && change.stateName === "CONTACT"));
+	const pending = await db.table("outbox").toArray();
+	assert.equal(pending.length, 1);
+	const stored = fromEncryptedRow(pending[0], DB_KEY);
+	assert.equal(stored.event.kind, 3);
+	assert.ok(parseContactListEvent(stored.event).includes(BOB_PUBKEY));
+});
+
+test("sendRequest: таймаут публикации не откатывает заявку и кладёт wrap в outbox", async () => {
+	await db.table("outbox").clear();
+	const runtime = createContactRuntime({
+		ownerPubkey: OWNER_PUBKEY,
+		privKey: OWNER_PRIV,
+		dbKey: DB_KEY,
+		publish: async () => {
+			throw new Error("publisher: таймаут ожидания OK");
+		},
+		onStateChange: () => {},
+		onJournal: () => {},
+	});
+	await runtime.load();
+	await runtime.sendRequest(BOB_PUBKEY, "привет");
+
+	const row = await readRelationship(OWNER_PUBKEY, BOB_PUBKEY);
+	assert.equal(row.state, "OUTGOING_PENDING");
+	const pending = await db.table("outbox").toArray();
+	assert.equal(pending.length, 1);
+	assert.equal(fromEncryptedRow(pending[0], DB_KEY).event.kind, 1059);
+});
+
+test("notePeerContactList: kind 3 собеседника не старше заявки закрывает её как согласие", async () => {
+	const { runtime, published } = makeRuntime();
+	await runtime.load();
+	await runtime.sendRequest(BOB_PUBKEY, "привет");
+	const before = published.length;
+	const listed = buildContactListEvent(BOB_PRIV, [OWNER_PUBKEY], Math.floor(Date.now() / 1000) + 5);
+	assert.equal(await runtime.notePeerContactList(listed), true);
+	assert.equal(runtime.getPeerState(BOB_PUBKEY).name, "CONTACT");
+	assert.ok(published.slice(before).some((event) => event.kind === 3));
+});
+
+test("notePeerContactList: список старше заявки, чужой список и блокировка контакт не создают", async () => {
+	const { runtime } = makeRuntime();
+	await runtime.load();
+	await runtime.sendRequest(BOB_PUBKEY, "привет");
+	const stale = buildContactListEvent(BOB_PRIV, [OWNER_PUBKEY], 1000);
+	assert.equal(await runtime.notePeerContactList(stale), false);
+	assert.equal(runtime.getPeerState(BOB_PUBKEY).name, "OUTGOING_PENDING");
+
+	const withoutMe = buildContactListEvent(BOB_PRIV, [ALICE_PUBKEY], Math.floor(Date.now() / 1000) + 5);
+	assert.equal(await runtime.notePeerContactList(withoutMe), false);
+	assert.equal(runtime.getPeerState(BOB_PUBKEY).name, "OUTGOING_PENDING");
+
+	await runtime.block(ALICE_PUBKEY);
+	const listsBlocked = buildContactListEvent(ALICE_PRIV, [OWNER_PUBKEY], Math.floor(Date.now() / 1000) + 5);
+	assert.equal(await runtime.notePeerContactList(listsBlocked), false);
+	assert.equal(runtime.getPeerState(ALICE_PUBKEY).name, "BLOCKED");
+});
+
 // --- reject ---
 test("reject: публикует CONTACT_REJECTED_KIND, персистит REJECTED_BY_ME", async () => {
 	const { runtime, published } = makeRuntime();
@@ -193,7 +306,7 @@ test("block: из CONTACT -> публикует kind-3 (без peer) И kind-100
 	const contactListEvent = published.find((e) => e.kind === 3);
 	assert.deepEqual(parseContactListEvent(contactListEvent), [], "peer убран из кontacts-списка");
 	const muteListEvent = published.find((e) => e.kind === 10000);
-	assert.deepEqual(parseMuteListEvent(muteListEvent), [BOB_PUBKEY], "peer добавлен в mute-список");
+	assert.deepEqual(parseMuteListEvent(muteListEvent, OWNER_PRIV), [BOB_PUBKEY], "peer добавлен в mute-список");
 
 	const row = await readRelationship(OWNER_PUBKEY, BOB_PUBKEY);
 	assert.equal(row.state, "BLOCKED");
@@ -208,7 +321,7 @@ test("unblock: BLOCKED -> публикует kind-10000 без peer, перси�
 	await runtime.unblock(BOB_PUBKEY);
 
 	const muteListEvent = published.find((e) => e.kind === 10000);
-	assert.deepEqual(parseMuteListEvent(muteListEvent), []);
+	assert.deepEqual(parseMuteListEvent(muteListEvent, OWNER_PRIV), []);
 	const row = await readRelationship(OWNER_PUBKEY, BOB_PUBKEY);
 	assert.equal(row.state, "NONE");
 });
@@ -228,6 +341,149 @@ test("removeContact: CONTACT -> публикует kind-3 без peer, перс�
 	const row = await readRelationship(OWNER_PUBKEY, BOB_PUBKEY);
 	assert.equal(row.state, "NONE");
 });
+
+test("removeContact: публикует gift wrap 3014 с created_at >= floor(now)+1", async () => {
+	const { runtime, published } = makeRuntime();
+	await runtime.load();
+	await runtime.handleIncomingRumor(incomingRequestRumor(BOB_PRIV, OWNER_PUBKEY, "x", 100));
+	await runtime.accept(BOB_PUBKEY);
+	published.length = 0;
+
+	const floorBefore = Math.floor(Date.now() / 1000);
+	await runtime.removeContact(BOB_PUBKEY);
+
+	const rumor = findGiftWrapOfKind(published, CONTACT_REMOVED_KIND, BOB_PRIV);
+	assert.ok(rumor, "удаление сообщает собеседнику rumor 3014");
+	assert.ok(rumor.created_at >= floorBefore + 1, "created_at строго новее секунды USER_ACCEPT");
+	assert.equal(rumor.content, "");
+});
+
+test("removeContact: publish не ok или бросает — wrap в outbox, локальный NONE не откатывается", async () => {
+	for (const mode of ["not-ok", "throw"]) {
+		await db.table("contactRelationships").clear();
+		await db.table("outbox").clear();
+		const published = [];
+		let arm = false;
+		const runtime = createContactRuntime({
+			ownerPubkey: OWNER_PUBKEY,
+			privKey: OWNER_PRIV,
+			dbKey: DB_KEY,
+			publish: async (event) => {
+				published.push(event);
+				if (arm && event.kind === 1059) {
+					if (mode === "throw") throw new Error("relay down");
+					return { ok: false };
+				}
+				return { ok: true };
+			},
+		});
+		await runtime.load();
+		await runtime.handleIncomingRumor(incomingRequestRumor(BOB_PRIV, OWNER_PUBKEY, "x", 100));
+		await runtime.accept(BOB_PUBKEY);
+		published.length = 0;
+		arm = true;
+
+		await runtime.removeContact(BOB_PUBKEY);
+
+		const row = await readRelationship(OWNER_PUBKEY, BOB_PUBKEY);
+		assert.equal(row.state, "NONE", mode);
+		const pending = await db.table("outbox").where("status").equals("pending").toArray();
+		assert.equal(pending.length, 1, mode);
+		const stored = fromEncryptedRow(pending[0], DB_KEY);
+		assert.equal(stored.event.kind, 1059, mode);
+		const rumor = nip59Unwrap(stored.event, BOB_PRIV);
+		assert.equal(rumor.kind, CONTACT_REMOVED_KIND, mode);
+	}
+});
+
+test("входящий 3014 снимает контакт без ответного rumor; старый 3014 после новой дружбы не снимает", async () => {
+	const { runtime, published } = makeRuntime();
+	await runtime.load();
+	await runtime.handleIncomingRumor(incomingRequestRumor(BOB_PRIV, OWNER_PUBKEY, "x", 100));
+	await runtime.accept(BOB_PUBKEY);
+	const wraps = () => published.filter((e) => e.kind === 1059).length;
+	const before = wraps();
+	const removedAt = runtime.getPeerState(BOB_PUBKEY).resolvedAt + 1;
+
+	const removed = incomingRemovedRumor(BOB_PRIV, removedAt);
+	await runtime.handleIncomingRumor(removed);
+	assert.equal(runtime.getPeerState(BOB_PUBKEY).name, "NONE");
+	assert.equal(runtime.getPeerState(BOB_PUBKEY).resolvedAt, removedAt);
+	assert.equal(wraps(), before, "REMOTE_REMOVED не публикует ответный 3014");
+
+	await runtime.handleIncomingRumor(removed);
+	assert.equal(runtime.getPeerState(BOB_PUBKEY).name, "NONE");
+
+	// Заявка новее удаления, даже если стенная секунда ещё не ушла вперёд.
+	// Принятие не откатывает resolvedAt ниже 3014, повтор того же rumor не новее.
+	await runtime.handleIncomingRumor(incomingRequestRumor(BOB_PRIV, OWNER_PUBKEY, "снова", removedAt + 1));
+	await runtime.accept(BOB_PUBKEY);
+	assert.equal(runtime.getPeerState(BOB_PUBKEY).name, "CONTACT");
+	assert.ok(runtime.getPeerState(BOB_PUBKEY).resolvedAt >= removedAt);
+	await runtime.handleIncomingRumor(removed);
+	assert.equal(runtime.getPeerState(BOB_PUBKEY).name, "CONTACT", "старый 3014 не выкидывает более новый контакт");
+});
+
+test("свежая база: 3014 раньше старой заявки не воскрешает входящие и не превращает новую заявку в согласие", async () => {
+	const published = [];
+	const first = createContactRuntime({
+		ownerPubkey: OWNER_PUBKEY,
+		privKey: OWNER_PRIV,
+		dbKey: DB_KEY,
+		publish: collectingPublish(published),
+	});
+	await first.load();
+	await first.handleIncomingRumor(incomingRemovedRumor(BOB_PRIV, 5000));
+	assert.equal(first.getPeerState(BOB_PUBKEY).name, "NONE");
+	assert.equal(first.getPeerState(BOB_PUBKEY).resolvedAt, 5000);
+
+	const restarted = createContactRuntime({
+		ownerPubkey: OWNER_PUBKEY,
+		privKey: OWNER_PRIV,
+		dbKey: DB_KEY,
+		publish: collectingPublish(published),
+	});
+	await restarted.load();
+	assert.equal(restarted.getPeerState(BOB_PUBKEY).resolvedAt, 5000, "штамп удаления переживает перезапуск");
+	await restarted.handleIncomingRumor(incomingRequestRumor(BOB_PRIV, OWNER_PUBKEY, "старая", 100));
+	assert.equal(restarted.getPeerState(BOB_PUBKEY).name, "NONE");
+
+	published.length = 0;
+	await restarted.sendRequest(BOB_PUBKEY, "заново");
+	assert.equal(restarted.getPeerState(BOB_PUBKEY).name, "OUTGOING_PENDING");
+	assert.ok(findGiftWrapOfKind(published, CONTACT_REQUEST_KIND, BOB_PRIV), "уходит заявка, не согласие");
+	assert.equal(findGiftWrapOfKind(published, CONTACT_ACCEPTED_KIND, BOB_PRIV), null);
+});
+
+test("повторная заявка в ту же секунду, что и 3014, строго новее удаления", async () => {
+	const { runtime, published } = makeRuntime();
+	await runtime.load();
+	await runtime.handleIncomingRumor(incomingRequestRumor(BOB_PRIV, OWNER_PUBKEY, "x", 100));
+	await runtime.accept(BOB_PUBKEY);
+	published.length = 0;
+
+	await runtime.removeContact(BOB_PUBKEY);
+	await runtime.sendRequest(BOB_PUBKEY, "ещё раз");
+
+	const rumors = [];
+	for (const event of published) {
+		if (event.kind !== 1059) continue;
+		rumors.push(nip59Unwrap(event, BOB_PRIV));
+	}
+	const removed = rumors.find((rumor) => rumor.kind === CONTACT_REMOVED_KIND);
+	const request = rumors.find((rumor) => rumor.kind === CONTACT_REQUEST_KIND);
+	assert.ok(removed, "удаление ушло rumor 3014");
+	assert.ok(request, "новая заявка ушла сразу, без ожидания следующей секунды");
+	assert.ok(request.created_at > removed.created_at);
+	assert.equal(runtime.getPeerState(BOB_PUBKEY).name, "OUTGOING_PENDING");
+});
+
+function incomingRemovedRumor(senderPriv, createdAt) {
+	const giftWrap = nip59Wrap(buildContactRemovedRumor(createdAt), senderPriv, OWNER_PUBKEY);
+	const rumor = nip59Unwrap(giftWrap, OWNER_PRIV);
+	rumor.created_at = createdAt;
+	return rumor;
+}
 
 // --- I2, ГЛАВНЫЙ регресс-тест бага пользователя, теперь на уровне runtime ---
 test("I1 (регресс, runtime): CONTACT + redelivery ТОЙ ЖЕ (старой) входящей заявки -> остаётся CONTACT, НЕ создаёт дубликат во входящих, ничего не публикует", async () => {

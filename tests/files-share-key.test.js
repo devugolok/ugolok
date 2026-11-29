@@ -6,6 +6,7 @@ import {
 	generateSubtreeKey,
 	encryptShareGrant,
 	decryptShareGrant,
+	shareGrantFolderName,
 	encryptSubtreeOp,
 	decryptSubtreeOp,
 	peekSubtreeOpVersion,
@@ -36,6 +37,15 @@ test("encryptShareGrant: версия — обязательная часть pa
 	const content = encryptShareGrant("node-uuid-1", "bb".repeat(32), 2, OWNER_PRIV, READER_PUB);
 	const decrypted = decryptShareGrant(content, READER_PRIV, OWNER_PUB);
 	assert.equal(decrypted.version, 2);
+});
+
+test("encryptShareGrant: имя папки доезжает до читателя, пустое и мусорное не попадает в payload", () => {
+	const withName = decryptShareGrant(encryptShareGrant("node-uuid-1", "bb".repeat(32), 1, OWNER_PRIV, READER_PUB, "  Пластинки \n"), READER_PRIV, OWNER_PUB);
+	assert.equal(withName.name, "Пластинки");
+	const withoutName = decryptShareGrant(encryptShareGrant("node-uuid-1", "bb".repeat(32), 1, OWNER_PRIV, READER_PUB, " \n "), READER_PRIV, OWNER_PUB);
+	assert.equal(withoutName.name, undefined);
+	assert.equal(shareGrantFolderName({ name: "x".repeat(200) }).length, 80);
+	assert.equal(shareGrantFolderName({ name: 12 }), "");
 });
 
 test("decryptShareGrant: чужой приватный ключ (не reader) -> throw, не тихо возвращает мусор", () => {

@@ -15,10 +15,12 @@ import IconPhoneCall from "../icons/phone-call.jsx";
 import IconLockClosed from "../icons/lock-closed.jsx";
 import IconPerson from "../icons/person.jsx";
 import IconEye from "../icons/eye.jsx";
+import IconFolder from "../icons/folder.jsx";
 import IconCheck from "../icons/check.jsx";
 import IconFunnel from "../icons/funnel.jsx";
 import IconChevronDown from "../icons/chevron-down.jsx";
 import { t, tPlural, currentLocale } from "../signals/i18n.js";
+import { formatInLocalZone } from "../format-clock.js";
 
 // Этап 50 (CONTACTS-FSM.md §7) — категория -> подпись + иконка + оттенок
 // чипа (VISUAL.md v2, Claude Opus: "разные типы записи узнаются по цвету
@@ -39,6 +41,7 @@ const CATEGORY_META = {
 	contacts: { labelKey: "journal.category.contacts", filterLabelKey: "journal.filter.contacts", Icon: IconPeople, tone: "draught" },
 	calls: { labelKey: "journal.category.calls", filterLabelKey: "journal.filter.calls", Icon: IconPhoneCall, tone: "lamp" },
 	moderation: { labelKey: "journal.category.moderation", filterLabelKey: "journal.filter.moderation", Icon: IconLockClosed, tone: "bad" },
+	files: { labelKey: "journal.category.files", filterLabelKey: "journal.filter.files", Icon: IconFolder, tone: "muted" },
 	inbox: { labelKey: "journal.category.inbox", filterLabelKey: "journal.filter.inbox", Icon: IconPerson, tone: "muted" },
 	// CONTRACTS.md §DISCOVERY — истечение собственной трансляции видимости
 	// (обнаруживается локально таймером discovery.jsx, не приходит с реле).
@@ -49,7 +52,7 @@ const CATEGORY_META = {
 // к самому редкому и служебному. НЕ Object.keys(CATEGORY_META) и не
 // сортировка по счётчику: порядок, скачущий от количества записей, ломает
 // мышечную память (вчера "Звонки" были третьими, сегодня пятые).
-const FILTER_ORDER = ["messages", "inbox", "replies", "contacts", "calls", "channels", "moderation"];
+const FILTER_ORDER = ["messages", "inbox", "replies", "contacts", "files", "calls", "channels", "moderation"];
 
 // Лента раскрывается ПО ДНЯМ, а не по числу записей. Пагинация страницами
 // была снята вместе с классом багов, который она порождала: "страница" —
@@ -63,8 +66,9 @@ const DAYS_STEP = 1;
 
 // Только время — дата уже вынесена в заголовок группы дня (jgroup__date),
 // повторять её в каждой строке избыточно (VISUAL.md v2: .jtime "21:16").
+// Тот же локальный час, что у dayKey: formatInLocalZone, не сырой Intl.
 function formatEntryTime(ms) {
-	return new Date(ms).toLocaleTimeString(currentLocale.value, { hour: "2-digit", minute: "2-digit" });
+	return formatInLocalZone(ms, currentLocale.value, { hour: "2-digit", minute: "2-digit" });
 }
 
 // Ключ календарного дня в ЛОКАЛЬНОМ времени (не UTC) — обязан совпадать с тем,
@@ -76,7 +80,7 @@ function dayKey(ms) {
 }
 
 function formatDaySeparator(ms) {
-	return new Date(ms).toLocaleDateString(currentLocale.value, { day: "2-digit", month: "long", year: "numeric" });
+	return formatInLocalZone(ms, currentLocale.value, { day: "2-digit", month: "long", year: "numeric" });
 }
 
 // "Сегодня · 24 августа" вместо голой даты для двух ближайших дней —
@@ -127,6 +131,9 @@ function entryText(entry) {
 // слово съедало ровно то место, где на телефоне должна быть суть — .jtitle
 // обрезался многоточием на середине имени. Для screen reader'а подпись
 // категории осталась, в .visually-hidden.
+// Тон категории → тон иконки строки (components/list-row.css).
+const LEAD_TONE = { lamp: " list-row__lead--accent", draught: " list-row__lead--accent", bad: " list-row__lead--bad" };
+
 function JournalItem({ entry, onOpen, onMarkRead }) {
 	const meta = CATEGORY_META[entry.category];
 	const Icon = meta?.Icon ?? IconPerson;
@@ -134,25 +141,19 @@ function JournalItem({ entry, onOpen, onMarkRead }) {
 	const { title, body } = entryText(entry);
 
 	return (
-		<li class="jitem" data-read={entry.read || undefined}>
-			<button type="button" class="jitem__link chat-row" onClick={onOpen}>
-				<span class={`jtype jtype--${meta?.tone ?? "muted"} row`} style={{ "--align": "center", justifyContent: "center" }} aria-hidden="true">
+		<li class="jitem">
+			<button type="button" class={`list-row${entry.read ? " list-row--read" : ""}`} onClick={onOpen}>
+				<span class={`list-row__lead${LEAD_TONE[meta?.tone] ?? ""}`} aria-hidden="true">
 					<Icon />
 				</span>
-				<span class="jbody stack" style={{ "--gap": "2px" }}>
+				<span class="list-row__main">
 					<span class="visually-hidden">{categoryLabel}</span>
-					<span class="jtitle truncate" style={{ "--lines": "2" }}>
-						{title}
-					</span>
-					{body && (
-						<span class="jmeta truncate" style={{ "--lines": "1" }}>
-							{body}
-						</span>
-					)}
+					<span class="list-row__title">{title}</span>
+					{body && <span class="list-row__text">{body}</span>}
 				</span>
-				<span class="jside stack" style={{ "--gap": "var(--space-3xs)", "--align": "flex-end", justifyContent: "center" }}>
-					<span class="jtime">{formatEntryTime(entry.occurredAt)}</span>
-					{!entry.read && <span class="jdot" aria-label={t("journal.unreadDot")} />}
+				<span class="list-row__side">
+					<span class="list-row__time">{formatEntryTime(entry.occurredAt)}</span>
+					{!entry.read && <span class="dot" aria-label={t("journal.unreadDot")} />}
 				</span>
 			</button>
 			{!entry.read && onMarkRead && (
@@ -166,7 +167,7 @@ function JournalItem({ entry, onOpen, onMarkRead }) {
 
 // Фильтр по категории существует в ДВУХ видах одновременно в DOM, а
 // показывается всегда ровно один — выбор делает @container по ширине
-// .slices-zone (custom.css), не JS: узкому контейнеру достаётся
+// .screen-strip (components/screen-head.css), не JS: узкому контейнеру достаётся
 // выпадающее меню, широкому — ряд чипов, где весь набор категорий со
 // счётчиками виден без открывания. Состояние (`value`) у обоих общее,
 // дублируется только разметка.
@@ -181,13 +182,13 @@ function CategoryFilter({ value, counts, total, onChange }) {
 		<>
 			<div class="filter-slot grow bar" style={{ justifyContent: "flex-end" }}>
 				<details class={`menu jfilter${activeMeta ? ` jcat--${activeMeta.tone}` : ""}`} ref={ref} onClick={handleMenuClick}>
-					<summary class="chip bar" style={{ "--gap": "var(--space-2xs)", "--align": "center", cursor: "pointer" }} aria-label={t("journal.filterAria")}>
+					<summary class="slice" aria-label={t("journal.filterAria")}>
 						<ActiveIcon />
 						<span>{activeLabel}</span>
 						<span class="slice__n">{activeCount}</span>
 						<IconChevronDown />
 					</summary>
-					<div class="menu-pop stack" style={{ "--gap": "0" }}>
+					<div class="menu-pop">
 						<ul class="stack" style={{ "--gap": "1px" }}>
 							<li>
 								<button type="button" aria-current={value === null ? "true" : undefined} onClick={() => onChange(null)}>
@@ -217,7 +218,7 @@ function CategoryFilter({ value, counts, total, onChange }) {
 			</div>
 
 			<div class="filter-reel reel" style={{ "--gap": "var(--space-2xs)" }} role="group" aria-label={t("journal.filterAria")}>
-				<button type="button" class={`slice bar rigid${value === null ? " slice--on" : ""}`} style={{ "--gap": "var(--space-2xs)", "--align": "center" }} aria-pressed={value === null} onClick={() => onChange(null)}>
+				<button type="button" class="slice" aria-pressed={value === null} onClick={() => onChange(null)}>
 					<IconFunnel />
 					<span>{t("journal.filter.all")}</span>
 					<span class="slice__n">{total}</span>
@@ -226,7 +227,7 @@ function CategoryFilter({ value, counts, total, onChange }) {
 					const meta = CATEGORY_META[key];
 					const Icon = meta.Icon;
 					return (
-						<button key={key} type="button" class={`slice jcat jcat--${meta.tone} bar rigid${value === key ? " slice--on" : ""}`} style={{ "--gap": "var(--space-2xs)", "--align": "center" }} aria-pressed={value === key} onClick={() => onChange(key)}>
+						<button key={key} type="button" class={`slice jcat--${meta.tone}`} aria-pressed={value === key} onClick={() => onChange(key)}>
 							<Icon />
 							<span>{t(meta.filterLabelKey)}</span>
 							<span class="slice__n">{counts[key] ?? 0}</span>
@@ -238,7 +239,7 @@ function CategoryFilter({ value, counts, total, onChange }) {
 	);
 }
 
-// Стартовый экран после логина (place.js, DEFAULT_PLACE) — персистентный
+// Журнал уведомлений — вход с колокольчика оболочки, не корень после логина.
 // лог ВСЕХ сработавших уведомлений (notifyAndLog, journal.js), не заменяет
 // тосты/бейджи (они остаются как есть, быстрая реакция).
 //
@@ -300,23 +301,23 @@ export default function Journal() {
 		if (entries.length === 0) {
 			return (
 				<div class="empty">
-					<h3>{t("journal.emptyTitle")}</h3>
-					<p>{t("journal.emptyBody")}</p>
+					<h3 class="t-title">{t("journal.emptyTitle")}</h3>
+					<p class="t-hint">{t("journal.emptyBody")}</p>
 				</div>
 			);
 		}
 		if (tab === "new" && !category) {
 			return (
 				<div class="empty">
-					<h3>{t("journal.allReadTitle")}</h3>
-					<p>{t("journal.allReadBody")}</p>
+					<h3 class="t-title">{t("journal.allReadTitle")}</h3>
+					<p class="t-hint">{t("journal.allReadBody")}</p>
 				</div>
 			);
 		}
 		return (
 			<div class="empty">
-				<h3>{t("journal.emptyFilterTitle")}</h3>
-				<p>{t("journal.emptyFilterBody")}</p>
+				<h3 class="t-title">{t("journal.emptyFilterTitle")}</h3>
+				<p class="t-hint">{t("journal.emptyFilterBody")}</p>
 			</div>
 		);
 	}
@@ -327,25 +328,25 @@ export default function Journal() {
 			actions={
 				<>
 					{everSetDueDate && (
-						<button type="button" class="btn btn--ghost pill-due bar" style={{ "--gap": "var(--space-3xs)", "--align": "center" }} onClick={() => goTo({ kind: "today" })}>
-							◈ {t("journal.dueButton")} <span class="pill__n">{dueBadgeCount.value}</span>
+						<button type="button" class="btn btn--secondary pill-due bar" style={{ "--gap": "var(--space-3xs)", "--align": "center" }} onClick={() => goTo({ kind: "today" })}>
+							◈ {t("journal.dueButton")} <span class="badge badge--warn">{dueBadgeCount}</span>
 						</button>
 					)}
-					<button type="button" disabled={!hasUnread} onClick={() => markAllRead(ownerPubkey, dbKey)}>
+					<button class="btn btn--secondary" type="button" disabled={!hasUnread} onClick={() => markAllRead(ownerPubkey, dbKey)}>
 						<IconCheck />
-						<span class="mark-txt">{t("journal.markAllRead")}</span>
+						<span class="btn-label">{t("journal.markAllRead")}</span>
 					</button>
 				</>
 			}
-			slices={
+			tabs={
 				<>
-					<div class="filter-row bar" style={{ "--gap": "var(--space-s)", "--align": "flex-end" }}>
-						<div class="tabs bar" style={{ "--gap": "0" }} role="tablist" aria-label={t("journal.tabsAria")}>
-							<button type="button" id={`${tabsId}-new`} class="tab bar" style={{ "--gap": "var(--space-2xs)", "--align": "center" }} role="tab" aria-selected={tab === "new"} aria-controls={`${tabsId}-panel`} onClick={() => setTab("new")}>
+					<div class="filter-row bar" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
+						<div class="tabs" role="tablist" aria-label={t("journal.tabsAria")}>
+							<button type="button" id={`${tabsId}-new`} class="tab" role="tab" aria-selected={tab === "new"} aria-controls={`${tabsId}-panel`} onClick={() => setTab("new")}>
 								{t("journal.tabNew")}
-								{hasUnread && <span class="pill__n">{entries.filter((e) => !e.read).length}</span>}
+								{hasUnread && <span class="badge">{entries.filter((e) => !e.read).length}</span>}
 							</button>
-							<button type="button" id={`${tabsId}-all`} class="tab bar" role="tab" aria-selected={tab === "all"} aria-controls={`${tabsId}-panel`} onClick={() => setTab("all")}>
+							<button type="button" id={`${tabsId}-all`} class="tab" role="tab" aria-selected={tab === "all"} aria-controls={`${tabsId}-panel`} onClick={() => setTab("all")}>
 								{t("journal.tabAll")}
 							</button>
 						</div>
@@ -360,7 +361,7 @@ export default function Journal() {
 				) : tab === "new" ? (
 					<>
 						<p class="jlead">{tPlural("journal.newLead", visible.length)}</p>
-						<ol class="jfeed">
+						<ol class="list">
 							{visible.map((entry) => (
 								<JournalItem key={entry.id} entry={entry} onOpen={() => handleOpen(entry)} onMarkRead={() => handleMarkOne(entry)} />
 							))}
@@ -374,7 +375,7 @@ export default function Journal() {
 								<h2 class="jgroup__date stick" id={`jg-${group.key}`}>
 									{dayLabel(group.entries[0].occurredAt)}
 								</h2>
-								<ol class="jfeed">
+								<ol class="list">
 									{group.entries.map((entry) => (
 										<JournalItem key={entry.id} entry={entry} onOpen={() => handleOpen(entry)} />
 									))}
@@ -383,7 +384,7 @@ export default function Journal() {
 						))}
 						{nextGroup && (
 							<div class="jmore row" style={{ "--gap": "var(--space-s)", "--align": "center", justifyContent: "center" }}>
-								<button type="button" class="btn btn--ghost" onClick={() => setVisibleDays(visibleDays + DAYS_STEP)}>
+								<button type="button" class="btn btn--secondary" onClick={() => setVisibleDays(visibleDays + DAYS_STEP)}>
 									{t("journal.showMoreDay", { date: formatDaySeparator(nextGroup.entries[0].occurredAt) })}
 								</button>
 							</div>

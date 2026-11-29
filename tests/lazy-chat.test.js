@@ -4,12 +4,13 @@ import assert from "node:assert/strict";
 import { db } from "../src/core/store/database.js";
 import { getPublicKey } from "../src/core/crypto/keys.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { loadChatWindow, markWindowLoaded } from "../src/core/sync/lazy-chat.js";
+import { loadChatWindow, loadChatChangesAfterSeq, markWindowLoaded, watchChatMessages } from "../src/core/sync/lazy-chat.js";
 import { toEncryptedRow, fromEncryptedRow } from "../src/core/store/encrypted-table.js";
 import { MESSAGES_PLAINTEXT_FIELDS, CHAT_SYNC_STATE_PLAINTEXT_FIELDS } from "../src/core/store/table-fields.js";
 import { buildDeletionText } from "../src/domain/messaging/deletions.js";
 import { buildEditText } from "../src/domain/messaging/edits.js";
 import { buildCursorText } from "../src/domain/messaging/peer-cursors.js";
+import { buildReactionText } from "../src/domain/messaging/reactions.js";
 
 const BOB_PUB = bytesToHex(getPublicKey(new Uint8Array(32).fill(2)));
 const ALICE_PUB = bytesToHex(getPublicKey(new Uint8Array(32).fill(1)));
@@ -185,4 +186,135 @@ test("markWindowLoaded: сохраняет курсор, не затирая д�
 	const row = fromEncryptedRow(await db.table("chatSyncState").get([ALICE_PUB, BOB_PUB]), DB_KEY);
 	assert.equal(row.oldestLoadedSeq, 12345);
 	assert.equal(row.lastReadLamportTs, 42, "не должен затирать другие поля той же строки");
+});
+
+// Живой баг 2026-10-20: открытый чат не обновлялся на новое сообщение. watchChatMessages —
+// страховка через Dexie liveQuery, независимая от счётчика messagingActivity.
+test("watchChatMessages: новая строка этой переписки -> onChange; чужая переписка — нет", async () => {
+	const changes = [];
+	const stop = watchChatMessages(ALICE_PUB, BOB_PUB, (n) => changes.push(n));
+	await new Promise((r) => setTimeout(r, 50)); // первое значение — исходное, не изменение
+	assert.deepEqual(changes, []);
+	const row = (id, chatId) =>
+		toEncryptedRow({ ownerPubkey: ALICE_PUB, chatId, lamportTs: 1, senderPubkey: BOB_PUB, id, text: "привет", status: "sent", msgId: id }, MESSAGES_PLAINTEXT_FIELDS, DB_KEY);
+	await db.table("messages").add(row("live-1", BOB_PUB));
+	for (let i = 0; i < 40 && changes.length === 0; i++) await new Promise((r) => setTimeout(r, 25));
+	assert.deepEqual(changes, [1]);
+	await db.table("messages").add(row("other-1", "c".repeat(64)));
+	await new Promise((r) => setTimeout(r, 150));
+	assert.deepEqual(changes, [1], "строка другой переписки не будит этот чат");
+	stop();
+	await db.table("messages").add(row("live-2", BOB_PUB));
+	await new Promise((r) => setTimeout(r, 150));
+	assert.deepEqual(changes, [1], "после отписки — тишина");
+});
+
+function rowOf(fields) {
+	return toEncryptedRow({ ownerPubkey: ALICE_PUB, chatId: BOB_PUB, senderPubkey: ALICE_PUB, status: "sent", text: "текст", ...fields }, MESSAGES_PLAINTEXT_FIELDS, DB_KEY);
+}
+
+test("loadChatWindow: страница служебных строк в голове индекса не съедает видимое окно", async () => {
+	const rows = [];
+	for (let i = 1; i <= 150; i++) rows.push(rowOf({ lamportTs: i, id: `e${i}`, msgId: `m${i}`, text: `сообщение ${i}` }));
+	// Новее любых видимых: первая страница индекса (80) целиком служебная.
+	for (let i = 0; i < 90; i++) rows.push(rowOf({ lamportTs: 10_000 + i, id: `ctl${i}`, msgId: `ctl${i}`, text: buildDeletionText(`m${i}`), ctl: true }));
+	await db.table("messages").bulkAdd(rows);
+	const { messages, hasMore } = await loadChatWindow(ALICE_PUB, BOB_PUB, DB_KEY, { limit: 100 });
+	assert.equal(messages.length, 100);
+	assert.equal(messages[0].lamportTs, 51);
+	assert.equal(messages[99].lamportTs, 150);
+	assert.equal(hasMore, true);
+	assert.ok(messages.every((m) => !String(m.msgId).startsWith("ctl")));
+});
+
+test("loadChatWindow: запоздавший низкий Lamport не встаёт в конец последних", async () => {
+	await seedMessages(50);
+	await db.table("messages").add(rowOf({ lamportTs: 7, id: "late", msgId: "late", text: "опоздало" }));
+	const { messages } = await loadChatWindow(ALICE_PUB, BOB_PUB, DB_KEY, { limit: 20 });
+	assert.equal(messages[0].lamportTs, 31);
+	assert.equal(messages[19].lamportTs, 50);
+	assert.ok(!messages.some((m) => m.msgId === "late"));
+	const around = await loadChatWindow(ALICE_PUB, BOB_PUB, DB_KEY, { limit: 100 });
+	const idx = around.messages.findIndex((m) => m.msgId === "late");
+	assert.ok(idx > 0 && idx < around.messages.length - 1);
+	assert.equal(around.messages[idx].lamportTs, 7);
+	assert.ok(around.messages[idx - 1].lamportTs <= 7);
+	assert.ok(around.messages[idx + 1].lamportTs >= 7);
+});
+
+test("loadChatWindow: одинаковый Lamport сортируется отправителем и id", async () => {
+	await db.table("messages").bulkAdd([
+		rowOf({ lamportTs: 5, senderPubkey: "bbbb", id: "b", msgId: "b", text: "б" }),
+		rowOf({ lamportTs: 5, senderPubkey: "aaaa", id: "a2", msgId: "a2", text: "а2" }),
+		rowOf({ lamportTs: 5, senderPubkey: "aaaa", id: "a1", msgId: "a1", text: "а1" }),
+	]);
+	const { messages } = await loadChatWindow(ALICE_PUB, BOB_PUB, DB_KEY, { limit: 10 });
+	assert.deepEqual(messages.map((m) => m.msgId), ["a1", "a2", "b"]);
+});
+
+test("loadChatWindow: служебный beforeSeq не курсор — отдаёт последние", async () => {
+	await seedMessages(5);
+	const ctl = await db.table("messages").add(rowOf({ lamportTs: 9, id: "ctl-anchor", msgId: "ctl-anchor", text: buildCursorText({ d: 1, r: 1 }), ctl: true }));
+	const { messages } = await loadChatWindow(ALICE_PUB, BOB_PUB, DB_KEY, { limit: 100, beforeSeq: ctl });
+	assert.equal(messages.length, 5);
+	assert.equal(messages[4].lamportTs, 5);
+});
+
+test("loadChatChangesAfterSeq: правка, удаление, реакция, курсор и чужая строка", async () => {
+	const seq = await db.table("messages").add(rowOf({ lamportTs: 1, id: "e1", msgId: "m1", text: "старое" }));
+	const stored = fromEncryptedRow(await db.table("messages").get(seq), DB_KEY);
+	await db.table("messages").put(toEncryptedRow({ ...stored, text: "новое" }, MESSAGES_PLAINTEXT_FIELDS, DB_KEY));
+	await db.table("messages").add(rowOf({ lamportTs: 2, id: "edit1", msgId: "edit1", text: buildEditText("m1", "новое"), ctl: true }));
+	const edited = await loadChatChangesAfterSeq(ALICE_PUB, BOB_PUB, DB_KEY, seq);
+	assert.deepEqual(edited.newcomers, []);
+	assert.equal(edited.updates.length, 1);
+	assert.equal(edited.updates[0].text, "новое");
+	assert.ok(edited.maxSeq > seq);
+
+	const tomb = fromEncryptedRow(await db.table("messages").get(seq), DB_KEY);
+	await db.table("messages").put(toEncryptedRow({ ...tomb, deleted: true, text: "" }, MESSAGES_PLAINTEXT_FIELDS, DB_KEY));
+	const delSeq = await db.table("messages").add(rowOf({ lamportTs: 3, id: "del1", msgId: "del1", text: buildDeletionText("m1"), ctl: true }));
+	const tombstone = await loadChatChangesAfterSeq(ALICE_PUB, BOB_PUB, DB_KEY, edited.maxSeq);
+	assert.equal(tombstone.updates.length, 1);
+	assert.equal(tombstone.updates[0].deleted, true);
+	assert.deepEqual(tombstone.deletedIds, []);
+
+	await db.table("messages").delete(seq);
+	const goneMarker = await db.table("messages").add(rowOf({ lamportTs: 4, id: "del2", msgId: "del2", text: buildDeletionText("m1"), ctl: true }));
+	const gone = await loadChatChangesAfterSeq(ALICE_PUB, BOB_PUB, DB_KEY, delSeq);
+	assert.deepEqual(gone.deletedIds, ["m1"]);
+	assert.equal(gone.updates.length, 0);
+
+	await db.table("messages").add(rowOf({ lamportTs: 5, id: "e2", msgId: "m2", text: "живое" }));
+	const live = await db.table("messages").where("[ownerPubkey+chatId+msgId]").equals([ALICE_PUB, BOB_PUB, "m2"]).first();
+	const livePlain = fromEncryptedRow(live, DB_KEY);
+	await db.table("messages").put(toEncryptedRow({ ...livePlain, reactions: { [BOB_PUB]: { id: "heart", ts: 5 } } }, MESSAGES_PLAINTEXT_FIELDS, DB_KEY));
+	await db.table("messages").add(rowOf({ lamportTs: 6, id: "react1", msgId: "react1", text: buildReactionText("m2", "heart", true), ctl: true }));
+	const reacted = await loadChatChangesAfterSeq(ALICE_PUB, BOB_PUB, DB_KEY, goneMarker);
+	assert.equal(reacted.updates.length, 1);
+	assert.equal(reacted.updates[0].msgId, "m2");
+	assert.equal(reacted.updates[0].reactions[BOB_PUB].id, "heart");
+
+	const cursorSeq = await db.table("messages").add(rowOf({ lamportTs: 8, id: "cur1", msgId: "cur1", text: buildCursorText({ d: 1, r: 1 }), ctl: true }));
+	const cursor = await loadChatChangesAfterSeq(ALICE_PUB, BOB_PUB, DB_KEY, reacted.maxSeq);
+	assert.deepEqual(cursor.newcomers, []);
+	assert.deepEqual(cursor.updates, []);
+	assert.deepEqual(cursor.deletedIds, []);
+	assert.equal(cursor.maxSeq, cursorSeq);
+
+	const foreignSeq = await db.table("messages").add({
+		ownerPubkey: ALICE_PUB,
+		chatId: "d".repeat(64),
+		lamportTs: 9,
+		senderPubkey: ALICE_PUB,
+		id: "foreign",
+		msgId: "foreign",
+		status: "sent",
+		nonce: new Uint8Array(24),
+		ciphertext: new Uint8Array(16),
+	});
+	const foreign = await loadChatChangesAfterSeq(ALICE_PUB, BOB_PUB, DB_KEY, cursorSeq);
+	assert.equal(foreign.maxSeq, foreignSeq);
+	assert.deepEqual(foreign.newcomers, []);
+	assert.deepEqual(foreign.updates, []);
 });

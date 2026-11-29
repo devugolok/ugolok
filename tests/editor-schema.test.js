@@ -1,20 +1,34 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { schema } from "../src/ui/editor/schema.js";
+import { schema, imageLabel } from "../src/ui/editor/schema.js";
 
-// --- узлы: ровно то, что нужно, ничего лишнего (архитектурный запрет image/hard_break) ---
+// --- узлы: ровно то, что нужно, ничего лишнего ---
+// Прежний запрет image/hard_break (этап C) снят 2026-10-22: без этих узлов правка поста молча
+// стирала картинки и переносы строк. Смысл запрета сохранён инвариантами ниже: редактор не
+// создаёт <img> и не грузит чужие адреса, вставленный из браузера <img> узлом не становится.
 
-test("schema: узлы верхнего уровня — ровно ожидаемый набор, без image/hard_break", () => {
+test("schema: узлы верхнего уровня — ровно ожидаемый набор", () => {
 	const nodeNames = Object.keys(schema.nodes).sort();
-	assert.deepEqual(nodeNames, ["blockquote", "bullet_list", "code_block", "doc", "heading", "horizontal_rule", "list_item", "ordered_list", "paragraph", "text"].sort());
+	assert.deepEqual(nodeNames, ["blockquote", "bullet_list", "code_block", "doc", "hard_break", "heading", "horizontal_rule", "image", "list_item", "ordered_list", "paragraph", "text"].sort());
 });
 
-test("schema: image узла нет вообще", () => {
-	assert.equal(schema.nodes.image, undefined);
+test("schema: image — атом, в DOM редактора это подпись в <span>, не <img> (адрес не загружается)", () => {
+	const node = schema.nodes.image.create({ src: "https://evil.example/px.png", alt: "подпись" });
+	const spec = schema.nodes.image.spec.toDOM(node);
+	assert.equal(spec[0], "span");
+	assert.equal(spec[2], "подпись");
+	assert.ok(!JSON.stringify(spec).includes('"img"'));
+	assert.ok(schema.nodes.image.spec.atom);
 });
 
-test("schema: hard_break узла нет вообще", () => {
-	assert.equal(schema.nodes.hard_break, undefined);
+test("schema: вставленный <img> не разбирается в узел image (только наш span[data-md-image])", () => {
+	const tags = schema.nodes.image.spec.parseDOM.map((r) => r.tag);
+	assert.deepEqual(tags, ["span[data-md-image]"]);
+});
+
+test("schema: hard_break — <br>, только внутри строки", () => {
+	assert.deepEqual(schema.nodes.hard_break.spec.toDOM(), ["br"]);
+	assert.ok(schema.nodes.hard_break.isInline);
 });
 
 // --- марки: ровно ожидаемый набор ---
@@ -82,4 +96,25 @@ test("schema: text с несколькими марками одновремен
 	const textNode = schema.text("bi", [strongMark, emMark]);
 	const doc = schema.node("doc", null, [schema.node("paragraph", null, textNode)]);
 	assert.doesNotThrow(() => doc.check());
+});
+
+test("schema: подсказка плашки картинки — подпись или имя файла, не технический адрес att:", () => {
+	const att = "att:5f1c0a9b2e7d4c3a";
+	const withAlt = schema.nodes.image.spec.toDOM(schema.nodes.image.create({ src: att, alt: "кот на окне" }));
+	assert.equal(withAlt[1].title, "кот на окне");
+	assert.equal(withAlt[2], "кот на окне");
+	const bare = schema.nodes.image.spec.toDOM(schema.nodes.image.create({ src: att, alt: "" }));
+	assert.ok(!bare[1].title.includes("att:"), "в подсказке нет att:");
+	assert.ok(!bare[2].includes("att:"), "на плашке нет att:");
+	assert.equal(imageLabel({ src: "https://example.org/pics/%D0%BA%D0%BE%D1%82.png", alt: "" }), "кот.png");
+	assert.equal(imageLabel({ src: att, alt: "", title: "подпись из title" }), "подпись из title");
+});
+
+test("schema: плашка картинки разбирается обратно без подмены alt/title видимым текстом", () => {
+	const node = schema.nodes.image.create({ src: "att:abc", alt: "", title: null });
+	const [tag, attrs, text] = schema.nodes.image.spec.toDOM(node);
+	const rule = schema.nodes.image.spec.parseDOM[0];
+	const fake = { textContent: text, getAttribute: (k) => (k in attrs ? String(attrs[k]) : null) };
+	assert.equal(tag, "span");
+	assert.deepEqual(rule.getAttrs(fake), { src: "att:abc", alt: "", title: null });
 });

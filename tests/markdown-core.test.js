@@ -174,10 +174,10 @@ test("safeHref: разрешает mailto:", () => {
 	assert.equal(safeHref("mailto:a@b.com"), "mailto:a@b.com");
 });
 
-test("safeHref: разрешает относительные ссылки без схемы", () => {
-	assert.equal(safeHref("/foo/bar"), "/foo/bar");
-	assert.equal(safeHref("foo.html"), "foo.html");
-	assert.equal(safeHref("#anchor"), "#anchor");
+test("safeHref: относительные ссылки в пользовательском тексте не допускаются (2026-10-22)", () => {
+	assert.equal(safeHref("/foo/bar"), null);
+	assert.equal(safeHref("foo.html"), null);
+	assert.equal(safeHref("#anchor"), null);
 });
 
 test("safeHref: отклоняет javascript:", () => {

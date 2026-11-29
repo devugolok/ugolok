@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { readTransportSource, transportFunctionSource } from "./helpers/transport-source.js";
 import { CHANNEL_UNVIEW_KIND } from "../src/domain/content/channel-access.js";
 import { KIND_FILES_OP, KIND_FILES_OP_LEGACY } from "../src/domain/files/sync.js";
 
@@ -16,7 +17,7 @@ test("files-op пишет 3011; 3007 остаётся только unview rumor 
 });
 
 test("ни одна REQ-подписка не берёт kinds:[3007] как regular-событие", () => {
-	const transport = readFileSync(join(root, "src/ui/signals/transport.js"), "utf8");
+	const transport = readTransportSource();
 	const kindsFilters = [...transport.matchAll(/kinds:\s*\[([^\]]*)\]/g)].map((m) => m[1]);
 	for (const inner of kindsFilters) {
 		const nums = inner.split(",").map((s) => s.trim());
@@ -29,12 +30,13 @@ test("ни одна REQ-подписка не берёт kinds:[3007] как reg
 	}
 });
 
-test("gift-wrap диспетчер сравнивает rumor.kind с CHANNEL_UNVIEW_KIND, не кладёт rumor в events как kind 3007", () => {
-	const transport = readFileSync(join(root, "src/ui/signals/transport.js"), "utf8");
-	assert.match(transport, /rumor\.kind === CHANNEL_UNVIEW_KIND/);
-	assert.match(transport, /applyChannelUnviewRumor/);
-	const unviewBlock = transport.slice(transport.indexOf("rumor.kind === CHANNEL_UNVIEW_KIND"));
-	const block = unviewBlock.slice(0, unviewBlock.indexOf("} else if"));
+test("gift-wrap диспетчер: rumor 3007 идёт в onChannelUnview по таблице, не кладётся в events как kind 3007", () => {
+	const transport = readTransportSource();
+	assert.match(transport, /\[CHANNEL_UNVIEW_KIND, onChannelUnview\]/);
+	assert.match(transport, /\[FILE_SHARE_REVOKE_KIND, onShareRevoke\]/);
+	assert.match(transportFunctionSource("onShareRevoke"), /applyIncomingShareRevoke/);
+	const block = transportFunctionSource("onChannelUnview");
+	assert.match(block, /applyChannelUnviewRumor/);
 	assert.equal(block.includes("appendEvent"), false);
 	assert.equal(block.includes('table("events")'), false);
 });

@@ -7,6 +7,7 @@ import { toEncryptedRow, fromEncryptedRow } from '../../core/store/encrypted-tab
 import { CHAT_SYNC_STATE_PLAINTEXT_FIELDS } from '../../core/store/table-fields.js';
 import { DomainError } from '../errors.js';
 import { deriveMasterSecret, opaqueDTag } from '../../core/crypto/derivation.js';
+import { lwwWinner } from '../../core/sync/lww.js';
 
 export const DRAFT_KIND = 30071;
 
@@ -42,10 +43,19 @@ export async function foldDraft(event, privKey, dbKey) {
   const { chatId, text } = parseDraftEvent(event, privKey);
   const raw = await db.table('chatSyncState').get([ownerPubkey, chatId]);
   const existing = raw ? fromEncryptedRow(raw, dbKey) : {};
-  // LWW (AUDIT-EGOROD B2): запоздавшее старое событие не затирает более новый
-  // черновик. Строго «старше»: два сохранения в одну секунду — последнее выигрывает.
+  // LWW, как strfry и lwwWinner: больший created_at побеждает, при равенстве —
+  // меньший id. id лежит в шифртексте (draftEventId), не в открытом индексе.
+  // Старая строка без id при той же секунде принимает входящее.
   if (existing.draftUpdatedAt !== undefined && existing.draftUpdatedAt > event.created_at) return;
-  const merged = { ...existing, ownerPubkey, chatId, draftText: text, draftUpdatedAt: event.created_at };
+  if (
+    existing.draftUpdatedAt === event.created_at &&
+    typeof existing.draftEventId === 'string' &&
+    lwwWinner(
+      { created_at: event.created_at, id: event.id },
+      { created_at: existing.draftUpdatedAt, id: existing.draftEventId },
+    ).id !== event.id
+  ) return;
+  const merged = { ...existing, ownerPubkey, chatId, draftText: text, draftUpdatedAt: event.created_at, draftEventId: event.id };
   await db.table('chatSyncState').put(toEncryptedRow(merged, CHAT_SYNC_STATE_PLAINTEXT_FIELDS, dbKey));
 }
 

@@ -4,6 +4,7 @@ import { mediaErrorReasonKey, isTransientMediaError } from "../../../domain/medi
 import { t, errorMessage } from "../../signals/i18n.js";
 import { uploadTarget } from "../../../domain/files/servers.js";
 import MediaProgress from "./media-progress.jsx";
+import IconMusicNote from "../../icons/music-note.jsx";
 
 
 // Аудио внутри медиа-сессии (Этап D) — тот же приём/те же гарантии, что
@@ -12,7 +13,16 @@ import MediaProgress from "./media-progress.jsx";
 // <audio> остаётся смонтированным при смене mediaRef, отказ play() от
 // политики автовоспроизведения синхронизирует mediaSession, не молчит).
 // elRef — см. video-player.jsx: тот же необязательный внешний ref на DOM-элемент.
-export default function AudioPlayer({ mediaRef, playing, onToggle, onEnded, compact, onMeta, onTimeUpdate, elRef }) {
+// Полный вид — сцена: крупная обложка из тега mp3 (или нота), название и
+// исполнитель (tags — media-overlay.jsx, getAudioTags; без тега — имя файла).
+// Обложка — большая кнопка «пауза/пуск»; перемотка и время — общая полоса
+// в подвале оверлея, нативный <audio> скрыт.
+function stemOf(name) {
+	const i = (name || "").lastIndexOf(".");
+	return i > 0 ? name.slice(0, i) : name || "";
+}
+
+export default function AudioPlayer({ mediaRef, playing, onToggle, onEnded, compact, onMeta, onTimeUpdate, elRef, tags }) {
 	const audioRef = useRef(null);
 	const [src, setSrc] = useState(null);
 	const [error, setError] = useState("");
@@ -80,13 +90,37 @@ export default function AudioPlayer({ mediaRef, playing, onToggle, onEnded, comp
 			{!error && !src && !compact && (
 				<MediaProgress progress={progress ?? { phase: "connecting", percent: null }} expectedBytes={mediaRef.size} dark />
 			)}
-			<div class="audio-shell" style={{ display: compact || !src ? "none" : undefined }}>
+			{!compact && src && (
+				<div class={"audio-stage" + (playing ? " is-playing" : "")}>
+					<button
+						type="button"
+						class="audio-stage__cover"
+						style={tags?.coverUrl ? { backgroundImage: `url(${tags.coverUrl})` } : undefined}
+						onClick={onToggle}
+						aria-label={playing ? t("media.player.pause") : t("media.player.play")}
+					>
+						{!tags?.coverUrl && <IconMusicNote aria-hidden="true" />}
+					</button>
+					<div class="audio-stage__text">
+						<span class="audio-stage__title">{tags?.title || stemOf(mediaRef.name)}</span>
+						{(tags?.artist || tags?.album) && <span class="audio-stage__artist">{[tags.artist, tags.album].filter(Boolean).join(" · ")}</span>}
+					</div>
+					<div class="audio-stage__eq" aria-hidden="true">
+						<b />
+						<b />
+						<b />
+						<b />
+						<b />
+					</div>
+				</div>
+			)}
+			<div class="audio-shell" style={{ display: "none" }}>
 					<audio
 						ref={(node) => {
 							audioRef.current = node;
 							if (elRef) elRef.current = node;
 						}}
-						controls={!compact}
+						controls={false}
 						src={src ?? undefined}
 						onEnded={onEnded}
 						// см. video-player.jsx — элемент не размонтируется на error,

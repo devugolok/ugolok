@@ -1,8 +1,11 @@
+// NIP-01: новее больший created_at. При равенстве остаётся меньший
+// лексикографический id — так же strfry выбрасывает больший id
+// (isEventABeforeEventB). Иначе клиент держит копию, которой на реле уже нет.
 export function lwwWinner(a, b) {
   if (a.created_at !== b.created_at) {
     return a.created_at > b.created_at ? a : b;
   }
-  return a.id > b.id ? a : b;
+  return a.id < b.id ? a : b;
 }
 
 export function pickLatest(events) {

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "preact/hooks";
+import { syncChannelJournalRead } from "../signals/journal.js";
 import { loadChannelChatWindow } from "../../core/sync/lazy-channel.js";
 import { publish, fetchProfiles, refreshLiveProfileSubscription } from "../signals/transport.js";
 import { markChannelAsRead } from "../../domain/content/channel-read-status.js";
@@ -77,7 +78,7 @@ export default function ChannelChat({ ownerPubkey, privKey, dbKey, channelId, ch
 		if (fresh.length > 0) {
 			const lastCreatedAt = Math.max(...fresh.map((m) => m.createdAt));
 			markChannelAsRead(ownerPubkey, privKey, channelId, lastCreatedAt, publish)
-				.then(() => refreshUnreadChannelsCount(ownerPubkey, dbKey))
+				.then(() => Promise.all([refreshUnreadChannelsCount(ownerPubkey, dbKey), syncChannelJournalRead(ownerPubkey, dbKey, channelId, lastCreatedAt)]))
 				.catch(() => {});
 		}
 		// Найдено пользователем: авторы чата канала могут не быть контактами — профиль
@@ -224,15 +225,15 @@ export default function ChannelChat({ ownerPubkey, privKey, dbKey, channelId, ch
 				)}
 				{hasMore && (
 					<div class="row" style={{ "--align": "center", justifyContent: "center" }}>
-						<button type="button" class="btn--ghost" onClick={handleLoadMore}>
+						<button type="button" class="btn btn--secondary" onClick={handleLoadMore}>
 							{t("chat.window.loadOlderButton")}
 						</button>
 					</div>
 				)}
 				{messages.length === 0 ? (
-					<div class="empty stack" style={{ "--gap": "var(--space-2xs)", "--align": "center" }}>
-						<h2>{t("channelChat.emptyTitle")}</h2>
-						<p>{t("channelChat.emptyHint")}</p>
+					<div class="empty">
+						<h2 class="t-title">{t("channelChat.emptyTitle")}</h2>
+						<p class="t-hint">{t("channelChat.emptyHint")}</p>
 					</div>
 				) : (
 					<div class="stack" style={{ "--gap": "var(--space-m)" }}>

@@ -75,7 +75,8 @@
 			"terracotta": "Terrakota",
 			"steel": "Çelik",
 			"sand": "Kum",
-			"ink": "Mürekkep"
+			"ink": "Mürekkep",
+			"coffee": "Kahve"
 		},
 		"notificationsTitle": "Bildirimler",
 		"enableNotifications": "Bildirimleri etkinleştir",
@@ -130,6 +131,15 @@
 			"light": "Açık",
 			"dark": "Koyu"
 		},
+		"homeLabel": "Ana sayfa",
+		"homeHint": "Girişten hemen sonra ne açılır. Günlük zilin arkasında kalır.",
+		"home": {
+			"chat": "Sohbetler",
+			"channels": "Kanallarım",
+			"subscriptions": "Abonelikler",
+			"storage": "Dosyalar",
+			"discovery": "Kimler burada"
+		},
 		"otherSectionTitle": "Diğer",
 		"contactExceptions": "Belirli kişiler için istisnalar · {{count}}",
 		"channelExceptions": "Belirli kanallar için istisnalar · {{count}}",
@@ -143,6 +153,13 @@
 		"perfLogManualHint": "Pano kullanılamıyor — seçip elle kopyalayın",
 		"sendReadReceiptsLabel": "Okundu bilgisi gönder",
 		"sendReadReceiptsHint": "Kişiniz sohbeti açtığınızı görür. İletildi bilgisi yine gider — yalnızca iletinin bu aygıta ulaştığını gösterir.",
+		"autoDownloadLabel": "Ekleri arka planda indirme",
+		"autoDownloadHint": "Açık sohbetin veya kanalın ekleri siz başka ekranlardayken önceden indirilir, sonra anında açılır.",
+		"autoDownload": {
+			"always": "Her zaman",
+			"wifi": "Yalnızca Wi-Fi",
+			"never": "Asla"
+		},
 		"pushBackground": {
 			"title": "Arka plan bildirimleri",
 			"hint": "Ugolok kapalıyken bile yeni mesaj ve arama bildirimleri alın",
@@ -151,6 +168,12 @@
 			"batteryLabel": "Pil kısıtlaması yok",
 			"notificationsLabel": "Bildirimlere izin verildi",
 			"fullScreenLabel": "Tam ekran arama gösterimine izin verildi",
+			"callUnlockLabel": "Aramaları parmak iziyle yanıtla",
+			"callUnlockHint": "Parmak izi uygulamayı açar ve telefonu açar. Parola normal giriş için durur.",
+			"callUnlockEnrollTitle": "Aramaları parmak iziyle yanıtla",
+			"callUnlockEnrollSubtitle": "Parmak izini bir kez doğrula. Sonraki arama uygulama parolasını sormaz.",
+			"callUnlockUnlockTitle": "Gelen arama",
+			"callUnlockUnlockSubtitle": "Açmak için parmak izini doğrula",
 			"runningLabel": "Bağlantı aktif",
 			"fixButton": "Düzelt",
 			"lastConnectedLabel": "Son bağlantı",
@@ -159,9 +182,86 @@
 			"autostartHint": "Bazı telefonlarda (Xiaomi, Huawei, Samsung, Oppo/Realme/OnePlus, Vivo) sistem, pil tasarrufu için arka plan uygulamalarını kendiliğinden kapatır. Bildirimlerin güvenilir şekilde gelmesi için üretici ayarlarından Ugolok'un arka planda çalışmasına ve otomatik başlamasına izin verin.",
 			"openAutostartButton": "Otomatik başlatma ayarlarını aç",
 			"privacyExplanation": "Bildirim sunucusu yalnızca bir mesajın veya aramanın ulaştığı anı bilir — sıradan bir aktarım sunucusu gibi. Metni, göndereni veya içeriği asla görmez.",
-			"unlockLimitation": "Sistem uygulamayı bellekten kaldırmışsa, bir bildirime dokunmak parolanızı yeniden girmenizi gerektirir — siz yazmayı bitirmeden arama sona erebilir.",
+			"unlockLimitation": "Parmak iziyle yanıtlama kapalıysa ve sistem uygulamayı bellekten kaldırmışsa, bildirim yine parola ister — arama daha önce bitebilir.",
 			"onboardingToastTitle": "Arka plan bildirimleri",
 			"onboardingToastBody": "Ugolok kapalıyken bile mesaj ve arama bildirimleri alın. Ayarlamak için dokunun."
+		},
+		"webhook": {
+			"title": "Webhook",
+			"hint": "Kendi URL'nize kısa bir «bir şey geldi» bildirimi — botunuz, sunucunuz veya akıllı eviniz için. Ugolok'un her sürümünde çalışır.",
+			"privacy": "URL'ye yalnızca olayın kendisi gider: türü (mesaj, istek, arama), sayısı ve zamanı; sohbetler anonim etiketlerle. Metin ve gönderen yoktur. Ugolok sunucusu webhook URL'nizi bilir ve «Kendi mesajlarımda uyandırma» açıksa hangi mesajların size ait olduğunu da bilir. Yalnızca güvendiğiniz bir URL kullanın.",
+			"loading": "Yükleniyor…",
+			"urlLabel": "URL (https)",
+			"urlHint": "Yalnızca https ve herkese açık bir adres. Kaydederken sunucu bir test isteği gönderir — URL 2xx koduyla yanıt vermelidir.",
+			"createButton": "Bağla",
+			"saveButton": "URL'yi kaydet",
+			"testButton": "Test et",
+			"deleteButton": "Bağlantıyı kes",
+			"deleteConfirm": "Webhook bağlantısı kesilsin mi? Bu URL'ye bildirimler duracak.",
+			"rotateButton": "Sırrı değiştir",
+			"rotateConfirm": "İmza sırrı değiştirilsin mi? Eskisi hemen geçersiz olur — yenisini alıcınıza girmeniz gerekir.",
+			"reenableButton": "Yeniden etkinleştir",
+			"kindsTitle": "Bildirilecekler",
+			"kindMessages": "Sohbet mesajları",
+			"kindRequests": "İstekler ve davetler",
+			"kindCalls": "Aramalar",
+			"suppressOwnLabel": "Kendi mesajlarımda uyandırma",
+			"suppressOwnHint": "Başka bir cihazdan gönderdiğiniz mesajlar bildirim oluşturmaz. Bunun için sunucu mesajlarınızı tanıyan bir anahtar alır.",
+			"windowLabel": "Gruplama: {{sec}} sn",
+			"windowHint": "İlk olay hemen gelir, bu süredeki diğerleri tek bildirim olarak gelir.",
+			"secretTitle": "İmza sırrı",
+			"secretHint": "Yalnızca şimdi gösterilir. Alıcınızda saklayın: X-Ugolok-Signature başlığı bununla doğrulanır.",
+			"copyButton": "Sırrı kopyala",
+			"copiedButton": "Kopyalandı",
+			"secretDoneButton": "Sırrı kaydettim",
+			"lastOk": "Son teslimat: {{when}}",
+			"lastError": "Son hata: {{reason}}",
+			"expires": "{{date}} tarihine kadar geçerli, Ugolok'a girişte uzatılır",
+			"testOk": "URL yanıt verdi — her şey çalışıyor",
+			"testFail": "Test başarısız: {{reason}}",
+			"status": {
+				"active": "Çalışıyor",
+				"pending_verify": "URL henüz alımı onaylamadı",
+				"disabled": "Devre dışı"
+			},
+			"disabledReason": {
+				"failures": "art arda çok fazla başarısız teslimat",
+				"silence": "bir gündür başarılı teslimat yok"
+			},
+			"delivery": {
+				"timeout": "URL zamanında yanıt vermedi",
+				"network": "URL'ye ulaşılamıyor",
+				"redirect": "URL yönlendirmeyle yanıt verdi",
+				"http": "URL {{code}} koduyla yanıt verdi"
+			},
+			"errors": {
+				"generic": "Olmadı — lütfen tekrar deneyin",
+				"urlInvalid": "Bu URL kullanılamaz",
+				"urlScheme": "URL https:// ile başlamalıdır",
+				"urlIp": "IP adresi değil, bir ana makine adı girin",
+				"urlInternal": "Bu adres kullanılamaz: dahili bir adres ya da sunucuda engelli",
+				"notAWriter": "Bu sunucuda webhook'lar yalnızca yazma yetkisi olan üyeler içindir",
+				"rateLimited": "Çok fazla değişiklik — bir saat sonra tekrar deneyin",
+				"unavailable": "Sunucu webhook'ları desteklemiyor veya şu anda erişilemiyor",
+				"headerName": "Başlık adı: Latin harfleri, rakamlar ve - _ . ~ gibi simgeler, boşluksuz, en fazla 64 karakter",
+				"headerReserved": "Bu başlık ayrılmış — başka bir ad seçin, ör. Authorization veya X-Api-Key",
+				"headerValue": "Değer: satır sonu içermeyen düz ASCII karakterler, en fazla 1024 karakter",
+				"headerValueRequired": "Başlık değerini girin",
+				"chatNames": "Sohbet adları reddedildi: geçersiz karakterler veya 64 karakterden uzun",
+				"tooManyChatNames": "Ad göndermek için çok fazla sohbet var — en fazla 200",
+				"chatNamesDisabled": "Sohbet adları kapalı — anahtarı açıp yeniden deneyin"
+			},
+			"authHeaderTitle": "Yetkilendirme başlığı",
+			"authHeaderHint": "İsteğe bağlı. İmza yerine istek başlığındaki gönderen anahtarını denetleyen alıcılar için. Başlık her teslimatta ve testte X-Ugolok-Signature imzasıyla birlikte gönderilir. Değer sunucuda şifreli saklanır ve bir daha gösterilmez.",
+			"authHeaderNameLabel": "Başlık adı",
+			"authHeaderValueLabel": "Değer (gizli)",
+			"authHeaderValueSetPlaceholder": "Ayarlı — değiştirmek için yenisini yazın",
+			"authHeaderSet": "{{name}} başlığı ayarlı",
+			"authHeaderSaveButton": "Başlığı kaydet",
+			"authHeaderClearButton": "Başlığı kaldır",
+			"chatNamesLabel": "Bildirimlerde sohbet adını göster",
+			"chatNamesWarning": "Kişilerinizin ve gruplarınızın adları Ugolok sunucusunda (şifrelenmiş olarak) saklanacak ve her bildirimle birlikte webhook adresine gönderilecek. Webhook'u alan hizmet size kimin ne zaman yazdığını görebilecek. Mesaj metni yine hiçbir zaman gönderilmez.",
+			"chatNamesCount": "Sunucudaki adlar: {{count}}"
 		}
 	},
 	"shell": {
@@ -169,7 +269,7 @@
 		"navAriaLabel": "Ana menü",
 		"logout": "Çıkış yap",
 		"unreadAriaLabel": "okunmamış: {{count}}",
-		"searchLabel": "Search chats and channels",
+		"searchLabel": "Sohbet ve kanallarda ara",
 		"searchPlaceholder": "Search chats and channels",
 		"discoverHeading": "Kimler burada",
 		"discoverHintVisible": "{{time}} saatine kadar görünüyorsun",
@@ -178,14 +278,14 @@
 		"emptyTitle": "Henüz boş",
 		"emptyBody": "Listende kimse yok. “Keşfet”e göz at — orada tanışmaya açık kişiler var.",
 		"emptyAction": "Keşfet'i aç",
-		"favoritesHeading": "Favorites",
+		"favoritesHeading": "Favoriler",
 		"peopleGroupHeading": "Kişiler",
 		"peopleGroupTitle": "Tüm kişiler, gruplar ve istekler",
-		"myChannelsGroupHeading": "My channels",
-		"myChannelsGroupTitle": "All my channels",
-		"subscriptionsGroupHeading": "Subscriptions",
-		"subscriptionsGroupTitle": "All subscriptions and other channels",
-		"groupAllLink": "all",
+		"myChannelsGroupHeading": "Kanallarım",
+		"myChannelsGroupTitle": "Tüm kanallarım",
+		"subscriptionsGroupHeading": "Abonelikler",
+		"subscriptionsGroupTitle": "Tüm abonelikler ve diğer kanallar",
+		"groupAllLink": "tümü",
 		"openMenu": "Menüyü aç",
 		"closeMenu": "Menüyü kapat",
 		"switchToLightTheme": "Açık temaya geç",
@@ -200,11 +300,23 @@
 		"sectionMore": "Diğer",
 		"navChats": "Sohbetler",
 		"navRequests": "İstekler",
-		"navNetwork": "Ağ"
+		"navNetwork": "Ağ",
+		"bottomNavAria": "Ana bölümler",
+		"reelAria": "Diğer bölümler",
+		"searchOpenAria": "Aramayı aç",
+		"searchBackAria": "Aramayı kapat",
+		"sectionAccount": "Hesap",
+		"editProfile": "(değiştir)",
+		"sectionHelpChats": "Yardım ve sohbetler",
+		"navProblems": "Sorunlar ve çözümler",
+		"problemsTitle": "Bu bölüm hâlâ hazırlanıyor",
+		"problemsBody": "Sorunlar ve çözümler kanalı daha sonra burada görünecek. Şimdilik kullanılamaz.",
+		"splitEmptyChat": "Bir sohbet seçin",
+		"splitEmptyChannel": "Bir kanal seçin",
+		"requestsBadgeAria": "Gelen istekler: {{count}}"
 	},
 	"unlock": {
 		"checking": "Kontrol ediliyor…",
-		"immutableNotice": "Takma ad ve ana parola oluşturulduktan sonra değiştirilemez — dikkatli seçin.",
 		"dbError": {
 			"message": "Yerel veritabanı açılamadı — uygulama güncellemesinden sonra uyumsuz bir biçimde kalmış olabilir.",
 			"warning": "Bu işlem, bu cihazdaki tüm yerel verileri (hesaplar, sohbetler, kanallar) silecek ve yeniden giriş yapmanızı veya kayıt olmanızı gerektirecektir.",
@@ -213,22 +325,10 @@
 			"retryButton": "Tekrar dene"
 		},
 		"createGenerate": {
-			"title": "Kurtarma ifadesi",
-			"instructions": "Bu 12 kelimeyi güvenli bir yere yazın. Hesabınıza erişimi kurtarmanın tek yolu budur.",
-			"savedButton": "İfadeyi kaydettim",
 			"copyButton": "İfadeyi kopyala",
 			"copiedButton": "Kopyalandı"
 		},
-		"createConfirm": {
-			"title": "İfadeyi onayla",
-			"instructions": "Kaydettiğinizi doğrulamak için ifadeyi tekrar girin.",
-			"label": "Kurtarma ifadesi (boşluklarla ayrılmış 12 kelime)",
-			"mismatchError": "İfade eşleşmiyor. Kontrol edip tekrar deneyin."
-		},
 		"importMnemonic": {
-			"title": "Kurtarma ifadesiyle giriş yap",
-			"instructions": "Kurtarma ifadenizi girin (boşluklarla ayrılmış 12 kelime).",
-			"label": "Kurtarma ifadesi",
 			"invalidError": "Geçersiz kurtarma ifadesi (sağlama toplamı doğrulaması başarısız)."
 		},
 		"importKey": {
@@ -241,16 +341,8 @@
 			"parseError": "Anahtar ayrıştırılamadı: {{message}}"
 		},
 		"advancedPassword": {
-			"title": "Hesap bilgileri",
 			"loginLabel": "Kullanıcı adı",
-			"passwordLabel": "Parola (en az {{min}} karakter)",
 			"passwordConfirmLabel": "Parolayı tekrar girin"
-		},
-		"done": {
-			"title": "Tamamlandı",
-			"message": "Tamamlandı! Genel tanımlayıcınız:",
-			"quickRegisterWarning": "Hızlı kayıt: gizli kurtarma ifadeniz hiçbir yerde gösterilmedi veya kaydedilmedi. Bu cihaz veya tarayıcı deposu kaybolursa, hesabınıza erişimi kurtarmanın bir yolu olmayacaktır. Yedekleme için ifadeyi daha sonra ayarlardan gösterebilirsiniz.",
-			"continueButton": "Uygulamaya git"
 		},
 		"main": {
 			"navAriaLabel": "Ana menü",
@@ -263,48 +355,32 @@
 			},
 			"loginForm": {
 				"passwordLabel": "Bu alanın parolası",
+				"deviceHint": "Bu parola, bu tarayıcıda kayıtlı hesabı açar. Site verilerini temizledikten sonra 12 sözcükle girin.",
 				"submitButton": "{{appName}} uygulamasına giriş yap",
 				"switchAccountButton": "Başka bir hesap seç",
 				"selectAccountError": "Bir hesap seçin.",
 				"wrongPasswordError": "Yanlış parola."
 			},
 			"registerBox": {
-				"title": "Yeni bir alan oluştur",
-				"subtitle": "Hesap bu cihazda yerel olarak oluşturulacaktır.",
-				"loginLabel": "Benzersiz bir takma ad seçin",
-				"passwordLabel": "Ana parola (verilerinizi şifrelemek için)",
-				"submitButton": "Kayıt ol",
+				"loginLabel": "Giriş adı",
+				"passwordLabel": "Şifre",
 				"loginRequiredError": "Bir kullanıcı adı girin.",
 				"passwordTooShortError": "Parola çok kısa (en az {{min}} karakter).",
 				"passwordMismatchError": "Parolalar eşleşmiyor."
 			},
-			"otherWays": {
-				"title": "Diğer yollar",
-				"subtitle": "Gelişmiş kullanıcılar için.",
-				"createWithPhrase": "Kurtarma ifadesini göstererek oluştur",
-				"importMnemonic": "Kurtarma ifadesiyle giriş yap",
-				"importKey": "Anahtarla giriş yap (nsec)"
-			},
 			"hero": {
-				"title": "Sıcak bir mesajlaşma uygulaması",
-				"lead": "Mesajlar, aramalar ve kanallar.\nTelefon numarası olmadan, tek bir sunucuya bağlı kalmadan."
+				"title": "Sınırsız yazın ve arayın",
+				"lead": "Telefon numarası gerekmez. Bu cihazda kullanıcı adı ve parola. Yeni tarayıcı veya silinmiş veriler 12 sözcük ister.",
+				"titleBack": "Tekrar hoş geldiniz"
 			},
 			"footer": {
-				"tagline": "{{appName}} — özel bir mesajlaşma uygulaması.",
+				"tagline": "{{appName}}, açık Nostr protokolü üzerinde çalışan özel bir mesajlaşma uygulamasıdır",
 				"alphaNotice": "Alfa test aşaması. Veriler, ana parolanızdan türetilen bir anahtarla şifrelenir ve bu cihazda yerel olarak saklanır."
 			},
 			"sidebarAriaLabel": "Hesap ve erişim yönetimi",
 			"navTempChat": "Quick Connect",
-			"modes": {
-				"login": "Giriş",
-				"create": "Oluştur"
-			},
 			"recentBadge": "son",
 			"orDivider": "veya",
-			"quickCard": {
-				"title": "Hızlı bağlantı",
-				"subtitle": "Hesapsız oda · bağlantı veya kod ile"
-			},
 			"helpLink": "Yardım",
 			"logoHomeAria": "Ana sayfa",
 			"create": {
@@ -317,7 +393,7 @@
 				"summaryChecking": "denetleniyor…",
 				"summaryBad": "erişilemeyenler var",
 				"intro": "Bu cihazın servis adresleri. URL yapıştırınca denetim hemen başlar.",
-				"relayLabel": "Relay",
+				"relayLabel": "Röle",
 				"blossomLabel": "Blossom",
 				"turnLabel": "TURN",
 				"relayPlaceholder": "ws://127.0.0.1:7777",
@@ -330,11 +406,14 @@
 				"latency": "yanıt {{ms}} ms",
 				"hintBad": "adresi ve servisin çalıştığını kontrol edin",
 				"hintIdle": "bir URL yapıştırın — denetim hemen başlar",
+				"turnAfterLogin": "giriş yaptıktan sonra kontrol edilir",
 				"resetDefaults": "Varsayılan adresleri geri yükle",
 				"invalidRelay": "Relay adresine benzemiyor",
 				"invalidBlossom": "Blossom adresine benzemiyor",
 				"invalidTurn": "TURN adresine benzemiyor",
-				"ariaLabel": "Bağlantı adresleri"
+				"ariaLabel": "Bağlantı adresleri",
+				"recheck": "Adresleri yeniden denetle",
+				"viaBackup": "yedek adres üzerinden"
 			},
 			"accountMeta": {
 				"today": "giriş: bugün",
@@ -346,6 +425,104 @@
 					"other": "giriş: {{count}} gün önce"
 				},
 				"date": "giriş: {{date}}"
+			},
+			"downloadLink": "İndir",
+			"downloadHint": "{{platform}} için uygulama var — indir",
+			"downloadHintIos": "Ugolok'u iPhone ana ekranına ekleyebilirsiniz — nasıl yapılır"
+		},
+		"start": {
+			"firstTitle": "Buraya ilk kez geliyorum",
+			"firstText": "Bir dakikada hesap oluşturun",
+			"haveTitle": "Zaten hesabım var",
+			"haveText": "12 kelimenizle giriş yapın",
+			"quickLink": "Hesapsız hızlı sohbet",
+			"returning": {
+				"create": "Yeni hesap oluştur",
+				"restore": "12 kelimeyle giriş yap"
+			},
+			"steps": {
+				"label": "Adımlar",
+				"account": "Hesap",
+				"phrase": "12 kelime",
+				"check": "Doğrulama",
+				"words": "12 kelime",
+				"key": "Anahtar",
+				"login": "Kullanıcı adı ve parola",
+				"done": "tamamlandı"
+			},
+			"passwordHint": "En az {{min}} karakter",
+			"create": {
+				"title": "Kullanıcı adı ve parola belirleyin",
+				"text": "Bu cihazda bunlarla giriş yapacaksınız. Telefon numarası gerekmez."
+			},
+			"phrase": {
+				"title": "12 kelimenizi kaydedin",
+				"text": "Bu, hesabınızın anahtarıdır: herhangi bir cihazdan giriş yapmanızı sağlar. Kelimeleri sırayla not edin.",
+				"warn": "Bu kelimeler olmadan hesap kurtarılamaz: onları saklamıyoruz ve yardımcı olamayız.",
+				"saved": "Kelimeleri kaydettim"
+			},
+			"check": {
+				"title": "Kaydettiğinizi kontrol edelim",
+				"text": "Belirtilen sıradaki kelimeleri girin.",
+				"wordLabel": "{{n}}. kelime",
+				"done": "Tamam, giriş yap",
+				"again": "Kelimeleri tekrar göster",
+				"mismatch": "Kelimeler eşleşmedi. Notlarınızı kontrol edip tekrar deneyin."
+			},
+			"restore": {
+				"title": "12 kelimenizi girin",
+				"text": "Hesabı oluştururken kaydettiğiniz kelimeler.",
+				"label": "12 kelime",
+				"placeholder": "kelime1 kelime2 kelime3 …",
+				"keyLink": "Anahtarla (nsec) giriş yap",
+				"help": "Kelimeleri boşluk veya yeni satırla ayırın. Bu cihazdan asla çıkmazlar."
+			},
+			"device": {
+				"title": "Bu cihaz için kullanıcı adı ve parola",
+				"text": "Şimdi belirleyin: bir dahaki sefere giriş daha hızlı olur.",
+				"submit": "Giriş yap"
+			},
+			"status": {
+				"checking": "Bağlantı denetleniyor…",
+				"good": "Her şey çalışıyor",
+				"slow": "Bağlantı yavaş",
+				"slowHint": "Mesajlar ulaşır ama hemen değil",
+				"files": "Dosyalar ve fotoğraflar kullanılamıyor",
+				"filesHint": "Mesajlar çalışıyor, yüklemeler çalışmıyor",
+				"calls": "Aramalar kullanılamıyor",
+				"callsHint": "Mesajlar ve dosyalar çalışıyor",
+				"bad": "Sunucuya ulaşılamıyor",
+				"badHint": "Ayrıntılar için dokunun"
+			},
+			"sheet": {
+				"title": "Ugolok durumu",
+				"server": "Sunucu: {{host}}",
+				"messages": "Mesajlar",
+				"files": "Dosyalar ve fotoğraflar",
+				"calls": "Aramalar",
+				"okMs": "Çalışıyor · {{ms}} ms",
+				"slowMs": "Yavaş · {{ms}} ms",
+				"down": "Kullanılamıyor",
+				"checking": "Denetleniyor…",
+				"later": "Girişten sonra denetlenecek",
+				"remeasure": "Yeniden ölç",
+				"otherServer": "Başka sunucu…"
+			},
+			"server": {
+				"text": "Sunucu adresini girin: tüm ayarlar otomatik alınır.",
+				"label": "Sunucu adresi",
+				"placeholder": "chat.example.org",
+				"finding": "Sunucu ayarları aranıyor…",
+				"foundCalls": "“{{name}}” sunucusu bulundu: mesajlar, dosyalar ve aramalar",
+				"foundNoCalls": "“{{name}}” sunucusu bulundu: mesajlar ve dosyalar; aramalar yapılandırılmamış",
+				"connect": "Bağlan",
+				"check": "Adresi denetle",
+				"reset": "{{host}} adresine sıfırla",
+				"errEmpty": "Bir sunucu adresi girin",
+				"errInvalid": "Bu bir sunucu adresine benzemiyor",
+				"errUnreachable": "Sunucu yanıt vermiyor. Adresi ve bağlantınızı kontrol edin.",
+				"errNotConfig": "Bu adreste Ugolok ayarları (config.json) yok.",
+				"errIncomplete": "Sunucu ayarları eksik: bazı hizmet adresleri yok."
 			}
 		}
 	},
@@ -359,7 +536,7 @@
 		"filterAria": "Kategoriye göre filtrele",
 		"markAllRead": "Okundu olarak işaretle",
 		"markOneRead": "Okundu olarak işaretle",
-		"dueButton": "Today",
+		"dueButton": "Bugün",
 		"showMoreDay": "{{date}} tarihinden daha fazlasını göster",
 		"today": "Bugün",
 		"yesterday": "Dün",
@@ -386,7 +563,8 @@
 			"calls": "Aramalar",
 			"moderation": "Moderasyon",
 			"inbox": "İstekler",
-			"discovery": "Keşfet"
+			"discovery": "Keşfet",
+			"files": "Dosyalar"
 		},
 		"category": {
 			"messages": "Mesaj",
@@ -396,10 +574,13 @@
 			"calls": "Arama",
 			"moderation": "Moderasyon",
 			"inbox": "Yabancı",
-			"discovery": "Keşfet"
+			"discovery": "Keşfet",
+			"files": "Dosyalar"
 		},
 		"strangerRequestTitle": "Bir yabancıdan yeni istek",
 		"strangerRequestBody": "{{username}} size yazmak istiyor",
+		"staleWelcomeTitle": "Eski anahtara davet",
+		"staleWelcomeBody": "{{username}} size yazdı, ama davet bu cihazda artık olmayan bir anahtarla hazırlanmış.",
 		"reportTitle": "«{{channel}}» kanalında yeni şikayet",
 		"newPostTitle": "«{{channel}}» kanalında yeni gönderi",
 		"newCommentTitle": "«{{channel}}» kanalında yorum",
@@ -417,7 +598,9 @@
 		"contactAcceptedTitle": "{{username}} isteğinizi kabul etti",
 		"contactRejectedTitle": "{{username}} isteğinizi reddetti",
 		"contactCrossedTitle": "{{username}} — artık kişisiniz, istekler eşleşti",
-		"incomingCallTitle": "{{username}} kişisinden gelen çağrı"
+		"incomingCallTitle": "{{username}} kişisinden gelen çağrı",
+		"sharedFolderTitle": "“{{folder}}” klasörü sizinle paylaşıldı",
+		"sharedFolderBody": "{{username}} tarafından paylaşılan klasör — zaten “Dosyalar” bölümünde."
 	},
 	"discovery": {
 		"noOwnChannels": "Henüz kendi kanalınız yok.",
@@ -463,7 +646,6 @@
 		"emptyTitle": "Şu anda Keşfet'te kimse yok",
 		"emptyBody": "İnsanlar burada yalnızca seçtikleri süre boyunca görünür.",
 		"emptyTitleSelfVisible": "Şimdilik burada sadece sen varsın",
-		"emptyConfigureButton": "Görünürlüğü ayarla",
 		"reportReasonLabel": "Şikayet nedeni",
 		"timeRemainingBadge": "{{time}} kaldı",
 		"channelsHeading": "Kanallar",
@@ -541,31 +723,35 @@
 		"settings": {
 			"visibilityLabel": "Görünürlük (gruplar)",
 			"deleteButton": "Kanalı sil",
-			"groupAppearance": "Appearance",
-			"groupAppearanceHint": "Name, description, rules and avatar — visible to all subscribers.",
-			"chooseAvatarButton": "Choose image",
-			"avatarHint": "Square image, up to 5 MB.",
-			"nameHint": "Shown in the channel list and header.",
-			"groupRules": "Rules",
-			"groupRulesHint": "What's allowed for channel members.",
-			"allowChatAttachmentsHint": "Members will be able to attach files and media to messages in the shared chat.",
-			"dirtyNotice": "Unsaved changes",
-			"savedNotice": "All changes saved",
-			"deleteTitle": "Delete channel",
-			"deleteExplain": "The channel will disappear for all subscribers. This is irreversible.",
-			"deleteTypeName": "Type \"{{name}}\" to confirm deletion"
+			"groupAppearance": "Görünüm",
+			"groupAppearanceHint": "Ad, açıklama, kurallar ve avatar — tüm abonelere görünür.",
+			"chooseAvatarButton": "Görsel seç",
+			"avatarHint": "Kare görsel, en fazla 5 MB.",
+			"nameHint": "Kanal listesinde ve başlıkta görünür.",
+			"groupRules": "Kurallar",
+			"groupRulesHint": "Kanal üyelerinin neler yapabileceği.",
+			"allowChatAttachmentsHint": "Üyeler ortak sohbetteki mesajlara dosya ve medya ekleyebilecek.",
+			"dirtyNotice": "Kaydedilmemiş değişiklikler var",
+			"savedNotice": "Tüm değişiklikler kaydedildi",
+			"deleteTitle": "Kanalı sil",
+			"deleteExplain": "Kanal tüm abonelerden kaldırılacak. Bu işlem geri alınamaz.",
+			"deleteTypeName": "Silmeyi onaylamak için “{{name}}” yazın"
 		},
 		"composer": {
 			"newPostTitle": "Yeni gönderi",
 			"postTextLabel": "Gönderi metni",
 			"attachButton": "Ekle",
-			"attachFromStorageButton": "From storage",
+			"attachFromStorageButton": "Depolamadan",
 			"publishingButton": "Yayınlanıyor…",
 			"publishButton": "Yayınla",
 			"tooLongError": "Metin çok uzun (sınır: {{max}} karakter)",
-			"titleLabel": "Title (optional)",
+			"titleLabel": "Başlık (isteğe bağlı)",
 			"newPostHeading": "Yeni gönderi",
-			"editPostHeading": "Gönderiyi düzenle"
+			"editPostHeading": "Gönderiyi düzenle",
+			"fullscreenEnter": "Tam ekrana genişlet",
+			"fullscreenExit": "Küçült",
+			"tooLargeError": "Gönderi tek bir relay mesajına sığmıyor (biçimlendirme ve eklerle birlikte en fazla 64 KB) — lütfen kısaltın",
+			"sizeMeter": "Gönderi boyutunun %{{percent}} kadarı dolu"
 		},
 		"commentComposer": {
 			"ariaLabel": "Yeni yorum",
@@ -577,7 +763,8 @@
 		"comment": {
 			"authorBadge": "yazar",
 			"replyButton": "Yanıtla",
-			"moreActionsAria": "{{name}} için diğer işlemler"
+			"moreActionsAria": "{{name}} için diğer işlemler",
+			"likeAria": "Beğen: {{count}}"
 		},
 		"repliesCount": {
 			"one": "{{count}} yanıt",
@@ -599,32 +786,40 @@
 			"chat": "Kanal sohbeti",
 			"moderation": "Moderasyon",
 			"editChannelWithName": "«{{name}}» kanalını düzenle",
-			"settings": "Settings"
+			"settings": "Ayarlar"
 		},
 		"writePostButton": "Gönderi yaz",
 		"loadOlderButton": "Daha eski gönderileri yükle",
-		"postPageTitle": "Post",
-		"postUnavailable": "This post is unavailable.",
-		"sortNewestFirst": "newest first",
-		"moreComments": "More comments",
+		"postPageTitle": "Gönderi",
+		"postUnavailable": "Bu gönderi kullanılamıyor.",
+		"sortNewestFirst": "en yeni üstte",
+		"moreComments": "Daha fazla yorum",
 		"feedCommentCount": "{{count}}",
-		"backToFeed": "Back to channel",
-		"updatedLabel": "updated {{date}}",
-		"aboutToggle": "About channel",
-		"channelActionsAria": "Channel actions for \"{{name}}\"",
-		"feedUnreadAria": "Unread",
-		"emptyPostsTitle": "No posts yet",
-		"emptyPostsOwnerHint": "Write your first post — it will show up in the channel feed.",
-		"emptyPostsGuestHint": "The channel owner hasn't published anything yet.",
+		"backToFeed": "Kanala dön",
+		"updatedLabel": "{{date}} güncellendi",
+		"aboutToggle": "Kanal hakkında",
+		"channelActionsAria": "“{{name}}” kanalı işlemleri",
+		"feedUnreadAria": "Okunmamış",
+		"emptyPostsTitle": "Henüz gönderi yok",
+		"emptyPostsOwnerHint": "İlk gönderini yaz — kanal akışında görünecek.",
+		"emptyPostsGuestHint": "Kanal sahibi henüz bir şey yayımlamadı.",
 		"kicker": {
-			"owner": "your channel",
-			"subscriber": "subscriber",
-			"available": "available"
+			"owner": "senin kanalın",
+			"subscriber": "abone",
+			"available": "erişilebilir"
 		},
 		"reactions": {
-			"addAria": "Add reaction",
-			"pickerAria": "Reaction picker"
-		}
+			"addAria": "Tepki ekle",
+			"pickerAria": "Tepki seç"
+		},
+		"subscribersCount": {
+			"one": "{{count}} abone",
+			"few": "{{count}} abone",
+			"many": "{{count}} abone",
+			"other": "{{count}} abone"
+		},
+		"moreDetails": "ayrıntı",
+		"detailsAria": "{{name}} ayrıntıları"
 	},
 	"contacts": {
 		"openChatAria": "{{name}} ile sohbeti aç",
@@ -680,7 +875,9 @@
 		},
 		"groupsPrefix": "Gruplar:",
 		"newGroupOk": "Tamam",
-		"groupsIntro": "Gruplar yalnızca kişileri ayırt etmek için değildir. Daha sonra hangi kanalı kimin göreceğine onlarla karar verirsiniz: Ugolok’ta herkese açık kanal yoktur — bir kanalı yalnızca açtığınız kişi gruplarının üyeleri görür."
+		"groupsIntro": "Gruplar yalnızca kişileri ayırt etmek için değildir. Daha sonra hangi kanalı kimin göreceğine onlarla karar verirsiniz: Ugolok’ta herkese açık kanal yoktur — bir kanalı yalnızca açtığınız kişi gruplarının üyeleri görür.",
+		"queuedOfflineTitle": "Daha sonra gönderilecek",
+		"queuedOfflineBody": "Sunucu yanıt vermedi: eylem kuyrukta saklandı ve bağlantı geri geldiğinde kendiliğinden gönderilecek."
 	},
 	"chat": {
 		"list": {
@@ -688,6 +885,7 @@
 			"noInboxRequests": "Yabancılardan yeni sohbet isteği yok.",
 			"chatsHeading": "Sohbetler ({{count}})",
 			"noChatsYet": "Henüz hiç sohbetiniz yok — «{{contactsLabel}}» bölümünde bir kişinin takma adından sohbet açın.",
+			"rejoining": "Bu cihaz mevcut sohbetlere bağlanıyor. Geçmiş zaten burada. Yeni mesajlar karşı taraf çevrimiçi olunca açılır — kimseyi yeniden davet etmeye gerek yok.",
 			"unreadAria": "Okunmamış: {{count}}",
 			"composeButton": "Yaz",
 			"composeTitle": "Mesaj yaz",
@@ -700,14 +898,16 @@
 				"title": "{{name}} ile sohbet silinsin mi?",
 				"body": "Sohbet bu cihazdan kalıcı olarak silinecek. Karşı taraf bilgilendirilmez ve kendi kopyası kalır. İkinizden biri tekrar yazarsa sohbet listede yeniden görünür.",
 				"confirm": "Sohbeti sil"
-			}
+			},
+			"startOver": "Yeniden başla",
+			"startOverBusy": "Yeniden başlatılıyor…"
 		},
 		"window": {
 			"clearHistoryButton": "Sohbeti temizle",
 			"recordingStatus": "Sesli mesaj kaydediliyor…",
 			"deleteRecordingButton": "Kaydı sil",
 			"uploadingAttachment": "Ek yükleniyor…",
-			"awaitingCommitter": "Sohbet henüz kurulmadı. Karşı taraf çevrimiçi olur olmaz mesaj gönderilecek.",
+			"awaitingCommitter": "Sohbet henüz oluşturulmadı. Mesaj, karşı taraf sohbeti oluşturunca gidecek.",
 			"awaitingCommitterDurationSeconds": "(bir dakikadan az)",
 			"awaitingCommitterDurationMinutes": "({{minutes}} dk)",
 			"awaitingCommitterDurationHours": "({{hours}} sa)",
@@ -718,17 +918,29 @@
 			"recordVoiceAria": "Sesli mesaj kaydet",
 			"messageLabel": "Mesaj",
 			"loadOlderButton": "Daha eski mesajları yükle",
+			"newMessages": {
+				"one": "{{count}} yeni",
+				"few": "{{count}} yeni",
+				"many": "{{count}} yeni",
+				"other": "{{count}} yeni"
+			},
 			"noMessagesYet": "Henüz mesaj yok — ilkini yazın!",
 			"messageTooLong": "Mesaj çok uzun (en fazla {{max}} karakter)",
 			"clearHistoryConfirm": "Sohbet temizlensin mi? Mesajlar yalnızca sizde silinir — kişideki her şey kalır.",
 			"fileKeyNotFoundError": "Dosya anahtarı bulunamadı — dosya henüz tam olarak senkronize edilmemiş olabilir.",
 			"sendAttachmentConfirm": "Dosya ek olarak gönderilecek — gönderildikten sonra anahtar alıcıya gider ve geri alınamaz. Devam edilsin mi?",
-			"chatMenuAria": "Chat actions",
-			"searchChatMenu": "Search in chat",
-			"searchChatSoon": "Coming soon",
-			"clearHistoryMenu": "Clear history",
+			"chatMenuAria": "Sohbet işlemleri",
+			"searchChatMenu": "Sohbette ara",
+			"searchChatSoon": "Yakında",
+			"clearHistoryMenu": "Geçmişi temizle",
 			"emojiMenuItem": "Emojiler",
-			"emojiBack": "Geri"
+			"emojiBack": "Geri",
+			"awaitingCommitterResendFailed": "Gönderilemedi, tekrar deneyin",
+			"awaitingOwnDevice": "Bu tarayıcı henüz sohbete bağlı değil. Ugolok'u kendi diğer cihazlarınızdan birinde açın — bu tarayıcıyı otomatik olarak bağlayacak.",
+			"recoverChat": "Sohbeti geri yükle",
+			"recoverChatBusy": "Geri yükleniyor…",
+			"recoverChatFailed": "Olmadı, lütfen tekrar deneyin",
+			"pendingInvite": "Bu kişinin daveti bu cihazda henüz açılmadı. «Kabul et» işe yaramazsa konuşmayı yeniden başlatın — karşı taraf güncel anahtarı için yeni bir davet alır."
 		},
 		"voiceMessageName": "Sesli mesaj"
 	},
@@ -768,9 +980,9 @@
 		"loadingVoice": "Sesli mesaj yükleniyor…",
 		"downloading": "İndiriliyor…",
 		"download": "İndir",
-		"saveToStorage": "Save to storage",
-		"saving": "Saving…",
-		"savedToStorage": "Saved to storage",
+		"saveToStorage": "Depolamama kaydet",
+		"saving": "Kaydediliyor…",
+		"savedToStorage": "Depolamaya kaydedildi",
 		"imageLoadError": "Görsel yüklenemedi: {{error}}",
 		"loadingImage": "Görsel yükleniyor…",
 		"statusDecrypting": "Şifre çözülüyor…",
@@ -786,18 +998,20 @@
 		"openVideoAria": "Videoyu aç {{name}}",
 		"openAudioAria": "Sesi aç {{name}}",
 		"openAria": "{{name}} ekini aç",
-		"layoutGroup": "Attachment layout",
+		"layoutGroup": "Ek düzeni",
 		"layoutDuo": "2",
 		"layoutTrio": "3",
 		"layoutQuad": "4",
-		"layoutHero": "Hero",
-		"layoutStack": "Stack",
-		"layoutHint": "Layout is saved in the message and shown the same way to the other person",
+		"layoutHero": "Büyük",
+		"layoutStack": "Alt alta",
+		"layoutHint": "Düzen mesajla birlikte kaydedilir ve karşı tarafa da aynı şekilde görünür",
+		"captionLabel": "Altyazı",
+		"captionPlaceholder": "Altyazı ekle",
 		"videoBadge": "video",
 		"moreCount": "+{{count}}",
-		"actionsMenuAria": "Message actions",
-		"downloadNamed": "Download {{name}}",
-		"saveNamed": "Save to storage {{name}}",
+		"actionsMenuAria": "Mesaj işlemleri",
+		"downloadNamed": "{{name}} indir",
+		"saveNamed": "{{name}} dosyasını depolamama kaydet",
 		"copyKeyMissing": "Kaydedilen kopyanın anahtarı bulunamadı.",
 		"progress": {
 			"downloading": "İndiriliyor · {{percent}}%",
@@ -806,7 +1020,9 @@
 			"speed": "{{speed}}/sn",
 			"eta": "yaklaşık {{sec}} sn kaldı",
 			"estimate": "≈ {{sec}} sn"
-		}
+		},
+		"sentShort": "gönderildi",
+		"receivedShort": "alındı"
 	},
 	"media": {
 		"buttons": {
@@ -827,9 +1043,12 @@
 			"repeatOff": "Tekrar: kapalı",
 			"repeatAll": "Tekrar: tümü",
 			"repeatOne": "Tekrar: bir",
+			"shuffleOff": "Karışık sıra: kapalı",
+			"shuffleOn": "Karışık sıra: açık",
 			"autoplay": "Otomatik oynatma",
 			"zoomIn": "Yakınlaştır",
-			"zoomOut": "Uzaklaştır"
+			"zoomOut": "Uzaklaştır",
+			"seek": "Konum"
 		},
 		"classNames": {
 			"audio": "ses",
@@ -851,7 +1070,10 @@
 			"orphaned": "buraya taşındı (üst klasör silindi)",
 			"renamed": "yeniden adlandırıldı (senkronizasyon sonrası ad çakışması)"
 		},
+		"uploadRetrying": "Bağlantı koptu — {{s}} sn sonra yeniden denenecek (deneme {{n}}/{{max}})",
+		"uploadWaitingNetwork": "Ağ yok — geri geldiğinde devam edecek",
 		"uploadFailedError": "«{{name}}»: yükleme başarısız oldu (ağ yok mu?).",
+		"uploadFailedReason": "«{{name}}»: {{reason}}",
 		"uploadEntryError": "«{{name}}»: {{message}}",
 		"shareFailedGeneric": "Klasör paylaşılamadı.",
 		"networkUnavailable": "Ağ yok — daha sonra tekrar deneyin.",
@@ -883,6 +1105,24 @@
 		"rowActionsAria": "«{{name}}» için işlemler",
 		"manageAccessButton": "Erişimi yönet",
 		"shareButton": "Paylaş",
+		"sendMenu": "Gönder",
+		"sendDialogTitle": "«{{name}}» gönder",
+		"sendHint": "Bu «Paylaş» değil. Bu dosyanın anahtarı alıcıya kalır ve geri alınamaz.",
+		"sendSearchLabel": "Ada göre ara",
+		"sendSearchPlaceholder": "Ad",
+		"sendChannelsHeading": "Kendi kanallarım",
+		"sendContactsHeading": "Kişiler",
+		"sendNoChannels": "Kendi kanalın yok.",
+		"sendNoContacts": "Kişin yok.",
+		"sendNoMatches": "Hiçbir şey bulunamadı.",
+		"sendCaptionLabel": "Not",
+		"sendStatusWaiting": "Bekliyor",
+		"sendStatusSent": "Gönderildi",
+		"sendStatusError": "Hata",
+		"sendRetry": "Yeniden dene",
+		"sendSubmit": "Gönder ({{count}})",
+		"sendDoneToast": "Dosya gönderildi.",
+		"sendSizeMeter": "Sınırın %{{percent}}",
 		"shareDialogHint": "Seçilen kişiler klasör içeriğine okuma erişimi kazanır ve gelecekteki değişiklikleri görür.",
 		"uploading": "Yükleniyor…",
 		"noAccessGranted": "Kimsenin erişimi yok.",
@@ -898,37 +1138,37 @@
 		"moveManyToTrashConfirm": "{{count}} öğe çöp kutusuna taşınsın mı?",
 		"purgeConfirm": "Kalıcı olarak silinsin mi? Bu işlem geri alınamaz.",
 		"sharedFolderDefaultName": "Paylaşılan klasör ({{pubkey}})",
-		"typeAll": "All",
-		"typeImages": "Images",
+		"typeAll": "Tümü",
+		"typeImages": "Görseller",
 		"typeVideo": "Video",
-		"typeAudio": "Audio",
-		"typeDocs": "Documents",
-		"viewListAria": "List",
-		"viewGridAria": "Tiles",
-		"viewToggleAria": "View",
-		"playSequential": "Play all",
-		"watchSequential": "Watch all",
-		"watch": "View",
-		"clearTypeFilterAria": "Show all",
-		"typeEmpty": "No files of this type",
-		"searchPlaceholder": "Search in this folder",
-		"fileInfoTitle": "File info",
-		"fileInfoCloseAria": "Close",
+		"typeAudio": "Ses",
+		"typeDocs": "Belgeler",
+		"viewListAria": "Liste",
+		"viewGridAria": "Döşeme",
+		"viewToggleAria": "Görünüm",
+		"playSequential": "Tümünü çal",
+		"watchSequential": "Tümünü izle",
+		"watch": "İzle",
+		"clearTypeFilterAria": "Tümünü göster",
+		"typeEmpty": "Bu türde dosya yok",
+		"searchPlaceholder": "Bu klasörde ara",
+		"fileInfoTitle": "Dosya bilgisi",
+		"fileInfoCloseAria": "Kapat",
 		"kindPdf": "PDF",
-		"kindSheet": "Spreadsheet",
-		"kindDocument": "Document",
+		"kindSheet": "Elektronik tablo",
+		"kindDocument": "Belge",
 		"fileCount": {
-			"one": "{{count}} file",
-			"few": "{{count}} files",
-			"many": "{{count}} files",
-			"other": "{{count}} files"
+			"one": "{{count}} dosya",
+			"few": "{{count}} dosya",
+			"many": "{{count}} dosya",
+			"other": "{{count}} dosya"
 		},
-		"breadcrumbAria": "Path",
+		"breadcrumbAria": "Yol",
 		"objectCount": {
-			"one": "{{count}} item",
-			"few": "{{count}} items",
-			"many": "{{count}} items",
-			"other": "{{count}} items"
+			"one": "{{count}} öğe",
+			"few": "{{count}} öğe",
+			"many": "{{count}} öğe",
+			"other": "{{count}} öğe"
 		},
 		"pasteInto": "Yapıştır",
 		"pasteHere": "Buraya yapıştır",
@@ -936,6 +1176,7 @@
 		"clipboardCut": "Kesildi: {{count}}",
 		"freedFromServer": "Sunucudan silindi",
 		"freedOpenHint": "“{{name}}” sunucudan boşaltıldı ve artık açılmıyor. Gerek yoksa listeden kaldırın.",
+		"goneHidden": "“{{name}}” artık sunucuda yok — dosya listeden kaldırıldı.",
 		"shareProgress": "Okuyucular için kopyalanıyor: dosya {{done}} / {{total}} · %{{percent}} · {{name}}",
 		"shareProgressStart": "Okuyucular için dosyalar hazırlanıyor…",
 		"columnPreview": "Simge",
@@ -944,14 +1185,42 @@
 		"columnActions": "İşlemler",
 		"columnSelect": "Seçim",
 		"columnSize": "Boyut",
+		"columnAdded": "Eklenme",
 		"columnAccess": "Erişim",
 		"kindFolder": "Klasör",
 		"sortBy": "Sırala: {{label}}",
+		"shareSending": "Paylaşılan klasörün okuyucularına gönderiliyor: “{{name}}” · %{{percent}}",
 		"shareSyncFailedTitle": "Paylaşılan klasör güncellenemedi",
 		"shareSyncFailedBody": "Değişiklikleriniz kaydedildi, ancak erişimi olanlar henüz almadı. Bağlantıyı kontrol edip değişikliği yeniden yapın.",
 		"resyncButton": "Okuyucular için güncelle",
 		"resyncHint": "Klasör artık canlı: yeni değişiklikler okuyuculara kendiliğinden ulaşır. Bu düğme, daha önce eklediğiniz veya sildiklerinizi bir kez gönderir.",
-		"resyncDone": "Tamam: okuyucular güncel içeriğe sahip."
+		"resyncDone": "Tamam: okuyucular güncel içeriğe sahip.",
+		"lostFoundName": "Kurtarılanlar",
+		"shareDialogTitle": "“{{name}}” klasörünü paylaş",
+		"receivedFrom": "{{name}} tarafından",
+		"addedAt": "Eklenme: {{date}}",
+		"modifiedOriginalAt": "Değiştirilme (orijinal): {{date}}",
+		"sharedHubButton": "Paylaşılan",
+		"sharedTabToMe": "Benimle",
+		"sharedTabIShare": "Paylaştıklarım",
+		"sharedTabsAria": "Paylaşılan klasörler",
+		"sharedNewCount": {
+			"one": "{{count}} yeni",
+			"few": "{{count}} yeni",
+			"many": "{{count}} yeni",
+			"other": "{{count}} yeni"
+		},
+		"iShareEmpty": "Henüz hiçbir klasör paylaşmıyorsunuz. Bir klasörün menüsünü açıp “Paylaş”ı seçin.",
+		"sharedSince": "{{date}} tarihinden beri",
+		"accessSheetTitle": "{{name}} · erişim",
+		"accessNote": "Yalnızca okuma. Dosyaları zaten indirenler, erişim kapatıldıktan sonra da onları saklar.",
+		"accessRevokeAria": "{{name}} için erişimi kaldır",
+		"accessRevokeConfirm": "{{name}} için erişim kaldırılsın mı? Klasördeki yeni değişiklikleri artık almaz; indirdikleri onda kalır.",
+		"accessAddPeople": "Kişi ekle",
+		"accessSendChanges": "Değişiklikleri onlara gönder",
+		"accessCloseAll": "Herkes için erişimi kapat",
+		"accessCloseAllConfirm": "“{{name}}” erişimi herkes için kapatılsın mı? Yeni değişiklikleri artık almazlar; indirdikleri onlarda kalır.",
+		"unmountButton": "Listemden kaldır"
 	},
 	"profile": {
 		"server": {
@@ -999,6 +1268,7 @@
 		"identifierHint": "Diğer kullanıcıların sizi ekleyebilmesi için bu anahtarı kullanabilirsiniz.",
 		"avatarColumnAria": "Avatar",
 		"avatarNotSetAria": "Avatar ayarlanmadı",
+		"openAvatarAria": "Avatarı aç",
 		"replaceAvatarLabel": "Değiştir",
 		"chooseFromStorageButton": "Depodan seç",
 		"aboutMeLegend": "Hakkımda",
@@ -1015,6 +1285,8 @@
 		"menuAria": "Hesap menüsü",
 		"favAdd": "“{{name}}” favorilere ekle",
 		"favRemove": "“{{name}}” favorilerden kaldır",
+		"favAddChat": "Sohbeti favorilere ekle",
+		"favInList": "Favorilerde",
 		"menuJournal": "Günlük",
 		"keyCopied": "Anahtar kopyalandı",
 		"keyCopyFailed": "Anahtar kopyalanamadı"
@@ -1023,14 +1295,14 @@
 		"openPhotoAria": "Profil fotoğrafını aç",
 		"editProfileButton": "Profili düzenle",
 		"photoAlt": "Profil fotoğrafı",
-		"accountMenuAria": "Account menu",
+		"accountMenuAria": "Hesap menüsü",
 		"storageMenuItem": "Dosyalar",
 		"menuProfile": "Avatar veya biyografi",
-		"menuSettings": "Settings",
-		"menuTheme": "Theme",
+		"menuSettings": "Ayarlar",
+		"menuTheme": "Tema",
 		"menuMnemonic": "Anahtar ve kurtarma",
-		"menuHelp": "Help",
-		"menuDiagnostics": "Diagnostics"
+		"menuHelp": "Yardım",
+		"menuDiagnostics": "Tanılama"
 	},
 	"themeStatus": {
 		"panelAria": "Tema",
@@ -1060,8 +1332,6 @@
 		"endedWithReason": "Arama sona erdi: {{reason}}",
 		"incomingAria": "Gelen arama",
 		"outgoingAria": "Giden arama",
-		"incomingFrom": "{{name}} kişisinden gelen arama",
-		"callingTo": "{{name}} aranıyor…",
 		"connectingTo": "{{name}} ile bağlanılıyor…",
 		"reconnectingTitle": "Yeniden bağlanıyor…",
 		"reconnectingLong": "Arama beklemede, otomatik olarak devam edecek.",
@@ -1078,7 +1348,18 @@
 			"remoteHangup": "karşı taraf tarafından sonlandırıldı",
 			"connectionLost": "bağlantı koptu",
 			"peerGone": "karşı taraf ayrıldı",
-			"safetyCap": "bağlantı yeniden kurulamadı"
+			"safetyCap": "bağlantı yeniden kurulamadı",
+			"micUnavailable": "mikrofon kapalı"
+		},
+		"callingLabel": "Aranıyor…",
+		"mic": {
+			"title": "Mikrofon açık değil!",
+			"denied": "Tarayıcı mikrofonu engelledi — site ayarlarından izin verip tekrar arayın.",
+			"noDevice": "Mikrofon bulunamadı — bağlantıyı kontrol edip tekrar arayın.",
+			"busy": "Mikrofon açılamadı — başka bir uygulama kullanıyor olabilir.",
+			"unknown": "Mikrofon açık değil — bağlantıyı ve tarayıcı iznini kontrol edin.",
+			"listenOnly": "Mikrofon açık değil — karşı taraf sizi duymuyor.",
+			"indicator": "Mikrofon kapalı"
 		}
 	},
 	"moderation": {
@@ -1088,15 +1369,15 @@
 		},
 		"banConfirm": "Bu katılımcı yasaklansın mı? Kanala erişimini kaybedecek, içeriği diğerlerinden gizlenecek. Bu işlem geri alınamaz (yasağı kaldırma yok).",
 		"markAllViewed": "Tümünü incelendi olarak işaretle",
-		"statUnviewed": "unviewed",
-		"statTotal": "total",
-		"statBanned": "banned",
-		"filterUnviewed": "Unviewed ({{count}})",
-		"filterAll": "All ({{count}})",
-		"filterReports": "Reports",
-		"filterIgnores": "Ignores",
-		"emptyTitle": "Nothing here",
-		"emptyHint": "Reports and ignores from this channel's members will show up here.",
+		"statUnviewed": "görülmemiş",
+		"statTotal": "toplam",
+		"statBanned": "yasaklı",
+		"filterUnviewed": "Görülmemiş ({{count}})",
+		"filterAll": "Tümü ({{count}})",
+		"filterReports": "Şikâyetler",
+		"filterIgnores": "Yok sayılanlar",
+		"emptyTitle": "Burada bir şey yok",
+		"emptyHint": "Bu kanalın üyelerinden gelen şikâyetler ve yok saymalar burada görünecek.",
 		"newLabel": "yeni",
 		"fromLabel": "Kimden:",
 		"toLabel": "Kime:",
@@ -1147,7 +1428,7 @@
 			"other": "{{count}} dosya · {{size}}"
 		},
 		"collectionMoreTile": "{{count}} tane daha",
-		"editButton": "Edit"
+		"editButton": "Düzenle"
 	},
 	"recordKind": {
 		"task": "görev",
@@ -1157,11 +1438,11 @@
 		"note": "not"
 	},
 	"today": {
-		"title": "Today",
-		"overdueGroup": "Overdue",
-		"todayGroup": "Today",
-		"laterGroup": "Later",
-		"empty": "No open due items."
+		"title": "Bugün",
+		"overdueGroup": "Gecikmiş",
+		"todayGroup": "Bugün",
+		"laterGroup": "Daha sonra",
+		"empty": "Süresi olan açık iş yok."
 	},
 	"markdownToolbar": {
 		"boldAria": "Kalın",
@@ -1184,16 +1465,40 @@
 		"codeAria": "Kod",
 		"bulletListAria": "Madde işaretli liste",
 		"orderedListAria": "Numaralı liste",
-		"linkPrompt": "Bağlantı URL'sini girin",
-		"linkRejected": "Bu bağlantı desteklenmiyor (izin verilenler: https, http, mailto ve göreli adresler)"
+		"linkRejected": "Bu bağlantı desteklenmiyor: https://, http:// veya mailto: adresi kullanın",
+		"undoAria": "Geri al",
+		"redoAria": "Yinele",
+		"moreAria": "Diğer biçimlendirme",
+		"moreTitle": "Biçimlendirme",
+		"toolbarAria": "Biçimlendirme araç çubuğu",
+		"imageAria": "Görsel",
+		"linkTitle": "Bağlantı",
+		"linkUrlLabel": "Adres",
+		"linkTextLabel": "Metin",
+		"linkRemove": "Kaldır",
+		"linkDone": "Tamam",
+		"room": {
+			"exit": "Çık",
+			"exitAria": "Sessiz odadan çık (Esc)",
+			"focusAria": "Paragrafa odaklan",
+			"outlineTitle": "Metin haritası",
+			"outlineEmpty": "Başlıklar burada görünecek — metinde onlarla gezinin",
+			"fillAria": "Doluluk",
+			"words": {
+				"one": "{{count}} kelime",
+				"few": "{{count}} kelime",
+				"many": "{{count}} kelime",
+				"other": "{{count}} kelime"
+			}
+		}
 	},
 	"channelChat": {
 		"messageLabel": "Kanal sohbetine mesaj",
 		"readOnlyNotice": "Salt okunur — sohbete yazmak için abone olun.",
-		"attachFromStorageAria": "Attach file from storage",
-		"placeholder": "Write in the chat…",
-		"emptyTitle": "It's quiet here",
-		"emptyHint": "Write the first message in the channel's chat."
+		"attachFromStorageAria": "Depolamadan dosya ekle",
+		"placeholder": "Sohbete yaz…",
+		"emptyTitle": "Burası sessiz",
+		"emptyHint": "Kanal sohbetine ilk mesajı yaz."
 	},
 	"filePicker": {
 		"dialogAria": "Dosya seçimi",
@@ -1249,6 +1554,9 @@
 		"filesDone": "Dosyalar — tamamlandı",
 		"complete": "Senkronizasyon tamamlandı"
 	},
+	"identity": {
+		"noProfile": "Profil yok · {{npub}}"
+	},
 	"errors": {
 		"blossomChunkTampered": "Blossom sunucusu değiştirilmiş bir {{chunkIndex}} parçası döndürdü (digest eşleşmiyor)",
 		"blossomManifestTampered": "Blossom sunucusu değiştirilmiş bir manifest döndürdü (digest eşleşmiyor)",
@@ -1284,32 +1592,34 @@
 		"pairingServerRejected": "sunucu isteği reddetti: {{status}}",
 		"postNotFound": "gönderi bulunamadı",
 		"relayRejected": "relay yayını reddetti",
+		"noConnection": "Bağlantı yok. Hiçbir şey gönderilmedi.",
+		"publishTimeout": "Sunucu gönderimi zamanında onaylamadı. Gönderilmiş olarak kaydedilmedi.",
+		"connectionLost": "Bağlantı koptu. Sunucu gönderimi onaylamadı.",
 		"selfHostedFingerprintMismatch": "sunucunun parmak izi bu adres için daha önce kaydedilenden farklı — sunucu değiştirilmiş olabilir",
 		"tooManyAttachments": "bir seferde en fazla {{max}} dosya ekleyebilirsiniz",
 		"urlNotInList": "URL listede yok — önce ekleyin",
-		"invalidReactionEmoji": "reaction emoji is not in the allowed set",
-		"invalidReactionTarget": "invalid reaction target type",
-		"onlyAuthorCanEditPost": "only the author can edit the post",
-		"cannotEditDeletedPost": "cannot edit a deleted post",
+		"invalidReactionEmoji": "bu emoji tepki olarak kullanılamaz",
+		"invalidReactionTarget": "geçersiz tepki hedefi",
+		"onlyAuthorCanEditPost": "gönderiyi yalnızca yazarı düzenleyebilir",
+		"cannotEditDeletedPost": "silinmiş bir gönderi düzenlenemez",
 		"welcomeTooLargeForDeviceCount": "Bu kişinin tek bir mesajda davet gönderilemeyecek kadar çok cihazı var. Lütfen biraz sonra tekrar deneyin.",
+		"noLiveKeyPackage": "Bu kişinin geçerli bir cihaz anahtarı yok — yayımlanan anahtarların süresi dolmuş. Uygulamayı açmasını isteyin, sonra yeniden yazın.",
+		"welcomeForRetiredKey": "Bu davet eski bir cihaz anahtarıyla hazırlanmış. Bu cihazda açılamaz — konuşmayı yeniden başlatın.",
+		"noKeyPackage": "Bu kişi mesajlar için bir anahtar yayımlamamış. Uygulamayı açmasını isteyin ve yeniden deneyin.",
 		"blobGone": "Dosya artık sunucuda mevcut değil (sunucudan boşaltılmış olabilir).",
 		"fileTooLargeForServer": "“{{name}}” {{size}} boyutunda, ancak sunucu en fazla {{max}} boyutundaki dosyaları kabul ediyor.",
 		"quotaExceeded": "“{{name}}” için yeterli yer yok: {{need}} gerekli, {{free}} boş.",
-		"storageReadonly": "Depolama şu anda salt okunur: yeni dosya yüklenemez. Daha önce yüklediğiniz her şey açılmaya devam eder."
+		"storageReadonly": "Depolama şu anda salt okunur: yeni dosya yüklenemez. Daha önce yüklediğiniz her şey açılmaya devam eder.",
+		"postTooLarge": "Gönderi relay sınırını ({{maxKb}} KB) aşıyor — lütfen kısaltın"
 	},
 	"quick": {
 		"anonymousNick": "Guest",
-		"exitButton": "Çık",
 		"overlayAria": "Quick Connect",
 		"minimizeAria": "Minimize to sidebar",
 		"closeAria": "Close and end the call",
 		"entry": {
 			"title": "Quick Connect",
-			"lead": "A temporary room for text and voice — no registration, no key exchange beforehand. The room disappears on its own once everyone leaves.",
-			"tabsAriaLabel": "How to join",
-			"tabCreate": "Create",
-			"tabJoinLink": "By link",
-			"tabJoinPassword": "By name and password",
+			"lead": "Kayıt olmadan, hemen şimdi bir yakınınızla konuşun. Bir bağlantı alırsınız — gönderin, karşı taraf dokunsun ve birliktesiniz. Herkes çıkınca sohbet kaybolur.",
 			"nickLabel": "Name in the room (optional)",
 			"nameLabel": "Room name",
 			"passwordLabel": "Password",
@@ -1317,49 +1627,85 @@
 			"openModeLabel": "Allow entry by name and password",
 			"openModeHintOn": "Anyone who knows the name and password can join.",
 			"openModeHintOff": "Entry is by invite link only.",
-			"createButton": "Create room",
 			"joinButton": "Join",
-			"anonymityNotice": "Entry is always anonymous, even if you're logged into the app — your main account is never revealed. The relay operator sees that the room exists and is active, but not its content."
+			"anonymityNotice": "Entry is always anonymous, even if you're logged into the app — your main account is never revealed. The relay operator sees that the room exists and is active, but not its content.",
+			"startButton": "Sohbet başlat",
+			"advancedSummary": "Diğer seçenekler",
+			"nameOptionalLabel": "Ad (isteğe bağlı)",
+			"passwordOptionalLabel": "Şifre (isteğe bağlı)",
+			"defaultRoomName": "Sohbet",
+			"openModeNeedsBoth": "Ad ve şifreyle girişe izin vermek için ikisini de belirleyin.",
+			"pasteLinkAction": "Bağlantı yapıştır",
+			"havePasswordAction": "Adım ve şifrem var",
+			"backToStart": "← Geri"
+		},
+		"inviteEntry": {
+			"title": "Sohbete davet edildiniz",
+			"lead": "Kayıt olmadan, burada yazışma ve sesli konuşma.",
+			"leadNamed": "“{{name}}” — kayıt olmadan, burada yazışma ve sesli konuşma.",
+			"joinButton": "Sohbete katıl",
+			"joining": "Bağlanıyor…",
+			"notNow": "Şimdi değil",
+			"openInApp": "Bu bilgisayarda Ugolok yüklü mü? Uygulamada aç"
 		},
 		"room": {
 			"titleFallback": "Room",
 			"participantsAriaLabel": "Participants",
 			"participantsTitle": "Participants ({{count}})",
-			"selfMarker": "you",
 			"chatPlaceholder": "Message…",
 			"sendButton": "Send",
-			"copyInviteAria": "Copy invite link",
-			"inviteHint": "Oda bağlantısı. Davet etmek istediğin kişilere gönder; bu bağlantıyla odaya girip burada sohbet edebilirler.",
-			"inviteCopiedStatus": "Copied",
 			"inviteCopyFailedStatus": "Couldn't copy — select and copy manually",
-			"raceWarning": "Someone else created a room with the same name and password at the same time. This copy is not the primary one.",
-			"reconnectButton": "Reconnect to the primary room",
 			"inVoiceMarker": "in voice",
-			"joinVoiceButton": "Connect",
-			"leaveVoiceButton": "Disconnect",
-			"voiceSectionTitle": "Voice chat",
-			"voiceConnected": "Connected {{count}} of {{max}}",
+			"joinVoiceButton": "Sesi aç",
+			"leaveVoiceButton": "Sesten çık",
 			"voiceNoSlots": "All slots taken",
-			"voiceFreeSlots": {
-				"one": "{{count}} slot free out of {{max}}",
-				"few": "{{count}} slots free out of {{max}}",
-				"many": "{{count}} slots free out of {{max}}",
-				"other": "{{count}} slots free out of {{max}}"
-			},
 			"voiceFullError": "The room's voice part is full (maximum participants reached).",
 			"voiceMicDeniedError": "Microphone access wasn't granted. You're still in the room as a listener — chat works as usual.",
 			"voiceJoinError": "Couldn't connect to voice. Check your connection and try again — chat keeps working in the meantime.",
-			"volumeLabel": "Volume",
-			"ephemeralNotice": "Messages aren't saved or loaded on join — anyone who joins later won't see the history. A message sent right when the recipient briefly drops offline is lost for good.",
-			"edgeSilentHint": "can't hear you",
-			"edgeOpeningHint": "connecting…",
-			"edgeRecoveringHint": "reconnecting",
-			"edgeBrokenHint": "can't hear you",
-			"edgeRetryButton": "Reconnect",
-			"edgeAttemptLabel": "attempt {{n}}",
-			"turnUnavailableWarning": "Relay is unavailable; you may not be able to hear everyone",
+			"edgeOpeningHint": "bağlanıyor…",
+			"edgeBrokenHint": "sizi duymuyor",
+			"edgeRetryButton": "tekrar dene",
 			"enableSoundButton": "Enable sound",
-			"emptyChat": "No messages yet. Send the first one."
+			"emptyChat": "No messages yet. Send the first one.",
+			"aloneTitle": "Şimdilik burada yalnızca siz varsınız",
+			"aloneHint": "Konuşmak istediğiniz kişiye bağlantıyı gönderin. Açtığı anda burada görünecek.",
+			"copyInviteButton": "Bağlantıyı kopyala",
+			"shareText": "Hadi konuşalım — bağlantıya dokun:",
+			"peopleCount": {
+				"one": "{{count}} kişi",
+				"few": "{{count}} kişi",
+				"many": "{{count}} kişi",
+				"other": "{{count}} kişi"
+			},
+			"inVoiceCount": {
+				"one": "{{count}} sesli",
+				"few": "{{count}} sesli",
+				"many": "{{count}} sesli",
+				"other": "{{count}} sesli"
+			},
+			"subtitleAlone": "şimdilik yalnızca siz",
+			"subtitleWithVoice": "{{people}} · {{voice}}",
+			"inviteButton": "Davet et",
+			"linkCopied": "Bağlantı kopyalandı",
+			"minimizeAria": "Pencereyi küçült, sohbet devam eder",
+			"endButton": "Bitir",
+			"endConfirmTitle": "Sohbet bitirilsin mi?",
+			"endConfirmText": "Mesajlar silinecek ve geri getirilemeyecek.",
+			"endConfirmYes": "Bitir",
+			"endConfirmStay": "Kal",
+			"noticeRace": "Biri aynı anda aynı sohbeti başlattı. Herkesle birlikte olmak için ana sohbete geçin.",
+			"noticeRaceAction": "Geç",
+			"noticeOffline": "Bağlantı koptu. Mesajlar bağlantı geri gelince iletilecek.",
+			"noticeConnecting": "Sohbete bağlanılıyor…",
+			"noticeRelayVoice": "Sesiniz bazı kişilere ulaşmayabilir: ağları bağlantıyı engelliyor.",
+			"ephemeralShort": "Mesajlar hiçbir yerde saklanmaz.",
+			"ephemeralMore": "Sonradan katılanlar onları göremez.",
+			"selfName": "Siz",
+			"sendLinkButton": "Bağlantı gönder",
+			"joiningVoice": "Bağlanıyor…",
+			"micButton": "Mikrofon",
+			"micOffButton": "Mikrofon kapalı",
+			"noticeAudioBlocked": "Tarayıcı diğerlerinin sesini engelliyor."
 		},
 		"errors": {
 			"createFailed": "Couldn't create the room. Check your connection and try again.",
@@ -1403,14 +1749,20 @@
 		"metrics": {
 			"ms": "{{n}} ms",
 			"noAnswer": "yanıt yok",
+			"noAnswerWithin": "{{s}} sn içinde yanıt yok",
 			"unknown": "bilinmiyor",
 			"relays": "en hızlı röle · {{total}} içinden {{online}} çevrimiçi",
 			"deviceOf": "cihazda kullanılan, {{total}} içinden",
 			"ofTotal": "{{total}} içinden {{used}}",
 			"deviceNoQuota": "cihazda kullanılan",
-			"storageUnknown": "—",
-			"storageServerHint": "dosya sunucusunda kullanılan",
-			"problems": "dikkat gerektiriyor"
+			"problems": "dikkat gerektiriyor",
+			"titleLink": "Bağlantı",
+			"titleServices": "Hizmetler",
+			"titleDevice": "Alan",
+			"titleProblems": "Dikkat",
+			"servicesOk": "{{total}} içinde {{ok}}",
+			"openJournal": "Günlük ›",
+			"openJournalAria": "Durum günlüğünü aç: {{area}}"
 		},
 		"engine": {
 			"crypto": "Kriptografi",
@@ -1424,19 +1776,278 @@
 			"transport": "Röleler ve senkronizasyon"
 		},
 		"trace": {
-			"title": "Call tracing",
-			"hint": "Detailed record of call events (ICE, TURN, signaling) — for diagnosing dropped calls. No message content or private keys are recorded.",
-			"enable": "Start recording",
-			"recording": "Recording",
-			"notRecording": "Not recording",
-			"recordsCount": "Records: {{count}}",
-			"recordsEmpty": "No records yet",
+			"title": "Görüşme izleme",
+			"hint": "Görüşme olaylarının (ICE, TURN, sinyalleşme) ayrıntılı kaydı — kopmaları teşhis etmek için. Mesaj içeriği ve özel anahtarlar kaydedilmez.",
+			"enable": "Kaydı başlat",
+			"recording": "Kaydediliyor",
+			"notRecording": "Kayıt yapılmıyor",
+			"recordsCount": "Kayıt: {{count}}",
+			"recordsEmpty": "Henüz kayıt yok",
 			"period": "{{from}} — {{to}}",
-			"download": "Download file",
-			"copy": "Copy to clipboard",
-			"copied": "Copied",
-			"share": "Share",
-			"clear": "Clear recording"
+			"download": "Dosyayı indir",
+			"downloadChain": "Bildirim ve görüşme kaydını indir",
+			"chainHint": "Telefondaki arama ve bildirim kararlarının kaydı her zaman tutulur. Görüşme izlemeyi açmak gerekmez.",
+			"copy": "Panoya kopyala",
+			"copied": "Kopyalandı",
+			"share": "Paylaş",
+			"clear": "Kaydı temizle",
+			"disable": "Kaydı durdur"
+		},
+		"selfCheck": {
+			"eventIdVector": "validateEventId: bilinen test vektörü geçmedi",
+			"eventIdTamper": "validateEventId: içerik değişikliği algılanmadı",
+			"mergeIdempotent": "mergeEvent: eşgüçlülük bozuldu",
+			"lwwTiebreak": "lwwWinner: id'ye göre eşitlik bozma hatalı",
+			"enqueueMissing": "enqueue: kayıt listPending içinde bulunamadı",
+			"markSentPending": "markSent: kayıt hâlâ listPending içinde",
+			"nip06Priv": "mnemonicToPrivateKey: NIP-06 test vektörü eşleşmedi (privKey)",
+			"nip06Pub": "getPublicKey: NIP-06 test vektörü eşleşmedi (pubKey)",
+			"masterSecret": "deriveMasterSecret: sonuç deterministik değil",
+			"dbKeyLength": "deriveDbKey: anahtar uzunluğu yanlış",
+			"opaqueDTag": "opaqueDTag: denetim başarısız",
+			"keystoreRoundtrip": "anahtar deposu: çözülen anahtar orijinalle eşleşmiyor",
+			"signVerify": "sign/verify: geçerli bir olay doğrulanamadı",
+			"verifyTamper": "verify: değişiklik algılanmadı",
+			"nip44Roundtrip": "nip44: gidiş-dönüş eşleşmedi",
+			"nip59Kind": "nip59: sarmalayıcı kind 1059 değil",
+			"nip59Unwrap": "nip59: açılan içerik eşleşmedi",
+			"batchVerify": "batchVerify: yanlış sonuç {{results}}",
+			"fileCrypto": "file-crypto: çözülen dosya bayt bayt farklı",
+			"connTimeout": "bağlantı beklenen duruma zamanında ulaşmadı (şu an: “{{state}}”)",
+			"relayRejected": "relay yayını reddetti (adres beyaz listede değil mi?)",
+			"bootstrapCount": "ilk yükleme beklenen 2 olaydan {{found}} tanesini buldu",
+			"syncNotConfirmed": "eşitleme relay'i yakaladığını doğrulamadı",
+			"okNip06": "NIP-06 test vektörü",
+			"okKeys": "anahtar türetme ve anahtar deposu",
+			"okWorker": "batchVerify (worker), dosya şifreleme"
+		},
+		"status": {
+			"checking": "kontrol ediliyor…",
+			"okDetail": "tamam ({{detail}})",
+			"error": "hata: {{message}}",
+			"unsupported": "desteklenmiyor",
+			"skippedDev": "atlandı (geliştirme sürümü)",
+			"nativeShell": "uygulanamaz (yerel uygulama)",
+			"dbOpen": "açık, tablo sayısı: {{count}}",
+			"swState": {
+				"active": "etkin",
+				"installing": "yükleniyor",
+				"waiting": "bekliyor"
+			},
+			"swNotRegistered": "kayıtlı değil",
+			"swRegistered": "kayıtlı ({{state}})",
+			"cacheReady": "{{name}}, önbellekteki dosya: {{count}}",
+			"cacheEmpty": "{{name}} önbelleği var ama boş",
+			"cacheTimeout": "önbellek zamanında oluşturulmadı",
+			"notRun": "henüz çalıştırılmadı",
+			"connecting": "bağlanıyor…",
+			"publishing": "profil ve röle listesi yayımlanıyor…",
+			"bootstrap": "ilk yükleme…",
+			"syncing": "eşitleniyor…",
+			"transportOk": "tamam (röle {{relay}}, yüklenen olay: {{added}}, eşitleme doğrulandı)"
+		},
+		"units": {
+			"b": "B",
+			"kb": "KB",
+			"mb": "MB",
+			"gb": "GB"
+		},
+		"delivery": {
+			"title": "Mesaj teslimi",
+			"hint": "Doğrudan mesajların gönderme ve alma adımlarının kaydı ile kuyrukların anlık görüntüsü — bir mesajın neden takıldığını bulmak için. Mesaj metni kaydedilmez.",
+			"download": "Kaydı indir",
+			"snapshot": "Durum görüntüsü (JSON)",
+			"undeliverable": {
+				"one": "{{count}} mesaj hiç teslim edilmedi (arabellek tek bir başarı olmadan doldu) — ayrıntılar durum görüntüsünde.",
+				"few": "{{count}} mesaj hiç teslim edilmedi (arabellek tek bir başarı olmadan doldu) — ayrıntılar durum görüntüsünde.",
+				"many": "{{count}} mesaj hiç teslim edilmedi (arabellek tek bir başarı olmadan doldu) — ayrıntılar durum görüntüsünde.",
+				"other": "{{count}} mesaj hiç teslim edilmedi (arabellek tek bir başarı olmadan doldu) — ayrıntılar durum görüntüsünde."
+			}
+		},
+		"copyReportDone": "Rapor kopyalandı",
+		"copyReportFailed": "Kopyalanamadı",
+		"connStatus": "Durum: {{status}}",
+		"transport": {
+			"offline": "çevrimdışı",
+			"switching": "röle değiştiriliyor",
+			"connecting": "bağlanıyor",
+			"reconnecting": "bağlantı koptu, yeniden bağlanıyor",
+			"logging-in": "oturum açılıyor",
+			"login-interrupted": "oturum açma yarıda kaldı, otomatik olarak yeniden denenecek",
+			"syncing": "eşitleniyor",
+			"sending": "çevrimiçi, kuyruk gönderiliyor",
+			"online": "çevrimiçi"
+		},
+		"bootLogAt": "+{{s}} sn",
+		"tabsAria": "Tanılama bölümleri",
+		"tabs": {
+			"overview": "Genel bakış",
+			"journal": "Durum günlüğü"
+		},
+		"journal": {
+			"now": "Şu an",
+			"zone": "yerel saat, {{zone}}",
+			"empty": "Henüz geçiş yok — bir şey değiştiğinde görünecek.",
+			"filterAria": "Hangi durum makineleri gösterilsin",
+			"all": "Tümü",
+			"notChecked": "henüz kontrol edilmedi",
+			"noPeers": "bağlı kimse yok",
+			"entries": {
+				"one": "{{count}} geçiş",
+				"few": "{{count}} geçiş",
+				"many": "{{count}} geçiş",
+				"other": "{{count}} geçiş"
+			},
+			"peers": {
+				"one": "{{count}} kişi",
+				"few": "{{count}} kişi",
+				"many": "{{count}} kişi",
+				"other": "{{count}} kişi"
+			},
+			"source": {
+				"relay": "Röle",
+				"login": "Oturum açma",
+				"outbox": "Kuyruk",
+				"status": "Genel",
+				"health": "Hizmetler"
+			},
+			"state": {
+				"relay": {
+					"disconnected": "bağlı değil",
+					"switching": "değiştiriliyor",
+					"connecting": "bağlanıyor",
+					"connected": "bağlı",
+					"reconnecting": "yeniden bağlanıyor"
+				},
+				"login": {
+					"locked": "oturum kapalı",
+					"logging-in": "oturum açılıyor",
+					"ready": "oturum açık",
+					"login-interrupted": "yarıda kaldı"
+				},
+				"outbox": {
+					"idle": "boşta",
+					"sending": "gönderiliyor",
+					"waiting-for-connection": "bağlantı bekleniyor"
+				},
+				"health": {
+					"checking": "kontrol ediliyor",
+					"ok": "çalışıyor",
+					"bad": "yanıt vermiyor"
+				},
+				"quick": {
+					"opening": "bağlanıyor",
+					"live": "ses açık",
+					"recovering": "toparlanıyor",
+					"broken": "koptu",
+					"closed": "kapandı",
+					"quiet": "işaretsiz",
+					"connecting": "“bağlanıyor…”",
+					"lost": "“sizi duymuyor”"
+				}
+			},
+			"why": {
+				"relay": {
+					"attach": "röleye yeni bağlantı",
+					"switch": "röle değişti ya da yeniden oturum açılıyor",
+					"stop": "oturum kapatıldı",
+					"up": "röle yanıt verdi",
+					"down": "bağlantı koptu, yeniden deneniyor",
+					"closed": "soket kapandı ({{code}})",
+					"closedMeaning": "soket kapandı ({{code}}: {{meaning}})"
+				},
+				"login": {
+					"begin": "oturum açma başladı",
+					"ready": "oturum açma tamamlandı",
+					"failed": "oturum açma bitmedi — bağlantı koptu ya da röle yanıt vermedi",
+					"resume": "bağlantı geri geldi — oturum açmaya devam",
+					"reset": "oturum sıfırlandı",
+					"failedTimeout": "oturum açma tamamlanmadı — röle zamanında yanıt vermedi",
+					"failedNetwork": "oturum açma tamamlanmadı — röle bağlantısı koptu",
+					"failedError": "oturum açma tamamlanmadı — bir hata oluştu (ayrıntılar raporda)"
+				},
+				"outbox": {
+					"sending": "kuyruk gönderiliyor",
+					"waiting": "bağlantı yok — bekleniyor, gönderme denemeleri harcanmıyor",
+					"linkUp": "bağlantı geri geldi — gönderiliyor",
+					"done": "kuyruk turu tamamlandı",
+					"stop": "oturum sıfırlandı"
+				},
+				"health": {
+					"ok": "{{ms}} ms içinde yanıt verdi",
+					"bad": "art arda birkaç kez yanıt vermedi",
+					"checking": "yeniden kontrol ediliyor"
+				},
+				"quick": {
+					"live": "ses iletiliyor",
+					"recovering": "kişiyle bağlantı zayıflıyor — toparlanıyor",
+					"broken": "bağlantı koptu — kısa bir aradan sonra yeniden bağlanılacak",
+					"reopen": "yeniden bağlanıyor, deneme {{count}}",
+					"retry": "“yeniden dene” basıldı",
+					"closed": "kişi ayrıldı ya da arama bitti",
+					"view": {
+						"quiet": "katılımcı listesinde işaret yok",
+						"connecting": "katılımcı listesinde “bağlanıyor…”",
+						"lost": "katılımcı listesinde “sizi duymuyor” ve “tekrar dene”"
+					}
+				}
+			},
+			"closeCode": {
+				"c1000": "normal kapanış",
+				"c1001": "sunucu ya da sekme kapanıyor",
+				"c1006": "kapanmadan koptu — ağ",
+				"c1008": "röle kuralları reddetti",
+				"c1011": "sunucu hatası"
+			}
+		},
+		"serverStorage": "Dosya sunucusunda",
+		"advancedSummary": "Gelişmiş",
+		"routes": {
+			"title": "Röle adresleri",
+			"hint": "Uygulama önce ana adresi dener, yanıt vermezse yedek adrese geçer.",
+			"viaPrimary": "Ana adres üzerinden bağlı",
+			"viaBackup": "Yedek adres üzerinden bağlı",
+			"notConnected": "Şu anda bağlantı yok",
+			"primary": "ana",
+			"backup": "yedek",
+			"state": {
+				"active": "kullanımda",
+				"ok": "çalışıyor",
+				"cooldown": "hata sonrası beklemede",
+				"failed": "yakın zamanda başarısız",
+				"unknown": "henüz denenmedi"
+			},
+			"checkAll": "Tüm adresleri kontrol et",
+			"resetMemory": "Hatırlanan adresleri unut",
+			"noReply": "yanıt yok"
+		},
+		"config": {
+			"title": "Yapılandırma",
+			"hint": "Sunucuya bağlanma ayarları, dijital imzayla doğrulanır.",
+			"status": {
+				"ok": "İmza doğrulandı",
+				"stale": "İmzanın süresi doldu, ek süre içinde",
+				"error": "Güncellenemedi, kayıtlı kopya kullanılıyor",
+				"unsigned": "İmzasız dosya (geçiş modu)",
+				"none": "Yapılandırma alınamadı"
+			},
+			"source": {
+				"label": "Kaynak",
+				"origin": "Bu site",
+				"mirror": "Yansı",
+				"cache": "Kayıtlı kopya",
+				"seed": "Uygulamaya gömülü",
+				"flat": "Site dosyası, imzasız",
+				"none": "Yok"
+			},
+			"version": "Sürüm",
+			"issued": "Veriliş",
+			"expires": "Geçerlilik sonu",
+			"key": "Anahtar",
+			"clockHint": "Cihazın saati yanlış görünüyor. Tarih ve saati kontrol edin.",
+			"restartNote": "Yeni yapılandırma yeniden başlatınca devreye girer.",
+			"refresh": "Yapılandırmayı güncelle",
+			"refreshing": "Güncelleniyor…"
 		}
 	},
 	"storage": {
@@ -1573,7 +2184,84 @@
 			"uploading": "Ekler yükleniyor · {{percent}}%",
 			"publishing": "Yayınlanıyor…",
 			"sending": "Gönderiliyor…",
-			"saving": "Kaydediliyor…"
+			"saving": "Kaydediliyor…",
+			"preparing": "Hazırlanıyor… · %{{percent}}",
+			"sendingBytes": "Gönderiliyor {{done}} / {{total}}",
+			"finishing": "Tamamlanıyor…"
 		}
+	},
+	"download": {
+		"title": "Ugolok'u indir",
+		"versionLine": "Sürüm {{version}}, {{date}}",
+		"unavailable": "Bu sunucu için kurulum dosyaları henüz yayımlanmadı. Ugolok doğrudan tarayıcıda çalışır — aşağıda telefona veya bilgisayara nasıl ekleneceği anlatılıyor.",
+		"filesMissing": "Bu sistem için dosyalar henüz yayımlanmadı. Ugolok'u tarayıcıda açın — kurulum olmadan da çalışır.",
+		"forYourDevice": "Cihazınız için",
+		"otherSystems": "Diğer sistemler",
+		"checksumTitle": "Dosyaları doğrula (SHA-256)",
+		"checksumHint": "Bir dosyanın değiştirilmediğinden emin olmak için SHA-256 parmak izini burada gösterilenle karşılaştırın.",
+		"button": {
+			"android": "Android için indir · {{size}}",
+			"windows": "Windows için indir · {{size}}",
+			"macos": "Mac için indir · {{size}}",
+			"linuxAppImage": "AppImage · {{size}}",
+			"linuxDeb": ".deb paketi · {{size}}"
+		},
+		"platform": {
+			"android": {
+				"title": "Android",
+				"note": "Bir APK dosyası — Ugolok Google Play'de yok, doğrudan kurulur.",
+				"step1": "“İndir”e dokunun ve indirmenin bitmesini bekleyin.",
+				"step2": "Dosyayı bildirimden veya “İndirilenler” klasöründen açın.",
+				"step3": "Telefon sorarsa bu kaynaktan kuruluma izin verin ve “Yükle”ye dokunun. Google Play Protect bilinmeyen uygulama uyarısı verirse “Yine de yükle”ye dokunun."
+			},
+			"windows": {
+				"title": "Windows",
+				"note": "Windows 10 ve 11, 64 bit.",
+				"step1": "Yükleyiciyi indirip çalıştırın.",
+				"step2": "“Windows bilgisayarınızı korudu” çıkarsa “Ek bilgi”ye, ardından “Yine de çalıştır”a tıklayın. Windows bunu ücretli imzası olmayan her programda gösterir.",
+				"step3": "Yükleyicinin adımlarını izleyin — Ugolok Başlat menüsünde görünecek."
+			},
+			"macos": {
+				"title": "Mac",
+				"note": "Yalnızca Apple işlemcili Mac'ler için (M1 ve sonrası).",
+				"step1": "Dosyayı açın ve Ugolok'u Uygulamalar klasörüne sürükleyin.",
+				"step2": "İlk açılışta Mac geliştiriciyi doğrulayamadığını söyleyecek — “Bitti”ye tıklayın.",
+				"step3": "Sistem Ayarları → Gizlilik ve Güvenlik'i açın, aşağı kaydırın ve “Yine de Aç”a tıklayın."
+			},
+			"linux": {
+				"title": "Linux",
+				"note": "64 bit (x86_64).",
+				"step1": "AppImage: dosyanın çalışmasına izin verin (Özellikler → “Program olarak çalıştırmaya izin ver” veya chmod +x) ve açın.",
+				"step2": "Debian, Ubuntu ve benzerleri: paketi sudo apt install ./dosya-adi.deb ile kurun"
+			},
+			"ios": {
+				"title": "iPhone ve iPad",
+				"note": "Ayrı bir uygulama yok: Ugolok Safari'de çalışır ve normal bir simge gibi ana ekrana eklenir.",
+				"step1": "{{site}} adresini Safari'de açın.",
+				"step2": "Paylaş'a dokunun — yukarı oklu kare.",
+				"step3": "“Ana Ekrana Ekle”yi seçin ve “Ekle”ye dokunun."
+			},
+			"web": {
+				"title": "Tarayıcıda",
+				"note": "Chrome, Edge, Firefox ve Safari'de kurulum olmadan çalışır — bilgisayarda ve telefonda.",
+				"installButton": "Tarayıcıdan yükle",
+				"step1": "Sadece {{site}} adresini açın — kurulacak bir şey yok.",
+				"step2": "Simge için: Chrome veya Edge'de ⋮ menüsünü açıp “Uygulamayı yükle”yi seçin (telefonda “Ana ekrana ekle”)."
+			}
+		}
+	},
+	"bootLog": {
+		"start": "başlatıldı, sürüm {{hash}}",
+		"dbOpen": "veritabanı açıldı, şema {{schema}}",
+		"swRegistered": "çevrimdışı mod hazır (service worker kaydedildi)",
+		"keysDecrypted": "anahtarların şifresi çözüldü",
+		"relayConnected": "röle: bağlandı",
+		"relayLost": "röle: bağlantı koptu",
+		"syncDone": "eşitleme tamamlandı",
+		"turnNoCreds": "TURN: kimlik bilgisi yok, aramalar yalnızca STUN ile",
+		"syncNoEose": "eşitleme: röle {{ms}} ms içinde yanıt vermedi — güncel sayılıyor",
+		"bootstrapNoEose": "ilk yükleme: röle {{ms}} ms içinde yanıt vermedi — alınan olaylarla devam ediliyor ({{count}})",
+		"configLoadFailed": "platform ayarları yüklenemedi, yerleşik varsayılanlar kullanılıyor: {{message}}",
+		"resumeSourcesFailed": "\"bağlantı geri geldi\" sinyalleri bağlanamadı: {{message}}"
 	}
 }

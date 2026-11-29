@@ -8,7 +8,7 @@ import { resolveEffectiveTheme } from "../theme/theme-mode.js";
 import { pushToast } from "../signals/toasts.js";
 import { relayStatusInfo } from "./connection-status.jsx";
 import { useDetailsMenu } from "../hooks/use-details-menu.js";
-import AccountAvatar from "./account-avatar.jsx";
+import Avatar from "./avatar.jsx";
 import IconGear from "../icons/gear.jsx";
 import IconPerson from "../icons/person.jsx";
 import IconSun from "../icons/sun.jsx";
@@ -70,8 +70,8 @@ export default function AccountCard({ onEditProfile, onOpenSettings, onOpenSecur
 			<div class="drawer-me">
 				{/* Портрет — кнопка ровно с одной ролью: открыть «Профиль». */}
 				<button type="button" class="account-portrait" onClick={onEditProfile} aria-label={t("account.portraitAria")} data-hint={t("account.portraitHint")}>
-					<AccountAvatar avatar={avatar || avatarUrl} login={login || id} />
-					<span class={`account-dot${degraded ? " account-dot--warn" : ""}`} aria-hidden="true" />
+					<Avatar src={avatar || avatarUrl} name={login || id} size="xl" />
+					<span class={`account-dot dot dot--l dot--ring ${degraded ? "dot--warn" : "dot--good"}`} aria-hidden="true" />
 				</button>
 				<div class="drawer-me__text">
 					<strong class="account-name truncate" title={login || id}>
@@ -87,7 +87,7 @@ export default function AccountCard({ onEditProfile, onOpenSettings, onOpenSecur
 					<summary class="drawer-more" aria-label={t("account.menuAria")}>
 						<IconChevronDown />
 					</summary>
-					<div class="menu-pop stack" style={{ "--gap": "0" }}>
+					<div class="menu-pop">
 						<ul class="stack" style={{ "--gap": "1px" }}>
 							<li>
 								<button type="button" onClick={onEditProfile}>

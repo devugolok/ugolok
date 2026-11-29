@@ -1,4 +1,4 @@
-import Quick from "../screens/quick.jsx";
+import Quick, { activeRoomSummary } from "../screens/quick/index.jsx";
 import IconMinimize from "../icons/minimize.jsx";
 import IconCross from "../icons/cross.jsx";
 import { t } from "../signals/i18n.js";
@@ -24,19 +24,26 @@ import { t } from "../signals/i18n.js";
 // отношения к его собственной логике. Закрытие зовёт ТОТ ЖЕ onExit, что и
 // "Назад" внутри Quick — семантически то же действие (завершить комнату),
 // просто ещё один, более заметный (и однозначный) способ его вызвать.
+// Макет А2 (2026-10-11) — в комнате «Свернуть» и «Завершить» живут в шапке
+// самой комнаты (Quick получает onMinimize), свои плавающие кнопки оверлей
+// рисует только на экранах входа. activeRoomSummary не null ровно пока идёт
+// сессия комнаты.
 export default function RoomsOverlay({ minimized, onExit, onMinimize }) {
+	const inRoom = activeRoomSummary.value !== null;
 	return (
 		<div class={`rooms-overlay${minimized ? " is-minimized" : ""}`}>
-			<div class="rooms-overlay-panel" role="dialog" aria-modal="true" aria-label={t("quick.overlayAria")}>
-				<div class="rooms-overlay-controls">
-					<button type="button" class="rooms-overlay-minimize icon-btn" onClick={onMinimize} aria-label={t("quick.minimizeAria")}>
-						<IconMinimize />
-					</button>
-					<button type="button" class="rooms-overlay-close icon-btn" onClick={onExit} aria-label={t("quick.closeAria")}>
-						<IconCross />
-					</button>
-				</div>
-				<Quick onExit={onExit} />
+			<div class={inRoom ? "rooms-overlay-panel rooms-overlay-panel--room" : "rooms-overlay-panel"} role="dialog" aria-modal="true" aria-label={t("quick.overlayAria")}>
+				{!inRoom && (
+					<div class="rooms-overlay-controls">
+						<button type="button" class="rooms-overlay-minimize icon-btn" onClick={onMinimize} aria-label={t("quick.minimizeAria")}>
+							<IconMinimize aria-hidden="true" />
+						</button>
+						<button type="button" class="rooms-overlay-close icon-btn" onClick={onExit} aria-label={t("quick.closeAria")}>
+							<IconCross aria-hidden="true" />
+						</button>
+					</div>
+				)}
+				<Quick onExit={onExit} onMinimize={onMinimize} />
 			</div>
 		</div>
 	);

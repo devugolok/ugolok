@@ -1,29 +1,40 @@
-import { transition } from "../fsm/machine.js";
+import { createMachine } from "../fsm/fsm.js";
 import { createPublisher } from "./publisher.js";
 import { createAuthHandler } from "./relay-auth.js";
+import { noteRelayFrame } from "./relay-activity.js";
+import { getEndpointSelector, DEFAULT_CONNECT_TIMEOUT_MS, FIRST_FRAME_PROBE_MS, QUICK_NEXT_CANDIDATE_MS } from "./endpoint-candidates.js";
+import { RELAY_CONNECTION_MACHINE, EXTERNAL_STATE, OPEN_PHASES } from "./relay-connection-machine.js";
 
-const TRANSITIONS = {
-  disconnected: { CONNECT: "connecting" },
-  connecting: { OPEN: "connected", TIMEOUT: "disconnected" },
-  connected: {
-    AUTH_CHALLENGE: "authenticating",
-    SUBSCRIBE_OK: "subscribed",
-  },
-  authenticating: {
-    AUTH_CHALLENGE: "authenticating",
-    AUTH_OK: "connected",
-    AUTH_FAIL: "connected",
-    TIMEOUT: "connected",
-  },
-  subscribed: {
-    AUTH_CHALLENGE: "authenticating",
-    ERROR: "connected",
-  },
-  "*": {
-    CLOSE: "disconnected",
-    ERROR: "disconnected",
-  },
-};
+// strfry принимает событие до +900 с (rejectEventsNewerThanSeconds).
+// Курсор since режем по локальным часам, не по этому потолку: одно
+// событие с быстрыми часами иначе двигает фильтр вперёд, и честные
+// события с меньшим created_at реле уже не отдаёт. Повтор по id
+// отсекается, поэтому обрезка до сейчас только перечитывает хвост.
+
+// strfry maxWebsocketPayloadSize. Кадр длиннее этого на сокет не кладётся,
+// а JSON.parse без потолка разворачивает его в память целиком.
+export const MAX_RELAY_FRAME_CHARS = 131072;
+
+// На одну подписку. Старый id вытесняется и может прийти снова:
+// обработчики идемпотентны, а множество не должно расти всю сессию.
+export const SEEN_EVENT_LIMIT = 4096;
+
+function rememberSeen(seen, eventId) {
+  if (seen.size >= SEEN_EVENT_LIMIT) seen.delete(seen.values().next().value);
+  seen.add(eventId);
+}
+
+function clampRelayCreatedAt(createdAt) {
+  if (typeof createdAt !== "number" || !Number.isFinite(createdAt)) return null;
+  return Math.min(createdAt, Math.floor(Date.now() / 1000));
+}
+
+function advanceWatermark(map, subId, createdAt) {
+  const capped = clampRelayCreatedAt(createdAt);
+  if (capped === null) return;
+  const prev = map.get(subId);
+  if (prev === undefined || capped > prev) map.set(subId, capped);
+}
 
 // TZ-recovery-policy.md §5 — множитель 1.7 (был 2) и разброс ±30% (был 0.2):
 // найдено в 10-LIVE-INCIDENT-2026-09-07.md §11.5 живьём — 11 циклов
@@ -81,34 +92,93 @@ export function createRelayConnection(url, options = {}) {
     }
   }
 
-  let state = "disconnected";
+  // Состояние сокета — автомат RELAY_CONNECTION_MACHINE (relay-connection-machine.js);
+  // побочные эффекты переходов (сокет, пауза) — в afterTransition ниже.
+  let machine = null;
   let ws = null;
-  let intentionalClose = false;
+  // Последнее закрытие сокета (код и причина) — для журнала состояний на экране диагностики:
+  // «сокет закрыт (1006)» объясняет переход «на связи → переподключаемся».
+  let lastClose = null;
   let reconnectAttempt = 0;
   let reconnectTimer = null;
   let stableTimer = null; // TZ-recovery-policy.md §5 — см. RECONNECT_STABLE_MS выше
   // NIP-42/strfry: REQ с gift-wrap (kind 1059 и др. restricted) до AUTH
   // закрывается CLOSED auth-required. Повторяем активные REQ после AUTH_OK.
   const activeReqs = new Map();
-  // TZ-recovery-policy.md §5 — "после восстановления подписки возобновлять
-  // от метки времени последнего полученного события, а не с начала". Ключ —
-  // subId (тот же, что activeReqs), значение — created_at последнего EVENT,
-  // виденного по этой подписке НА ЭТОМ соединении.
+  // Курсор since по подписке. Двигается только noteVerified — после проверки
+  // подписи, не из сырого кадра. Метка обрезается до сейчас+900с.
   const lastEventCreatedAtBySubId = new Map();
-  // Этап 3 (MESSAGE-DELIVERY-TZ.md, З3.5) — водяной знак ОБРАБОТКИ, отдельно
-  // от водяного знака "видел" выше. lastEventCreatedAtBySubId растёт на КАЖДЫЙ
-  // EVENT независимо от исхода (нужен по историческим причинам — TZ-recovery-
-  // policy.md §5 — как безопасный дефолт "не пересылать уже виденное" для
-  // подписчиков, которым конкретно ЭТА гарантия не нужна). Для подписок,
-  // которым важно "не потерять необработанное" (kind:445 — 445 может прийти,
-  // провалиться на no-group/decrypt fail и уйти в буфер, см. transport.js) —
-  // reportProcessed() ниже даёt МЕНЬШИЙ, безопасный водяной знак, который
-  // withResumedSince предпочитает, если он есть для этого subId.
+  // Водяной знак обработки (reportProcessed). withResumedSince предпочитает
+  // его, если для subId он есть: kind 445 может пройти подпись и всё равно
+  // остаться в буфере. Сырой кадр сюда не пишет.
   const processedWatermarkBySubId = new Map();
-  let lastDisconnectAtMs = null;
+  // События, которые подпись прошли, но обработка не сохранила. since не
+  // должен стать больше их created_at, иначе реконнект их не запросит.
+  const cursorHoldsBySubId = new Map();
   let heartbeatTimer = null;
   let heartbeatWatchdogTimer = null;
   let heartbeatHandler = null;
+
+  // Запасные адреса (endpoint-candidates.js). url выше — ИМЯ relay: оно идёт в AUTH, курсоры
+  // и интерфейс. Сокет открывается на attemptUrl; без списка кандидатов он равен url и ничего
+  // из блока ниже не срабатывает (селектор null).
+  let selector = null;
+  const candidateCycle = new Set(); // адреса, уже пробованные в текущем круге этим соединением
+  let attemptUrl = url;
+  let attemptStartedAt = 0;
+  let attemptGotFrame = false;
+  let attemptReported = false;
+  let lastAttemptFailed = false;
+  let connectTimer = null;
+  let firstFrameTimer = null;
+  let firstFrameDeadlineTimer = null;
+  let probeSubId = null;
+
+  function unrefTimer(t) {
+    if (typeof t?.unref === "function") t.unref();
+    return t;
+  }
+
+  function clearAttemptTimers() {
+    for (const t of [connectTimer, firstFrameTimer, firstFrameDeadlineTimer]) if (t) clearTimeout(t);
+    connectTimer = firstFrameTimer = firstFrameDeadlineTimer = null;
+  }
+
+  function failAttempt(reason) {
+    if (!selector || attemptReported || attemptGotFrame) return;
+    attemptReported = true;
+    lastAttemptFailed = true;
+    trace("candidate-fail", { via: attemptUrl, reason });
+    selector.reportFail(attemptUrl, reason);
+  }
+
+  function confirmAttempt() {
+    attemptGotFrame = true;
+    if (!selector || attemptReported) return;
+    attemptReported = true;
+    lastAttemptFailed = false;
+    candidateCycle.clear();
+    clearAttemptTimers();
+    trace("candidate-ok", { via: attemptUrl });
+    selector.reportOk(attemptUrl, Date.now() - attemptStartedAt);
+  }
+
+  // Попытка не удалась без close от сокета (таймаут рукопожатия, молчание после open):
+  // сокет отцепляем, а автомат проводим по уже существующему пути connecting|connected →
+  // dropped → backoff, чтобы переход к следующему адресу шёл общей паузой.
+  function abortAttempt(reason) {
+    failAttempt(reason);
+    clearAttemptTimers();
+    retireSocket();
+    clearHeartbeat();
+    if (stableTimer) {
+      clearTimeout(stableTimer);
+      stableTimer = null;
+    }
+    lastClose = { code: null, reason, at: Date.now() };
+    apply("ERROR");
+    apply("CLOSE");
+  }
 
   const messageHandlers = [];
 
@@ -153,11 +223,21 @@ export function createRelayConnection(url, options = {}) {
     // сейчас закрыться auth-required и повторно уйти после AUTH_OK/AUTH_FAIL
     // (replayActiveReqs) — heartbeat туда специально НЕ попадает (см. send()
     // ниже, activeReqs его не помнит), но сама попытка безвредна.
-    if (state !== "connected" && state !== "subscribed" && state !== "authenticating") return;
+    if (!OPEN_PHASES.has(machine.current)) return;
     const subId = "hb-" + Math.random().toString(36).slice(2);
     heartbeatHandler = (msg) => {
       if (msg[0] !== "EOSE" || msg[1] !== subId) return false;
       trace("heartbeat-ok", { subId });
+      // NIP-01 limit режет только начальную выборку. REQ {limit:0} без kinds
+      // остаётся живой подпиской на все последующие события. Раньше CLOSE не
+      // слался: за час сессии на одном сокете копились сотни REQ, strfry
+      // отвечал "too many concurrent REQs", и OK на публикацию (комментарий
+      // с вложением) не успевал за 8с, хотя событие уже лежало на реле.
+      try {
+        ws.send(JSON.stringify(["CLOSE", subId]));
+      } catch {
+        // сокет уже закрывается — подписки умрут вместе с ним
+      }
       clearHeartbeat();
       scheduleHeartbeat();
       return true;
@@ -183,34 +263,135 @@ export function createRelayConnection(url, options = {}) {
     if (typeof heartbeatWatchdogTimer?.unref === "function") heartbeatWatchdogTimer.unref();
   }
 
-  function setState(next) {
-    const prev = state;
-    state = next;
-    if (prev !== next) onStateChange?.(next, prev);
-  }
+  const externalState = () => EXTERNAL_STATE[machine.current];
 
   function apply(event) {
-    setState(transition(TRANSITIONS, state, event));
+    return machine.send(event);
+  }
+
+  // Эффекты переходов. Порядок как раньше: сначала наружу (onStateChange), потом сокет/таймер.
+  function afterTransition(r, event) {
+    const prev = EXTERNAL_STATE[r.from];
+    const next = EXTERNAL_STATE[r.to];
+    if (prev !== next) onStateChange?.(next, prev);
+    if (r.internal) return;
+    if (r.from === "backoff") cancelReconnect(); // RETRY уже снял таймер; CONNECT/STOP — снимаем
+    if (r.to === "backoff") scheduleReconnect();
+    if (r.to === "connecting") openSocket(event === "RETRY" ? "retry" : "connect");
+  }
+
+  function cancelReconnect() {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
   }
 
   function scheduleReconnect() {
-    if (!autoReconnect || intentionalClose) return;
-    const delay = computeBackoffDelay(reconnectAttempt, backoff);
+    cancelReconnect(); // один таймер паузы на соединение, не два
+    // Адрес не ответил, а в круге есть непробованный — следующий почти сразу; полный круг
+    // без успеха и обычный обрыв рабочего соединения — обычная экспонента.
+    const quick = selector && lastAttemptFailed && selector.hasUntried(candidateCycle);
+    const delay = quick ? QUICK_NEXT_CANDIDATE_MS : computeBackoffDelay(reconnectAttempt, backoff);
     reconnectAttempt += 1;
     trace("reconnect-scheduled", { attempt: reconnectAttempt, delayMs: Math.round(delay) });
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
-      connect();
+      apply("RETRY");
     }, delay);
+    // Как stableTimer и heartbeat: в Node таймер не должен держать прогон
+    // тестов. В браузере setTimeout — число, unref нет.
+    if (typeof reconnectTimer?.unref === "function") reconnectTimer.unref();
+  }
+
+  // Прежний сокет (ошибка без close, или close() с поздним onclose в браузере) — отцепить и
+  // закрыть: его поздние события не должны трогать новый сокет, и двух живых сокетов не бывает.
+  function retireSocket() {
+    const old = ws;
+    ws = null;
+    if (!old) return;
+    old.onopen = old.onclose = old.onerror = old.onmessage = null;
+    if (old.readyState === 0 || old.readyState === 1) {
+      try {
+        old.close();
+      } catch {
+        // уже закрывается
+      }
+    }
   }
 
   function connect() {
-    intentionalClose = false;
-    trace("connect-attempt", {});
+    if (!machine.can("CONNECT")) {
+      throw new Error(`relay-pool: connect() недоступен в состоянии "${externalState()}" (${machine.current})`);
+    }
     apply("CONNECT");
-    ws = new WebSocketImpl(url);
-    ws.onopen = () => {
+  }
+
+  function openSocket() {
+    if (selector) selector.clearActive(attemptUrl);
+    clearAttemptTimers();
+    selector = options.endpointSelector !== undefined ? options.endpointSelector : getEndpointSelector(url);
+    attemptUrl = selector ? selector.pick(candidateCycle) : url;
+    attemptStartedAt = Date.now();
+    attemptGotFrame = false;
+    attemptReported = false;
+    probeSubId = null;
+    if (selector) trace("connect-attempt", { via: attemptUrl });
+    else trace("connect-attempt", {});
+    if (stableTimer) {
+      clearTimeout(stableTimer);
+      stableTimer = null;
+    }
+    clearHeartbeat();
+    retireSocket();
+    const socket = new WebSocketImpl(attemptUrl);
+    ws = socket;
+    // Событие сокета, который уже не текущий, — мимо автомата.
+    const current = () => ws === socket;
+    const connectTimeout = options.connectTimeoutMs ?? (selector ? DEFAULT_CONNECT_TIMEOUT_MS : 0);
+    if (connectTimeout > 0) {
+      // В connecting таймаута у автомата нет: рукопожатие в «чёрной дыре» висело бы минуты.
+      connectTimer = unrefTimer(
+        setTimeout(() => {
+          connectTimer = null;
+          if (!current() || machine.current !== "connecting") return;
+          trace("connect-timeout", { ms: connectTimeout });
+          abortAttempt("connect-timeout");
+        }, connectTimeout),
+      );
+    }
+    socket.onopen = () => {
+      if (!current()) return;
       trace("open", {});
+      if (connectTimer) {
+        clearTimeout(connectTimer);
+        connectTimer = null;
+      }
+      if (selector) {
+        // Рукопожатие прошло, но «чёрная дыра» может быть уже за ним: ждём любой кадр
+        // (AUTH-вызов, EOSE нашего REQ). Нет кадров — шлём пустой REQ сами; тишина после него —
+        // адрес мёртв.
+        firstFrameTimer = unrefTimer(
+          setTimeout(() => {
+            firstFrameTimer = null;
+            if (!current() || attemptGotFrame) return;
+            probeSubId = "ff-" + Math.random().toString(36).slice(2);
+            try {
+              socket.send(JSON.stringify(["REQ", probeSubId, { limit: 0 }]));
+            } catch {
+              return; // сокет уже закрывается — разберёт onclose
+            }
+            firstFrameDeadlineTimer = unrefTimer(
+              setTimeout(() => {
+                firstFrameDeadlineTimer = null;
+                if (!current() || attemptGotFrame) return;
+                trace("first-frame-timeout", {});
+                abortAttempt("no-frames");
+              }, options.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS),
+            );
+          }, options.firstFrameProbeMs ?? FIRST_FRAME_PROBE_MS),
+        );
+      }
       // TZ-recovery-policy.md §5 — НЕ сбрасываем reconnectAttempt сразу здесь
       // (это и была причина 11 циклов за 14с в 10-LIVE-INCIDENT §11.5: onopen
       // срабатывал даже для соединения, прожившего доли секунды, экспонента
@@ -235,45 +416,67 @@ export function createRelayConnection(url, options = {}) {
       if (onTrace && reqsBeforeOpen.size > 0) trace("resubscribe", { subIds: [...reqsBeforeOpen.keys()] });
       scheduleHeartbeat();
     };
-    ws.onclose = (evt) => {
-      lastDisconnectAtMs = Date.now();
+    socket.onclose = (evt) => {
+      if (!current()) return;
       trace("close", { code: evt?.code, reason: evt?.reason });
+      lastClose = { code: evt?.code ?? null, reason: evt?.reason || "", at: Date.now() };
       if (stableTimer) {
         clearTimeout(stableTimer);
         stableTimer = null;
       }
       clearHeartbeat();
-      apply("CLOSE");
-      scheduleReconnect();
+      if (selector) {
+        // Закрыли мы сами (close()) — это не отказ адреса.
+        if (machine.current !== "closed") failAttempt(`closed-${evt?.code ?? "x"}`);
+        clearAttemptTimers();
+        selector.clearActive(attemptUrl);
+      }
+      apply("CLOSE"); // -> backoff (пауза и новая попытка) | down | в closed — ничего
     };
-    ws.onerror = (evt) => {
+    socket.onerror = (evt) => {
+      if (!current()) return;
       trace("error", { message: evt?.message });
+      if (selector && machine.current === "connecting") failAttempt("error");
       apply("ERROR");
     };
-    ws.onmessage = (evt) => {
+    socket.onmessage = (evt) => {
+      if (!current()) return;
+      const data = evt?.data;
+      if (typeof data !== "string" || data.length > MAX_RELAY_FRAME_CHARS) return;
+      if (!attemptGotFrame) confirmAttempt();
+      noteRelayFrame(url); // индикатор статуса: сокет жив и кадры идут (relay-activity.js)
       let msg;
       try {
-        msg = JSON.parse(evt.data);
+        msg = JSON.parse(data);
       } catch {
         return;
       }
-      // TZ-recovery-policy.md §5 — запоминаем created_at последнего EVENT по
-      // каждой подписке, ДО раздачи обработчикам: нужно только для
-      // replayActiveReqs() после следующего реконнекта этого же соединения.
-      if (msg[0] === "EVENT" && typeof msg[2]?.created_at === "number") {
-        const prev = lastEventCreatedAtBySubId.get(msg[1]);
-        if (prev === undefined || msg[2].created_at > prev) lastEventCreatedAtBySubId.set(msg[1], msg[2].created_at);
+      if (!Array.isArray(msg)) return;
+      if (probeSubId && msg[0] === "EOSE" && msg[1] === probeSubId) {
+        // Наш пустой REQ из проверки первого кадра: ответ получен, подписку закрываем.
+        probeSubId = null;
+        try {
+          socket.send(JSON.stringify(["CLOSE", msg[1]]));
+        } catch {
+          // сокет закрывается
+        }
+        return;
       }
-      onMessage?.(msg);
-      for (const handler of messageHandlers) {
-        if (handler(msg)) break;
+      try {
+        onMessage?.(msg);
+        for (const handler of messageHandlers) {
+          if (handler(msg)) break;
+        }
+      } catch {
+        // Исключение обработчика не должно покидать onmessage: следующий кадр
+        // того же сокета ещё нужен.
       }
     };
   }
 
   function send(msgArray) {
-    if (state !== "connected" && state !== "subscribed" && state !== "authenticating") {
-      throw new Error(`relay-pool: send() недоступен в состоянии "${state}"`);
+    if (!OPEN_PHASES.has(machine.current)) {
+      throw new Error(`relay-pool: send() недоступен в состоянии "${externalState()}"`);
     }
     if (msgArray[0] === "REQ") activeReqs.set(msgArray[1], msgArray);
     else if (msgArray[0] === "CLOSE") activeReqs.delete(msgArray[1]);
@@ -285,19 +488,25 @@ export function createRelayConnection(url, options = {}) {
   // ту же секунду, +1 терял бы пачку. Повтор безвреден (restart-флаг, ICE).
   function withResumedSince(req) {
     const subId = req[1];
+    // incoming-giftwrap хранится на relay и идемпотентен у получателя (I1).
+    // since по «увиденному» отрезал событие, которое обработчик не применил,
+    // до следующего полного входа. Остальные подписки не трогаем.
+    if (subId === "incoming-giftwrap") return req;
     // Этап 3 (З3.5) — предпочитаем явно подтверждённый водяной знак ОБРАБОТКИ
     // (reportProcessed), если вызывающий код его вообще репортит для этого
     // subId; иначе — прежнее поведение (водяной знак "видел", без изменений
     // для всех подписчиков, которые reportProcessed не зовут).
     const lastSeen = processedWatermarkBySubId.get(subId) ?? lastEventCreatedAtBySubId.get(subId);
-    let resumeSince;
-    if (lastSeen !== undefined) {
-      resumeSince = lastSeen;
-    } else if (lastDisconnectAtMs !== null) {
-      resumeSince = Math.floor((lastDisconnectAtMs - 10000) / 1000);
-    } else {
-      return req;
-    }
+    // Ни одного EVENT по этой подписке ещё не было: первый REQ не успел
+    // завершиться. «Обрыв − 10с» сужал и явный since (incremental-sync:
+    // свои группы, журнал файлов), и полный снимок (гранты долей и каналов,
+    // discovery, профили). Сохранённое старше 10 секунд не приезжало до
+    // нового входа. Повтор того же REQ безопасен: обработчик этих подписок
+    // идемпотентен, а kind 445/звонки в эту ветку попадают только если по
+    // ним ещё не было ни одного события — это тот же первый запрос.
+    if (lastSeen === undefined) return req;
+    const held = oldestCursorHold(subId);
+    const resumeSince = held !== undefined && held < lastSeen ? held : lastSeen;
     const [type, id, ...filters] = req;
     const patchedFilters = filters.map((f) => (typeof f?.since === "number" && f.since >= resumeSince ? f : { ...f, since: resumeSince }));
     return [type, id, ...patchedFilters];
@@ -314,41 +523,125 @@ export function createRelayConnection(url, options = {}) {
   // processedGroupEvents — не "прочитал из сокета"). Монотонно: меньший/
   // равный уже известному watermark'у не откатывает его назад (defensive —
   // redelivery/переупорядоченный батч не должен двигать знак в прошлое).
+  function noteVerified(subId, createdAt) {
+    advanceWatermark(lastEventCreatedAtBySubId, subId, createdAt);
+  }
+
   function reportProcessed(subId, createdAt) {
-    if (typeof createdAt !== "number") return;
-    const prev = processedWatermarkBySubId.get(subId);
-    if (prev === undefined || createdAt > prev) processedWatermarkBySubId.set(subId, createdAt);
+    advanceWatermark(processedWatermarkBySubId, subId, createdAt);
+  }
+
+  function oldestCursorHold(subId) {
+    const holds = cursorHoldsBySubId.get(subId);
+    if (!holds || holds.size === 0) return undefined;
+    let min = Infinity;
+    for (const createdAt of holds.values()) {
+      if (createdAt < min) min = createdAt;
+    }
+    return min === Infinity ? undefined : min;
+  }
+
+  function holdCursor(subId, eventId, createdAt) {
+    if (!eventId) return;
+    const capped = clampRelayCreatedAt(createdAt);
+    if (capped === null) return;
+    let holds = cursorHoldsBySubId.get(subId);
+    if (!holds) {
+      holds = new Map();
+      cursorHoldsBySubId.set(subId, holds);
+    }
+    holds.set(eventId, capped);
+  }
+
+  function releaseCursor(subId, eventId) {
+    const holds = cursorHoldsBySubId.get(subId);
+    if (!holds) return;
+    holds.delete(eventId);
+    if (holds.size === 0) cursorHoldsBySubId.delete(subId);
+  }
+
+  // «Связь вернулась» (online, возврат из фона, Capacitor resume — transport-resume.js): не ждать
+  // паузы переподключения (до 30 с) и следующего пульса (до 25 + 10 с). Мёртвое соединение —
+  // переподключиться сейчас и с первой паузы (сеть сменилась, старая экспонента не про неё);
+  // живое на вид — пульс сейчас: после смены сети сокет часто «зомби», сторож пульса его закроет.
+  function wake() {
+    const phase = machine.current;
+    if (phase === "idle" || phase === "closed") return "idle";
+    if (phase === "dropped" || phase === "backoff" || phase === "down") {
+      reconnectAttempt = 0;
+      trace("wake-reconnect", {});
+      apply("CONNECT"); // backoff: таймер паузы снимается при выходе
+      return "reconnect";
+    }
+    if (phase === "connecting") return "pending";
+    if (heartbeatHandler) return "pinging"; // пульс уже ждёт ответа — его сторож всё решит
+    if (heartbeatTimer) {
+      clearTimeout(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+    trace("wake-ping", {});
+    sendHeartbeat();
+    return "ping";
+  }
+
+  // Публикация не дождалась OK, а readyState всё ещё OPEN (зомби).
+  // Тот же путь, что сторож пульса: close сокета → onclose → переподключение.
+  // Намеренный close() соединения сюда не входит — тот ставит STOP и не зовёт снова.
+  function dropSocket(reason) {
+    const socket = ws;
+    if (!socket || (socket.readyState !== 0 && socket.readyState !== 1)) return false;
+    trace("publish-timeout-drop", { reason: reason || "publish-timeout" });
+    try {
+      socket.close();
+    } catch {
+      return false;
+    }
+    return true;
   }
 
   function close() {
-    intentionalClose = true;
+    apply("STOP");
     activeReqs.clear();
     lastEventCreatedAtBySubId.clear();
     processedWatermarkBySubId.clear();
-    if (reconnectTimer) {
-      clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-    }
+    cursorHoldsBySubId.clear();
+    cancelReconnect();
+    clearAttemptTimers();
+    selector?.clearActive(attemptUrl);
     if (stableTimer) {
       clearTimeout(stableTimer);
       stableTimer = null;
     }
     clearHeartbeat();
+    // Синхронный onclose (тест, часть браузеров) ещё дойдёт сюда и запишет lastClose — в closed
+    // CLOSE игнорируется; поздний асинхронный после нового connect() отсечёт current().
     ws?.close();
   }
 
   const api = {
-    getState: () => state,
+    getState: externalState,
+    // Подробная фаза автомата (idle/backoff/dropped/down/closed видны наружу как disconnected).
+    getPhase: () => machine.current,
     getUrl: () => url,
+    // Адрес, на который реально открыт (или открывается) сокет; без запасных адресов — сам url.
+    getVia: () => attemptUrl,
+    // Снимок запасных адресов для экрана диагностики; null — список не задан.
+    getCandidates: () => (selector ?? getEndpointSelector(url))?.snapshot() ?? null,
+    // Есть ли ещё непробованный адрес в текущем круге (для one-shot с автопереходом).
+    hasUntriedCandidate: () => Boolean(selector?.hasUntried(candidateCycle)),
+    getLastClose: () => lastClose,
     addMessageHandler,
     removeMessageHandler,
     connect,
     send,
+    noteVerified,
     reportProcessed,
+    holdCursor,
+    releaseCursor,
     reportAuthChallenge: () => apply("AUTH_CHALLENGE"),
+    // Поздний AUTH_OK/AUTH_FAIL (сокет уже сменился или закрыт) — без повтора REQ в мёртвый сокет.
     reportAuthOk: () => {
-      apply("AUTH_OK");
-      replayActiveReqs();
+      if (apply("AUTH_OK").kind === "transition") replayActiveReqs();
     },
     // Этап 2 (З2.5) — раньше AUTH_FAIL переводил в "connected" БЕЗ повтора
     // активных подписок: REQ, закрытый relay'ем как auth-required ДО AUTH,
@@ -358,14 +651,22 @@ export function createRelayConnection(url, options = {}) {
     // от исхода AUTH: реле, скорее всего, всё равно готово обслуживать
     // НЕ-restricted подписки, отказ AUTH не должен молчаливо хоронить их все.
     reportAuthFail: () => {
-      apply("AUTH_FAIL");
+      if (apply("AUTH_FAIL").kind !== "transition") return;
       replayActiveReqs();
       trace("auth-fail-replay", {});
     },
     reportAuthTimeout: () => apply("TIMEOUT"),
     reportSubscribed: () => apply("SUBSCRIBE_OK"),
+    wake,
+    dropSocket,
     close,
   };
+  machine = createMachine(RELAY_CONNECTION_MACHINE, {
+    context: { autoReconnect },
+    onTransition: afterTransition,
+    // Событие, запрещённое таблицей, — ошибка логики; журнал, а не исключение посреди onclose.
+    onForbidden: (msg) => trace("fsm-forbidden", { message: msg }),
+  });
   if (options.privKey) {
     addMessageHandler(createAuthHandler(api, url, options.privKey));
   }
@@ -422,6 +723,8 @@ export function createRelayPool(entries, options = {}) {
       onTrace: options.onTrace,
       heartbeatIntervalMs: options.heartbeatIntervalMs,
       heartbeatTimeoutMs: options.heartbeatTimeoutMs,
+      connectTimeoutMs: options.connectTimeoutMs,
+      endpointSelector: options.endpointSelector,
     }),
   );
 
@@ -471,13 +774,14 @@ export function createRelayPool(entries, options = {}) {
     if (type === "EVENT") {
       const subId = msg[1];
       const event = msg[2];
+      if (event == null || typeof event !== "object" || typeof event.id !== "string" || event.id.length === 0) return true;
       let seen = seenEventIds.get(subId);
       if (!seen) {
         seen = new Set();
         seenEventIds.set(subId, seen);
       }
       if (seen.has(event.id)) return true; // поглощено — не давать остальным обработчикам ЭТОГО соединения увидеть тоже
-      seen.add(event.id);
+      rememberSeen(seen, event.id);
       dispatchToPoolHandlers(msg);
       return true;
     }
@@ -511,13 +815,23 @@ export function createRelayPool(entries, options = {}) {
     if (!sentToAny) {
       throw new Error(`relay-pool: нет готового ${role}-соединения`);
     }
+    // Повторный REQ того же subId — новая подписка. Реплей после обрыва
+    // идёт через connection.send, не сюда, и второй EOSE бэклога не будит.
+    if (msgArray[0] === "REQ") seenEose.delete(msgArray[1]);
   }
 
   function connect() {
     for (const connection of connections) connection.connect();
   }
 
+  // Разбудить каждого члена пула (см. createRelayConnection.wake) — ответы по порядку entries.
+  function wake() {
+    return connections.map((connection) => connection.wake());
+  }
+
   function close() {
+    seenEventIds.clear();
+    seenEose.clear();
     for (const connection of connections) connection.close();
   }
 
@@ -525,8 +839,24 @@ export function createRelayPool(entries, options = {}) {
   // пула: событие этого subId могло прийти через ЛЮБОЕ read-соединение, каждое
   // ведёт свой независимый lastEventCreatedAtBySubId/processedWatermarkBySubId
   // (per-connection, как и раньше — П-инварианты relay-pool.js не про это).
+  function noteVerified(subId, createdAt) {
+    for (const connection of connections) connection.noteVerified(subId, createdAt);
+  }
+
   function reportProcessed(subId, createdAt) {
     for (const connection of connections) connection.reportProcessed(subId, createdAt);
+  }
+
+  function holdCursor(subId, eventId, createdAt) {
+    for (const connection of connections) connection.holdCursor(subId, eventId, createdAt);
+  }
+
+  function releaseCursor(subId, eventId) {
+    for (const connection of connections) connection.releaseCursor(subId, eventId);
+  }
+
+  function forgetSeen(subId, eventId) {
+    seenEventIds.get(subId)?.delete(eventId);
   }
 
   function getUrl() {
@@ -549,12 +879,27 @@ export function createRelayPool(entries, options = {}) {
         read: !!entry.read,
         write: !!entry.write,
         state: connections[i].getState(),
+        phase: connections[i].getPhase(),
+        lastClose: connections[i].getLastClose?.() ?? null,
+        via: connections[i].getVia?.() ?? entry.url,
+        candidates: connections[i].getCandidates?.() ?? null,
       })),
     addMessageHandler,
     removeMessageHandler,
     connect,
     send,
+    noteVerified,
     reportProcessed,
+    holdCursor,
+    releaseCursor,
+    forgetSeen,
+    wake,
+    dropWriteSockets(reason) {
+      for (let i = 0; i < entries.length; i++) {
+        if (!entries[i].write) continue;
+        connections[i].dropSocket?.(reason);
+      }
+    },
     close,
   };
 }
@@ -563,8 +908,29 @@ export function createRelayPool(entries, options = {}) {
 // этап 58): эфемерное one-shot соединение, не постоянное. connect() ->
 // дождаться "connected" реактивно (через onStateChange, БЕЗ поллинга) ->
 // publish(event) -> close() сразу после ответа, успешного или нет.
+// Запасные адреса для one-shot: сокет закрылся до подключения, а непробованный адрес остался —
+// пробуем следующий в том же вызове (общий срок растёт на время ожидания рукопожатия).
+function oneShotBudgetMs(url, timeoutMs, options) {
+  const sel = options.endpointSelector !== undefined ? options.endpointSelector : getEndpointSelector(url);
+  if (!sel) return timeoutMs;
+  return timeoutMs + Math.min(sel.candidateCount() - 1, 2) * (options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS);
+}
+
+function retryNextCandidate(connection, state, isSettled) {
+  if (state !== "disconnected" || isSettled() || !connection.hasUntriedCandidate()) return;
+  // Из onStateChange нельзя заново входить в автомат посреди перехода.
+  setTimeout(() => {
+    if (isSettled()) return;
+    try {
+      connection.connect();
+    } catch {
+      // уже подключается/закрыт
+    }
+  }, 0);
+}
+
 export function publishToRelay(url, event, options = {}) {
-  const timeoutMs = options.timeoutMs ?? 8000;
+  const timeoutMs = oneShotBudgetMs(url, options.timeoutMs ?? 8000, options);
 
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -574,7 +940,10 @@ export function publishToRelay(url, event, options = {}) {
       WebSocketImpl: options.WebSocketImpl,
       autoReconnect: false,
       heartbeatIntervalMs: 0, // эфемерное соединение, закрывается раньше первого heartbeat
+      connectTimeoutMs: options.connectTimeoutMs,
+      endpointSelector: options.endpointSelector,
       onStateChange: (state) => {
+        retryNextCandidate(connection, state, () => settled);
         if (settled || state !== "connected") return;
         settled = true;
         clearTimeout(timer);
@@ -614,7 +983,7 @@ export function publishToRelay(url, event, options = {}) {
 // Пустой массив — валидный исход ("ничего не нашлось"), отличим от таймаута
 // подключения (reject) — вызывающая сторона обязана различать эти два случая.
 export function fetchFromRelay(url, filters, options = {}) {
-  const timeoutMs = options.timeoutMs ?? 8000;
+  const timeoutMs = oneShotBudgetMs(url, options.timeoutMs ?? 8000, options);
 
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -625,7 +994,10 @@ export function fetchFromRelay(url, filters, options = {}) {
       WebSocketImpl: options.WebSocketImpl,
       autoReconnect: false,
       heartbeatIntervalMs: 0, // эфемерное соединение, закрывается раньше первого heartbeat
+      connectTimeoutMs: options.connectTimeoutMs,
+      endpointSelector: options.endpointSelector,
       onStateChange: (state) => {
+        retryNextCandidate(connection, state, () => settled);
         if (settled || state !== "connected") return;
         const subId = "fetch-" + Math.random().toString(36).slice(2);
         connection.addMessageHandler((msg) => {

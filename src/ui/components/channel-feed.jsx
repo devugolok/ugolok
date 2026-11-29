@@ -1,11 +1,14 @@
-import { useState } from "preact/hooks";
-import { t } from "../signals/i18n.js";
+import { useEffect } from "preact/hooks";
+import { t, tPlural } from "../signals/i18n.js";
 import { openChannelPost } from "../signals/place.js";
 import { groupByDay } from "../group-by-day.js";
 import ChannelAvatarThumb from "./channel-avatar-thumb.jsx";
 import { PostComposer } from "./channel-shared.jsx";
 import FeedItem from "./feed-item.jsx";
 import IconPencil from "../icons/pencil.jsx";
+import IconCross from "../icons/cross.jsx";
+import IconShield from "../icons/shield.jsx";
+import IconGear from "../icons/gear.jsx";
 import { formatDateTime } from "./post-card.jsx";
 
 function kickerLabel(role) {
@@ -19,15 +22,78 @@ function kickerLabel(role) {
 // channel.jsx раскладывает по слотам Screen — шапка больше не уезжает при
 // прокрутке, не съедает первый экран на телефоне.
 export function ChannelLead({ channelRow }) {
-	return <ChannelAvatarThumb channel={channelRow} small />;
+	return <ChannelAvatarThumb channel={channelRow} size="l" />;
 }
 
-export function ChannelSubtitle({ channelRow }) {
+export function ChannelSubtitle({ channelRow, subscriberCount }) {
 	return (
-		<p class="ch-kicker truncate" style={{ "--lines": "1" }}>
-			{kickerLabel(channelRow.role)}
-			{channelRow.updatedAt ? ` · ${t("channel.updatedLabel", { date: formatDateTime(channelRow.updatedAt) })}` : ""}
-		</p>
+		<div class="row ch-sub" style={{ "--gap": "var(--space-2xs)", "--align": "baseline" }}>
+			<p class="t-hint truncate grow" style={{ "--lines": "1" }}>
+				{kickerLabel(channelRow.role)}
+				{typeof subscriberCount === "number" ? ` · ${tPlural("channel.subscribersCount", subscriberCount)}` : ""}
+				{channelRow.updatedAt ? ` · ${t("channel.updatedLabel", { date: formatDateTime(channelRow.updatedAt) })}` : ""}
+			</p>
+		</div>
+	);
+}
+
+export function ChannelDetails({ channelRow, subscriberCount, isOwner, isSubscriber, subscribeBusy, onClose, onModeration, onSettings, onUnsubscribe }) {
+	const name = channelRow.name || t("channels.card.untitled");
+	useEffect(() => {
+		function onKey(e) {
+			if (e.key === "Escape") onClose();
+		}
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [onClose]);
+	return (
+		<div class="modal-backdrop" role="dialog" aria-modal="true" aria-label={t("channel.detailsAria", { name })} onClick={onClose}>
+			<div class="modal-card channel-details" onClick={(e) => e.stopPropagation()}>
+				<button type="button" class="icon-btn channel-details__close" aria-label={t("common.close")} onClick={onClose}>
+					<IconCross />
+				</button>
+				<div class="channel-details__avatar">
+					<ChannelAvatarThumb channel={channelRow} />
+				</div>
+				<h2 class="channel-details__name">{name}</h2>
+				<p class="t-hint">
+					{kickerLabel(channelRow.role)}
+					{typeof subscriberCount === "number" ? ` · ${tPlural("channel.subscribersCount", subscriberCount)}` : ""}
+					{channelRow.updatedAt ? ` · ${t("channel.updatedLabel", { date: formatDateTime(channelRow.updatedAt) })}` : ""}
+				</p>
+				{channelRow.description && (
+					<>
+						<p class="channel-details__label">{t("channels.create.descriptionLabel")}</p>
+						<p class="channel-details__text">{channelRow.description}</p>
+					</>
+				)}
+				{channelRow.rules && (
+					<>
+						<p class="channel-details__label">{t("channels.create.rulesLabel")}</p>
+						<p class="channel-details__text">{channelRow.rules}</p>
+					</>
+				)}
+				{(isOwner || isSubscriber) && (
+					<div class="modal-card__actions">
+						{isOwner && (
+							<button type="button" class="btn btn--secondary" onClick={onModeration}>
+								<IconShield /> {t("channel.tabs.moderation")}
+							</button>
+						)}
+						{isOwner && (
+							<button type="button" class="btn btn--secondary" onClick={onSettings}>
+								<IconGear /> {t("channel.tabs.settings")}
+							</button>
+						)}
+						{isSubscriber && (
+							<button type="button" class="btn btn--secondary" disabled={subscribeBusy} onClick={onUnsubscribe}>
+								{t("channels.card.unsubscribeButton")}
+							</button>
+						)}
+					</div>
+				)}
+			</div>
+		</div>
 	);
 }
 
@@ -36,30 +102,21 @@ export function ChannelSubtitle({ channelRow }) {
 // на document) и перекрывала первый пост. Раскрытие ничего не перекрывает,
 // живёт в закреплённой шапке и не требует ни одного слушателя.
 export function ChannelAbout({ channelRow }) {
-	const [open, setOpen] = useState(false);
-	if (!channelRow.description && !channelRow.rules) return null;
 	return (
-		<div class="stack" style={{ "--gap": "var(--space-2xs)" }}>
-			<button type="button" class="ch-about-toggle self-start" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-				{t("channel.aboutToggle")}
-			</button>
-			{open && (
-				<dl class="ch-about box stack" style={{ "--gap": "var(--space-s)", "--pad": "var(--space-s)" }}>
-					{channelRow.description && (
-						<div class="stack" style={{ "--gap": "var(--space-3xs)" }}>
-							<dt>{t("channels.create.descriptionLabel")}</dt>
-							<dd>{channelRow.description}</dd>
-						</div>
-					)}
-					{channelRow.rules && (
-						<div class="stack" style={{ "--gap": "var(--space-3xs)" }}>
-							<dt>{t("channels.create.rulesLabel")}</dt>
-							<dd>{channelRow.rules}</dd>
-						</div>
-					)}
-				</dl>
+		<dl class="ch-about box stack" style={{ "--gap": "var(--space-s)", "--pad": "var(--space-s)" }}>
+			{channelRow.description && (
+				<div class="stack" style={{ "--gap": "var(--space-3xs)" }}>
+					<dt>{t("channels.create.descriptionLabel")}</dt>
+					<dd>{channelRow.description}</dd>
+				</div>
 			)}
-		</div>
+			{channelRow.rules && (
+				<div class="stack" style={{ "--gap": "var(--space-3xs)" }}>
+					<dt>{t("channels.create.rulesLabel")}</dt>
+					<dd>{channelRow.rules}</dd>
+				</div>
+			)}
+		</dl>
 	);
 }
 
@@ -87,7 +144,7 @@ export function ChannelPostsTab({
 	return (
 		<section role="tabpanel" class="stack" style={{ "--gap": "var(--space-s)" }}>
 			<div class="ch-toolbar">
-				<span class="ch-stats">{t("channel.sortNewestFirst")}</span>
+				<span class="ch-stats t-hint">{t("channel.sortNewestFirst")}</span>
 			</div>
 			{isOwner && composerOpen && (
 				<PostComposer
@@ -104,16 +161,16 @@ export function ChannelPostsTab({
 				/>
 			)}
 			{hasMore && (
-				<button type="button" onClick={onLoadMore}>
+				<button class="btn btn--secondary" type="button" onClick={onLoadMore}>
 					{t("channel.loadOlderButton")}
 				</button>
 			)}
 			{posts.length === 0 ? (
-				<div class="empty stack" style={{ "--gap": "var(--space-2xs)", "--align": "center" }}>
-					<h2>{t("channel.emptyPostsTitle")}</h2>
-					<p>{isOwner ? t("channel.emptyPostsOwnerHint") : t("channel.emptyPostsGuestHint")}</p>
+				<div class="empty">
+					<h2 class="t-title">{t("channel.emptyPostsTitle")}</h2>
+					<p class="t-hint">{isOwner ? t("channel.emptyPostsOwnerHint") : t("channel.emptyPostsGuestHint")}</p>
 					{isOwner && (
-						<button type="button" class="btn--primary" onClick={onOpenComposer}>
+						<button type="button" class="btn btn--primary" onClick={onOpenComposer}>
 							<IconPencil /> {t("channel.writePostButton")}
 						</button>
 					)}
@@ -121,7 +178,9 @@ export function ChannelPostsTab({
 			) : (
 				<div class="stack" style={{ "--gap": "var(--space-m)" }}>
 					{groupByDay([...posts].reverse()).map(({ key, dayLabel, items }) => (
-						<section key={key} class="stack" style={{ "--gap": "0" }}>
+						// Серия правок 5 — посты стали карточками с рамкой, без зазора
+						// соседние слипались в одну полосу.
+						<section key={key} class="stack" style={{ "--gap": "var(--space-xs)" }}>
 							<h2 class="day-sep bar" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
 								{dayLabel}
 							</h2>

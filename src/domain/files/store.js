@@ -17,6 +17,7 @@
 import { db } from "../../core/store/database.js";
 import { chacha20poly1305 } from "@noble/ciphers/chacha.js";
 import { rebuildIndexes } from "./tree.js";
+import { carriedTimes, validTime } from "./node-times.js";
 import { toEncryptedRow, fromEncryptedRow } from "../../core/store/encrypted-table.js";
 import {
 	FILES_SHARES_PLAINTEXT_FIELDS,
@@ -42,6 +43,7 @@ function nodeToRow(ownerPubkey, node) {
 		originDeviceId: node.origin.label.deviceId,
 		purged: node.purged,
 		mime: node.mime,
+		...carriedTimes(node),
 	};
 }
 
@@ -55,6 +57,7 @@ function rowToNode(row) {
 		origin: { value: row.originValue, label: { counter: row.originCounter, deviceId: row.originDeviceId } },
 		purged: row.purged,
 		mime: row.mime ?? null,
+		...carriedTimes(row),
 	};
 }
 
@@ -180,8 +183,17 @@ export async function getAllShareKeys(ownerPubkey, nodeId, dbKey) {
 
 // НЕ шифруется (тот же прецедент, что channelReaders — "голые" pubkey-
 // списки не Tier-чувствительны, этап 39/table-fields.js).
-export async function addShareGrantee(ownerPubkey, nodeId, granteePubkey) {
-	await db.table("files_shareGrantees").put({ ownerPubkey, nodeId, granteePubkey });
+// sharedAt (мс, необязательно) — когда выдан доступ; у строк до 2026-10-21 его нет.
+// Повторный share() тому же читателю сюда не доходит (newReaders), дата не затирается.
+export async function addShareGrantee(ownerPubkey, nodeId, granteePubkey, sharedAt = null) {
+	const at = validTime(sharedAt);
+	await db.table("files_shareGrantees").put({ ownerPubkey, nodeId, granteePubkey, ...(at !== null ? { sharedAt: at } : {}) });
+}
+
+// [{pubkey, sharedAt|null}] — для «Я делюсь» / листа «Доступ».
+export async function listShareGranteeRows(ownerPubkey, nodeId) {
+	const rows = await db.table("files_shareGrantees").where("[ownerPubkey+nodeId]").equals([ownerPubkey, nodeId]).toArray();
+	return rows.map((r) => ({ pubkey: r.granteePubkey, sharedAt: validTime(r.sharedAt) }));
 }
 
 export async function removeShareGrantee(ownerPubkey, nodeId, granteePubkey) {
@@ -211,8 +223,11 @@ export async function loadGrantsIndex(ownerPubkey) {
 // Сторона ПОЛУЧАТЕЛЯ (CONTRACTS.md/DESIGN.md, этап 53 И6, задача 6.3) —
 // ownerPubkey ниже означает получателя, nodeId — узел-ссылку В ЕГО дереве
 // (не путать с rootId — узлом в состоянии владельца доли).
-export async function saveMount(ownerPubkey, nodeId, ownerOfShare, rootId, currentVersion, dbKey) {
-	await db.table("files_mounts").put(toEncryptedRow({ ownerPubkey, nodeId, owner: ownerOfShare, rootId, currentVersion }, FILES_MOUNTS_PLAINTEXT_FIELDS, dbKey));
+// sharedAt (мс) — когда получен доступ (created_at гранта). Едет в шифрованной части
+// строки; у старых строк поля нет — «Полученные» тогда дату не показывают.
+export async function saveMount(ownerPubkey, nodeId, ownerOfShare, rootId, currentVersion, dbKey, sharedAt = null) {
+	const at = validTime(sharedAt);
+	await db.table("files_mounts").put(toEncryptedRow({ ownerPubkey, nodeId, owner: ownerOfShare, rootId, currentVersion, ...(at !== null ? { sharedAt: at } : {}) }, FILES_MOUNTS_PLAINTEXT_FIELDS, dbKey));
 }
 
 export async function loadMount(ownerPubkey, nodeId, dbKey) {
@@ -230,6 +245,20 @@ export async function deleteMount(ownerPubkey, nodeId) {
 export async function listMounts(ownerPubkey, dbKey) {
 	const rows = await db.table("files_mounts").where("ownerPubkey").equals(ownerPubkey).toArray();
 	return rows.map((row) => fromEncryptedRow(row, dbKey));
+}
+
+// До какой версии включительно доступ к этой доле отозван. 0 — отзыва не было.
+// Переживает перезапуск: старый грант на relay иначе снова создаст папку.
+export async function shareRevokedThrough(ownerPubkey, shareOwner, rootId) {
+	const row = await db.table("files_shareRevocations").get([ownerPubkey, shareOwner, rootId]);
+	return row?.revokedThrough ?? 0;
+}
+
+export async function rememberShareRevocation(ownerPubkey, shareOwner, rootId, version) {
+	const prev = await shareRevokedThrough(ownerPubkey, shareOwner, rootId);
+	const revokedThrough = Math.max(prev, version);
+	await db.table("files_shareRevocations").put({ ownerPubkey, shareOwner, rootId, revokedThrough });
+	return revokedThrough;
 }
 
 export async function saveMountKey(ownerPubkey, nodeId, version, subtreeKeyHex, dbKey) {

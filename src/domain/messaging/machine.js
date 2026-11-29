@@ -6,7 +6,9 @@ import { transition } from '../../core/fsm/machine.js';
 // И3/И4). ESTABLISHED — момент, когда drainPendingOutgoingMessages реально
 // начинает шифровать и публиковать это сообщение.
 export const MESSAGE_TRANSITIONS = {
-  queued: { ESTABLISHED: 'sending' },
+  // FAIL — установление чата упало не из-за ожидания собеседника (ключ, реле).
+  // Строка не должна оставаться queued: плашка «ждём» от этого и рисуется.
+  queued: { ESTABLISHED: 'sending', FAIL: 'failed' },
   created: { SEND: 'sending' },
   sending: { ACK: 'sent', FAIL: 'failed' },
   sent: { READ: 'read' },

@@ -1,5 +1,7 @@
 import { useState } from "preact/hooks";
 import { decryptPrivateKey } from "../../core/crypto/keystore.js";
+import { getPlatform } from "../../platform/index.js";
+import { setCallUnlockDeclined } from "../../domain/auth/call-unlock.js";
 import { deleteAccountEverywhere } from "../../domain/identity/account-deletion.js";
 import { lock } from "../signals/auth.js";
 import { publish } from "../signals/transport.js";
@@ -53,6 +55,8 @@ export default function DeleteAccountPanel({ ownerPubkey, login, privKey, dbKey 
 		}
 		try {
 			await deleteAccountEverywhere(ownerPubkey, privKey, dbKey, login, publish, uploadTarget());
+			await getPlatform().callVault.clear(ownerPubkey).catch(() => {});
+			setCallUnlockDeclined(ownerPubkey, false);
 			lock();
 		} catch (err) {
 			setError(errorMessage(err));
@@ -62,7 +66,7 @@ export default function DeleteAccountPanel({ ownerPubkey, login, privKey, dbKey 
 
 	if (!open) {
 		return (
-			<button type="button" class="btn--ghost btn--danger" onClick={handleOpen}>
+			<button type="button" class="btn btn--danger" onClick={handleOpen}>
 				{t("settings.deleteAccount.openButton")}
 			</button>
 		);
@@ -87,10 +91,10 @@ export default function DeleteAccountPanel({ ownerPubkey, login, privKey, dbKey 
 				</p>
 			)}
 			<div class="row" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
-				<button type="submit" class="btn--ghost btn--danger" disabled={busy}>
+				<button type="submit" class="btn btn--danger-solid" disabled={busy}>
 					{busy ? t("settings.deleteAccount.deletingButton") : t("settings.deleteAccount.deletePermanentlyButton")}
 				</button>
-				<button type="button" class="btn--ghost" onClick={handleCancel} disabled={busy}>
+				<button type="button" class="btn btn--secondary" onClick={handleCancel} disabled={busy}>
 					{t("common.cancel")}
 				</button>
 			</div>

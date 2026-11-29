@@ -64,15 +64,31 @@ function serverHint(serverUrl) {
 	return servers.length > 0 ? { servers } : {};
 }
 
-async function withPreview(descriptor, input, serverUrl, privateKey, options, journalCtx) {
+// Генерация превью стартует ДО заливки оригинала и идёт параллельно с ней
+// (живой замер 2026-10-20: кадр видео снимался ~10 с ПОСЛЕ 30-секундного PUT).
+// Ошибка генерации не всплывает и не срывает заливку — null = "без превью".
+function stripPreviewOptions(options) {
+	const { generatePreview: _g, ...rest } = options;
+	return rest;
+}
+
+function startPreview(input, options) {
 	const generate = options.generatePreview ?? generateAttachmentPreview;
+	try {
+		return Promise.resolve(generate(input)).catch(() => null);
+	} catch {
+		return Promise.resolve(null);
+	}
+}
+
+async function withPreview(descriptor, previewPromise, serverUrl, privateKey, options, journalCtx) {
 	// fileKey/generatePreview НЕ пробрасываются в putStream превью: fileKey —
 	// оверрайд оригинала (share.js-подобные сценарии), превью ОБЯЗАНО получить
 	// СВОЙ случайный ключ, не унаследованный (иначе превью и оригинал делили бы
 	// пару ключ/nonce на чанк 0 — та же дыра, что проверялась в §9.1).
 	const { fileKey: _origFileKeyOverride, generatePreview: _unused, ...putOptions } = options;
 	try {
-		const preview = await generate(input);
+		const preview = await previewPromise;
 		if (!preview) return descriptor;
 		const { manifestDigest: previewDigest, fileKey: previewFileKey, blobs: previewBlobs } = await putStream(preview.bytes, {
 			name: "preview.jpg",
@@ -102,11 +118,12 @@ async function withPreview(descriptor, input, serverUrl, privateKey, options, jo
 // остаются eager whole-file чтением, attachment-view.jsx не меняет UX).
 export async function uploadMessageAttachment(serverUrl, fileBytes, { mime, name }, privateKey, options = {}) {
 	validateAttachment({ mime, size: fileBytes.length });
-	const { manifestDigest, fileKey, size, blobs } = await putStream(fileBytes, { name, mime, serverUrl, privateKey, ...options });
+	const previewPromise = startPreview({ bytes: fileBytes, mime }, options);
+	const { manifestDigest, fileKey, size, blobs } = await putStream(fileBytes, { name, mime, serverUrl, privateKey, ...stripPreviewOptions(options) });
 	const descriptor = { type: attachmentTypeFromMime(mime), manifestDigest, fileKey: base64FromBytes(fileKey), mime, size, name, ...serverHint(serverUrl) };
 	const journalCtx = { name, serverUrl, group: options.journal?.group ?? newGroupId() };
 	await journalBlobs(options.journal, blobs, {}, journalCtx);
-	return withPreview(descriptor, { bytes: fileBytes, mime }, serverUrl, privateKey, options, journalCtx);
+	return withPreview(descriptor, previewPromise, serverUrl, privateKey, options, journalCtx);
 }
 
 // Этап C медиа-подсистемы — тот же путь "с диска", но file — File|Blob, не
@@ -117,20 +134,20 @@ export async function uploadMessageAttachment(serverUrl, fileBytes, { mime, name
 // профиля продолжают idти через uploadMessageAttachment — там bytes уже в
 // руках вызывающей стороны, streaming для них не даёт выигрыша).
 //
-// MEDIA-PERF-TZ-5.md §3 — превью картинки требует ПОЛНЫЕ байты в памяти (canvas
-// не умеет по частям); для картинок это file.arrayBuffer() ВТОРЫМ чтением
-// (putFileStreaming уже читал файл срезами для шифрования, не держит целиком) —
-// осознанная цена (контракт §3 "Стоимость... принимаем осознанно"), картинки
-// малы. Видео превью НЕ требует чтения файла целиком — extractVideoPosterCapture
-// сам семплит один кадр через <video>+object-URL.
+// Превью ни картинки, ни видео не читает файл целиком в память JS: картинку
+// декодирует createImageBitmap(File), кадр видео снимает <video> по object-URL
+// (extractVideoPosterCapture).
 export async function uploadMessageAttachmentStreaming(serverUrl, file, { mime, name }, privateKey, options = {}) {
 	validateAttachment({ mime, size: file.size });
-	const { manifestDigest, fileKey, size, blobs } = await putFileStreaming(file, { name, mime, serverUrl, privateKey, ...options });
+	// Превью картинки декодируется прямо из File (createImageBitmap(Blob)) —
+	// раньше здесь был file.arrayBuffer(): второе полное чтение файла параллельно
+	// с шифрованием.
+	const previewPromise = startPreview({ file, mime }, options);
+	const { manifestDigest, fileKey, size, blobs } = await putFileStreaming(file, { name, mime, serverUrl, privateKey, ...stripPreviewOptions(options) });
 	const descriptor = { type: attachmentTypeFromMime(mime), manifestDigest, fileKey: base64FromBytes(fileKey), mime, size, name, ...serverHint(serverUrl) };
 	const journalCtx = { name, serverUrl, group: options.journal?.group ?? newGroupId() };
 	await journalBlobs(options.journal, blobs, {}, journalCtx);
-	const bytes = typeof mime === "string" && mime.startsWith("image/") ? new Uint8Array(await file.arrayBuffer()) : undefined;
-	return withPreview(descriptor, { bytes, file, mime }, serverUrl, privateKey, options, journalCtx);
+	return withPreview(descriptor, previewPromise, serverUrl, privateKey, options, journalCtx);
 }
 
 // Путь "из хранилища" (chat.jsx, 7.3, переделка этого прохода) — БЕЗ СЕТИ.

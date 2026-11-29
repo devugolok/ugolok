@@ -7,6 +7,7 @@ import { getQuotaSnapshot, refreshQuota } from "../signals/quota.js";
 import { checkBatch, isRefusalError } from "../../domain/uploads/quota.js";
 import { extractVideoPoster } from "../media/extract-video-poster.js";
 import { uploadTarget } from "../../domain/files/servers.js";
+import { createUploadProgressModel } from "../../domain/uploads/upload-progress-model.js";
 
 
 function schedulePosters(items, setState) {
@@ -69,11 +70,12 @@ export function useAttachmentTray({ maxItems }) {
 				}
 			}
 
-			// Долевой прогресс по байтам (0..1) — для строки «Загрузка вложения…» в композере.
-			// Шифрование ≈ 40% времени файла, отправка ≈ 55%, манифест — остаток.
-			const totalBytes = uploads.reduce((sum, j) => sum + (j.file?.size ?? 0), 0) || 1;
-			let doneBytes = 0;
-			if (uploads.length > 0) onBytes?.(0, { doneBytes: 0, totalBytes });
+			// Долевой прогресс (0..1) + фаза для подписи «Подготовка…» / «Отправка X / Y».
+			// Вес фаз — по замеренной скорости (domain/uploads/upload-progress-model.js),
+			// а не фиксированные 40/55%; доля только растёт.
+			const progress = createUploadProgressModel(uploads.map((j) => j.file?.size ?? 0));
+			const emit = (snap) => onBytes?.(snap.fraction, { doneBytes: snap.sentBytes, totalBytes: snap.totalBytes, phase: snap.phase, prepFraction: snap.prepFraction });
+			if (uploads.length > 0) emit(progress.snapshot());
 
 			let stopped = false;
 			for (let i = 0; i < jobs.length; i++) {
@@ -89,16 +91,14 @@ export function useAttachmentTray({ maxItems }) {
 						// Новых байтов нет — журнал лишь дополняет «куда отправлено» у уже залитой группы.
 						if (journal?.target) await addTargetToGroupOf(job.manifestDigest, journal.target);
 					} else {
-						const jobSize = job.file.size || 0;
-						const onProgress = onBytes
-							? (p) => {
-									const within = p.phase === "encrypt" ? 0.4 * (p.chunksDone / (p.chunksTotal || 1)) : p.phase === "upload" ? 0.4 + 0.55 * (p.bytesSent / (p.bytesTotal || 1)) : 0.97;
-									onBytes(Math.min(1, (doneBytes + within * jobSize) / totalBytes), { doneBytes: Math.min(totalBytes, doneBytes + within * jobSize), totalBytes });
-								}
-							: undefined;
-						descriptor = await uploadMessageAttachmentStreaming(uploadTarget(), job.file, { mime: job.mime, name: job.name }, privKey, { signal, journal, onProgress });
-						doneBytes += jobSize;
-						onBytes?.(Math.min(1, doneBytes / totalBytes), { doneBytes: Math.min(totalBytes, doneBytes), totalBytes });
+						const uploadIndex = uploads.indexOf(job);
+						const onProgress = onBytes ? (p) => emit(progress.update(uploadIndex, p)) : undefined;
+						try {
+							descriptor = await uploadMessageAttachmentStreaming(uploadTarget(), job.file, { mime: job.mime, name: job.name }, privKey, { signal, journal, onProgress });
+						} finally {
+							// И при ошибке: файл больше не «в работе», полоса не должна на нём застрять.
+							emit(progress.done(uploadIndex));
+						}
 					}
 					if (job.isImage) descriptor.position = job.position;
 					if (job.layout) descriptor.layout = job.layout;

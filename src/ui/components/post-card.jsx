@@ -11,13 +11,17 @@ import IconCalendarX from "../icons/calendar-x.jsx";
 import IconArchive from "../icons/archive.jsx";
 import IconEyeSlash from "../icons/eye-slash.jsx";
 import { t, tPlural, currentLocale } from "../signals/i18n.js";
+import { formatInLocalZone } from "../format-clock.js";
 import { toPreviewText } from "../../core/markdown/preview.js";
 import MarkdownView from "./markdown-view.jsx";
-import MediaButtons from "./media/media-buttons.jsx";
+import MediaSlices from "./media/media-slices.jsx";
 import { kindOf, attachmentPlacement } from "../../domain/content/record-kind.js";
+import { splitInlineAttachments } from "../../core/markdown/attachment-ref.js";
+import { useMemo } from "preact/hooks";
 
 function formatDateTime(unixSeconds) {
-	return new Date(unixSeconds * 1000).toLocaleString(currentLocale.value, { dateStyle: "short", timeStyle: "short" });
+	if (typeof unixSeconds !== "number" || !Number.isFinite(unixSeconds)) return "";
+	return formatInLocalZone(unixSeconds * 1000, currentLocale.value, { dateStyle: "short", timeStyle: "short" });
 }
 
 // Редизайн интерфейса, этап 2 (CONTRACTS.md) — "до 3 сентября": день+месяц,
@@ -39,9 +43,9 @@ export function DueChip({ post }) {
 	const nowSeconds = Math.floor(Date.now() / 1000);
 	if (post.dueAt < nowSeconds) {
 		const daysLate = Math.max(1, Math.ceil((nowSeconds - post.dueAt) / DAY_SECONDS));
-		return <span class="rec-chip rec-chip--late">{t("postCard.overdueChip", { count: tPlural("postCard.overdueDays", daysLate) })}</span>;
+		return <span class="chip chip--bad">{t("postCard.overdueChip", { count: tPlural("postCard.overdueDays", daysLate) })}</span>;
 	}
-	return <span class="rec-chip rec-chip--due">{t("postCard.dueChip", { date: formatDueDate(post.dueAt) })}</span>;
+	return <span class="chip chip--warn">{t("postCard.dueChip", { date: formatDueDate(post.dueAt) })}</span>;
 }
 
 // Карточка записи ленты канала — REDESIGN-SPEC.md, этап 2: тип выводится
@@ -55,10 +59,10 @@ export function DueChip({ post }) {
 // creatorPubkey канала (receivePost, post.js — адверсарная проверка
 // event.pubkey !== channelRow.creatorPubkey), показывать его на каждой
 // карточке одного и того же канала избыточно. Было — .post__ava/
-// .post__ava-fallback/.post__author (custom.css) — теперь мёртвый CSS,
+// .post__ava-fallback/.post__author (бывший custom.css) — теперь мёртвый CSS,
 // см. PROCESS-DOCS/REDESIGN-NOTES.md (правило "не рефакторить попутно").
 export default function PostCard({
-	post,
+	post: fullPost,
 	isOwner,
 	onArchive,
 	onUnpublish,
@@ -74,6 +78,10 @@ export default function PostCard({
 	onSetDue,
 	onClearDue,
 }) {
+	// Картинки, показанные внутри текста (![..](att:…)), второй раз под текстом не показываются.
+	const { inline, rest } = useMemo(() => splitInlineAttachments(fullPost.text, fullPost.attachments), [fullPost.text, fullPost.attachments]);
+	const post = inline.length > 0 ? { ...fullPost, attachments: rest } : fullPost;
+	const renderInline = (a) => <AttachmentView attachment={a} onOpen={onOpenAttachment} origin={{ kind: "post", id: post.id }} />;
 	const kind = kindOf(post);
 	const placement = attachmentPlacement(post);
 	const gutterAttachment = placement === "gutter" ? post.attachments[0] : null;
@@ -83,8 +91,8 @@ export default function PostCard({
 	return (
 		<article class="rec">
 			<div class="rec__gutter">
-				<span class="rec__kind">{t(`recordKind.${kind}`)}</span>
-				<span class="rec__time">{formatDateTime(post.createdAt)}</span>
+				<span class="t-overline">{t(`recordKind.${kind}`)}</span>
+				<span class="rec__time t-meta">{formatDateTime(post.createdAt)}</span>
 				{gutterAttachment && <AttachmentView attachment={gutterAttachment} onOpen={onOpenAttachment} />}
 			</div>
 			<div class="rec__body">
@@ -92,7 +100,7 @@ export default function PostCard({
 					<label class="task">
 						<input type="checkbox" checked={post.done === true} onChange={(e) => onToggleDone(e.currentTarget.checked)} />
 						<span class="rec__text">
-							<MarkdownView source={post.text} profile="rich" />
+							<MarkdownView source={post.text} profile="rich" attachments={inline} renderAttachment={renderInline} />
 						</span>
 					</label>
 				) : kind === "collection" ? (
@@ -101,7 +109,7 @@ export default function PostCard({
 					<>
 						{above && <AttachmentView attachment={above} onOpen={onOpenAttachment} origin={{ kind: "post", id: post.id }} />}
 						<div class="rec__text">
-							<MarkdownView source={post.text} profile="rich" />
+							<MarkdownView source={post.text} profile="rich" attachments={inline} renderAttachment={renderInline} />
 						</div>
 					</>
 				)}
@@ -128,7 +136,7 @@ export default function PostCard({
 					<div class="rec-chips">
 						<DueChip post={post} />
 						{post.tags.map((tag) => (
-							<span class="rec-chip rec-chip--tag" key={tag}>
+							<span class="chip chip--outline" key={tag}>
 								{tag}
 							</span>
 						))}
@@ -137,13 +145,13 @@ export default function PostCard({
 
 				<footer class="rec__foot">
 					{post.status === "archived" && <span>{t("postCard.archivedLabel")}</span>}
-					<button type="button" class="btn--ghost" onClick={onOpenComments}>
+					<button type="button" class="btn btn--secondary" onClick={onOpenComments}>
 						<IconChatBubble /> {t("postCard.commentsButton", { count: commentCount })}
 					</button>
 					{/* Этап E, E3 — mediaCounts посчитан ОДНИМ сканом на всю ленту
 					    (mediaClassesByPost, channel.jsx's refresh), не здесь — карточка
 					    только читает готовое значение по своему post.id, Θ(1). */}
-					<MediaButtons counts={mediaCounts} onOpen={onOpenMediaClass} />
+					<MediaSlices counts={mediaCounts} onOpen={onOpenMediaClass} />
 					<span class="grow" />
 					{isOwner && (
 						<ActionsMenu label={t("postCard.actionsAria", { excerpt: toPreviewText(post.text, { profile: "rich", maxLength: 40 }) || t("postCard.noTextFallback") })}>

@@ -56,3 +56,7 @@ _Актуально на 2026-09-05, описывает окружения local
 7. DNS и публичный TLS — отдельная работа, не часть текущего этапа.
 
 Self-hosted остров настраивает свои домены/IP через `config.json` / UI, не через пересборку официального `index.html`.
+
+## Подписанный конфиг и запасные адреса
+
+Для `test` и `prod` рядом с `config.json` может лежать `config.signed.json` (шаблоны — `deploy/config.test.json`, `deploy/config.prod.json`, подписанные — `deploy/config.<env>.signed.json`, audience = хост). Пока владелец не завёл настоящие ключи (`deploy/config-keys.json`), подписанный слой выключен. Запасной порт relay (`:8443`) и заголовки для `config.signed.json` — примеры в `deploy/caddy/*.example`, на серверах не применены. Подробно: `docs/config.md`.

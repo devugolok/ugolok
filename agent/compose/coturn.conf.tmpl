@@ -37,7 +37,9 @@ no-tlsv1
 no-tlsv1_1
 
 # user-quota ≥ 2 · (MAX_VOICE_PARTICIPANTS − 1) · (1 + ожидаемые рестарты)
-# MAX_VOICE=7, ожидаемые рестарты=3 → 2·6·4=48.
-# total-quota = user-quota × MAX_VOICE × комнат (3) = 1008.
-user-quota=48
-total-quota=1008
+# MAX_VOICE=7, ожидаемые рестарты=3 → 2·6·4=48 — расчётный минимум.
+# Как на проде с 2026-10-22 (deploy/island/coturn.conf.example): user-quota=200 — запас
+# на несколько устройств/вкладок и висящие refresh; total-quota=2000 — ~10 полных комнат.
+# На хосте: ufw allow 49152:65535/udp и буферы UDP (см. шапку coturn.conf.example).
+user-quota=200
+total-quota=2000

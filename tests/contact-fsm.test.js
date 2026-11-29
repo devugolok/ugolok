@@ -44,7 +44,7 @@ test("happy receiver: NONE -> REMOTE_REQUEST -> INCOMING_PENDING -> USER_ACCEPT 
 	let s = none(ALICE);
 	let r = reduce(s, { type: "REMOTE_REQUEST", peer: ALICE, greeting: "хай", createdAt: 500 });
 	assert.equal(r.state.name, "INCOMING_PENDING");
-	assert.equal(r.state.resolvedAt, 0, "resolvedAt НЕ трогаем при переходе в *_PENDING");
+	assert.equal(r.state.resolvedAt, 500, "resolvedAt = метка заявки: старые 3014/3005/3006 не сбросят входящую");
 	assert.equal(r.state.greeting, "хай");
 	s = r.state;
 
@@ -215,7 +215,82 @@ test("удаление контакта: CONTACT -> USER_REMOVE_CONTACT -> NONE,
 	const r = reduce(s, { type: "USER_REMOVE_CONTACT", peer: BOB });
 	assert.equal(r.state.name, "NONE");
 	assert.ok(r.state.resolvedAt > 1000, "resolvedAt обязан обновиться (защита от немедленного redelivery-баунса)");
+	assert.deepEqual(names(r.commands), ["UPDATE_CONTACTS_LIST", "UPSERT", "EMIT", "PUBLISH_REMOVED"]);
 	assert.deepEqual(findCmd(r.commands, "UPDATE_CONTACTS_LIST"), { type: "UPDATE_CONTACTS_LIST", peer: BOB, action: "remove" });
+	assert.deepEqual(findCmd(r.commands, "PUBLISH_REMOVED"), { type: "PUBLISH_REMOVED", peer: BOB });
+});
+
+test("REMOTE_REMOVED в CONTACT новее resolvedAt -> NONE без PUBLISH_REMOVED", () => {
+	const s = withState("CONTACT", BOB, { resolvedAt: 1000 });
+	const r = reduce(s, { type: "REMOTE_REMOVED", peer: BOB, createdAt: 1001 });
+	assert.equal(r.state.name, "NONE");
+	assert.equal(r.state.resolvedAt, 1001);
+	assert.deepEqual(names(r.commands), ["UPDATE_CONTACTS_LIST", "UPSERT", "EMIT"]);
+	assert.equal(findCmd(r.commands, "PUBLISH_REMOVED"), undefined);
+	assert.equal(names(r.commands).includes("LOG_JOURNAL"), false);
+});
+
+test("REMOTE_REMOVED не новее resolvedAt оставляет CONTACT", () => {
+	const s = withState("CONTACT", BOB, { resolvedAt: 1000 });
+	for (const createdAt of [1000, 999]) {
+		const r = reduce(s, { type: "REMOTE_REMOVED", peer: BOB, createdAt });
+		assert.deepEqual(r.state, s, `createdAt ${createdAt} не должен выкидывать из контактов`);
+		assert.deepEqual(r.commands, []);
+	}
+});
+
+test("старый REMOTE_REMOVED не выкидывает контакт, добавленный заново с большим resolvedAt", () => {
+	const s = withState("CONTACT", BOB, { resolvedAt: 5000 });
+	const r = reduce(s, { type: "REMOTE_REMOVED", peer: BOB, createdAt: 1001 });
+	assert.equal(r.state.name, "CONTACT");
+	assert.deepEqual(r.commands, []);
+});
+
+test("REMOTE_REMOVED вне CONTACT запоминает resolvedAt, BLOCKED не покидает", () => {
+	const blocked = withState("BLOCKED", BOB, { resolvedAt: 10 });
+	const blockedResult = reduce(blocked, { type: "REMOTE_REMOVED", peer: BOB, createdAt: 999999 });
+	assert.deepEqual(blockedResult.state, blocked, "BLOCKED липкий");
+	assert.deepEqual(blockedResult.commands, []);
+
+	const noneResult = reduce(withState("NONE", BOB, { resolvedAt: 10 }), { type: "REMOTE_REMOVED", peer: BOB, createdAt: 999999 });
+	assert.equal(noneResult.state.name, "NONE");
+	assert.equal(noneResult.state.resolvedAt, 999999);
+	assert.deepEqual(names(noneResult.commands), ["UPSERT"]);
+	assert.equal(findCmd(noneResult.commands, "PUBLISH_REMOVED"), undefined);
+	assert.equal(findCmd(noneResult.commands, "LOG_JOURNAL"), undefined);
+
+	for (const name of ["OUTGOING_PENDING", "INCOMING_PENDING"]) {
+		const r = reduce(withState(name, BOB, { resolvedAt: 10 }), { type: "REMOTE_REMOVED", peer: BOB, createdAt: 999999 });
+		assert.equal(r.state.name, "NONE", name);
+		assert.equal(r.state.resolvedAt, 999999);
+		assert.deepEqual(names(r.commands), ["UPSERT", "EMIT"]);
+		assert.equal(findCmd(r.commands, "PUBLISH_REMOVED"), undefined);
+	}
+
+	const rejected = reduce(withState("REJECTED_BY_ME", BOB, { resolvedAt: 10 }), { type: "REMOTE_REMOVED", peer: BOB, createdAt: 999999 });
+	assert.equal(rejected.state.name, "REJECTED_BY_ME");
+	assert.equal(rejected.state.resolvedAt, 999999);
+	assert.deepEqual(names(rejected.commands), ["UPSERT"]);
+
+	for (const name of ["NONE", "OUTGOING_PENDING", "INCOMING_PENDING", "REJECTED_BY_ME"]) {
+		const s = withState(name, BOB, { resolvedAt: 1000 });
+		for (const createdAt of [1000, 999]) {
+			const r = reduce(s, { type: "REMOTE_REMOVED", peer: BOB, createdAt });
+			assert.deepEqual(r.state, s, `${name} createdAt ${createdAt}`);
+			assert.deepEqual(r.commands, []);
+		}
+	}
+});
+
+test("NONE: более новый REMOTE_REMOVED не даёт старой заявке стать входящей", () => {
+	let s = none(BOB);
+	s = reduce(s, { type: "REMOTE_REMOVED", peer: BOB, createdAt: 5000 }).state;
+	const stale = reduce(s, { type: "REMOTE_REQUEST", peer: BOB, createdAt: 100, greeting: "старая" });
+	assert.equal(stale.state.name, "NONE");
+	assert.equal(stale.state.resolvedAt, 5000);
+	assert.deepEqual(stale.commands, []);
+	const fresh = reduce(s, { type: "REMOTE_REQUEST", peer: BOB, createdAt: 5001, greeting: "новая" });
+	assert.equal(fresh.state.name, "INCOMING_PENDING");
 });
 
 // --- Доп. переходы: USER_BLOCK из разных состояний ---
@@ -374,4 +449,13 @@ test("I1 в NONE: СВЕЖАЯ заявка после удаления прох
 test("NONE без истории (resolvedAt = 0): первая заявка проходит как раньше", () => {
 	const r = reduce({ name: "NONE", peerPubkey: BOB, resolvedAt: 0, greeting: null }, { type: "REMOTE_REQUEST", peer: BOB, greeting: "", createdAt: 5 });
 	assert.equal(r.state.name, "INCOMING_PENDING");
+});
+
+test("P5: два reduce одного USER_SEND_REQUEST с now совпадают", () => {
+	const event = { type: "USER_SEND_REQUEST", peer: BOB, greeting: "привет", now: 1_700_000_000 };
+	const a = reduce(none(BOB), event);
+	const b = reduce(none(BOB), event);
+	assert.equal(a.state.sentAt, 1_700_000_000);
+	assert.deepEqual(a, b);
+	assert.equal(findCmd(a.commands, "LOG_JOURNAL"), undefined);
 });

@@ -7,7 +7,9 @@ import { toEncryptedRow, fromEncryptedRow } from "../../core/store/encrypted-tab
 import { POSTS_PLAINTEXT_FIELDS } from "../../core/store/table-fields.js";
 import { isNewerVersion } from "../../core/sync/lww.js";
 import { ChannelContentNotReadyError } from "./channel-content-errors.js";
+import { applyStoredPostMarker, publishPostMarker } from "./post-marker.js";
 import { DomainError } from "../errors.js";
+import { assertFitsRelay } from "./post-size.js";
 
 async function requirePublishOk(publish, event) {
 	const result = await publish(event);
@@ -15,6 +17,43 @@ async function requirePublishOk(publish, event) {
 		if (result.reason) throw new Error(result.reason);
 		throw new DomainError("relay отклонил публикацию", "errors.relayRejected");
 	}
+}
+
+// В снимок другого поля не кладём значение, которое реле уже отвергло.
+// Местная правка без отправки (dueRejected не стоит) по-прежнему уезжает:
+// её ещё не отклоняли. synced* — последнее принятое значение.
+function dueForSnapshot(row) {
+	if (row?.dueRejected === true && Object.prototype.hasOwnProperty.call(row, "syncedDueAt")) return row.syncedDueAt;
+	return row?.dueAt;
+}
+
+function doneForSnapshot(row) {
+	if (row?.doneRejected === true && Object.prototype.hasOwnProperty.call(row, "syncedDone")) return row.syncedDone;
+	return row?.done;
+}
+
+// Место в ленте едет внутри замены 30061. Реле хранит только последнюю версию,
+// поэтому читатель без исходного события не может взять created_at правки.
+function channelPostPayload(row, { status, dueAt, done }) {
+	const body = {
+		text: row.text,
+		attachments: row.attachments,
+		status,
+		dueAt,
+		done,
+		title: row.title,
+		linkUrl: row.linkUrl,
+		tags: row.tags,
+	};
+	if (typeof row.createdAt === "number" && Number.isFinite(row.createdAt)) body.publishedAt = row.createdAt;
+	return body;
+}
+
+function placedCreatedAt(existing, parsed, event) {
+	if (typeof existing?.createdAt === "number") return existing.createdAt;
+	const publishedAt = parsed?.publishedAt;
+	if (typeof publishedAt === "number" && Number.isFinite(publishedAt) && publishedAt > 0 && publishedAt <= event.created_at) return publishedAt;
+	return event.created_at;
 }
 
 // DESIGN.md, "Этап 31", формализация 1 — draft НИКОГДА не публикуется, строго
@@ -86,17 +125,10 @@ export async function editPost(ownerPubkey, ownerPrivKey, dbKey, postId, { text,
 	const channelRow = await db.table("channels").get([ownerPubkey, merged.channelId]);
 	const meta = fromEncryptedRow(await db.table("channelKeyMeta").get([ownerPubkey, merged.channelId]), dbKey);
 	const keyRow = fromEncryptedRow(await db.table("channelKeys").get([ownerPubkey, merged.channelId, meta.currentVersion]), dbKey);
+	const dueAt = dueForSnapshot(raw);
+	const done = doneForSnapshot(raw);
 	const content = encryptChannelContent(
-		JSON.stringify({
-			text: merged.text,
-			attachments: merged.attachments,
-			status: merged.status,
-			dueAt: merged.dueAt,
-			done: merged.done,
-			title: merged.title,
-			linkUrl: merged.linkUrl,
-			tags: merged.tags,
-		}),
+		JSON.stringify(channelPostPayload(merged, { status: merged.status, dueAt, done })),
 		keyRow.channelKey,
 		meta.currentVersion,
 	);
@@ -112,6 +144,7 @@ export async function editPost(ownerPubkey, ownerPrivKey, dbKey, postId, { text,
 		},
 		ownerPrivKey,
 	);
+	assertFitsRelay(event);
 	await requirePublishOk(publish, event);
 	await db.table("posts").put(
 		toEncryptedRow(
@@ -120,6 +153,10 @@ export async function editPost(ownerPubkey, ownerPrivKey, dbKey, postId, { text,
 				keyVersion: meta.currentVersion,
 				lastEventCreatedAt: event.created_at,
 				lastEventId: event.id,
+				syncedDueAt: dueAt,
+				syncedDone: done,
+				dueRejected: merged.dueAt !== dueAt,
+				doneRejected: merged.done !== done,
 			},
 			POSTS_PLAINTEXT_FIELDS,
 			dbKey,
@@ -146,17 +183,10 @@ async function republishWithStatus(ownerPubkey, ownerPrivKey, dbKey, postId, fsm
 	// сами ничего не публикуют (только локальная запись), поэтому именно
 	// ЛЮБОЙ следующий статусный переход подхватывает и рассылает актуальные
 	// локальные значения признаков подписчикам канала.
+	const dueAt = dueForSnapshot(raw);
+	const done = doneForSnapshot(raw);
 	const content = encryptChannelContent(
-		JSON.stringify({
-			text: row.text,
-			attachments: row.attachments,
-			status: newStatus,
-			dueAt: row.dueAt,
-			done: row.done,
-			title: row.title,
-			linkUrl: row.linkUrl,
-			tags: row.tags,
-		}),
+		JSON.stringify(channelPostPayload(row, { status: newStatus, dueAt, done })),
 		keyRow.channelKey,
 		meta.currentVersion,
 	);
@@ -172,12 +202,22 @@ async function republishWithStatus(ownerPubkey, ownerPrivKey, dbKey, postId, fsm
 		},
 		ownerPrivKey,
 	);
+	assertFitsRelay(event);
 	await requirePublishOk(publish, event);
 	// lastEventCreatedAt/lastEventId (Этап 74 — Часть C, C-2) — без них собственная
 	// строка владельца оставалась бы БЕЗ версии, и старая redelivery (resubscribe-
 	// backlog на своё же ПРОШЛОЕ событие) прошла бы isNewerVersion-гейт в receivePost
 	// как "нет сохранённой версии", откатив status на этом же/сиблинг-устройстве.
-	await db.table("posts").update([ownerPubkey, postId], { status: newStatus, keyVersion: meta.currentVersion, lastEventCreatedAt: event.created_at, lastEventId: event.id });
+	await db.table("posts").update([ownerPubkey, postId], {
+		status: newStatus,
+		keyVersion: meta.currentVersion,
+		lastEventCreatedAt: event.created_at,
+		lastEventId: event.id,
+		syncedDueAt: dueAt,
+		syncedDone: done,
+		dueRejected: raw.dueAt !== dueAt,
+		doneRejected: raw.done !== done,
+	});
 	return { eventId: event.id };
 }
 
@@ -210,10 +250,55 @@ export async function deletePost(ownerPubkey, ownerPrivKey, postId, publish) {
 	if (!row) throw new DomainError("пост не найден", "errors.postNotFound");
 	if (row.status !== "draft") {
 		const dTag = `${row.channelId}:${postId}`;
-		const event = buildAddressableDeletionEvent(ownerPrivKey, 30061, dTag);
+		// Подписка контента канала слушает {"#h": topics, kinds:[..., 5]}.
+		// Без h-тега удаление на релей уходит и у читателя не появляется.
+		const channelRow = await db.table("channels").get([ownerPubkey, row.channelId]);
+		const extraTags = channelRow?.channelTopic ? [["h", channelRow.channelTopic]] : [];
+		const event = buildAddressableDeletionEvent(ownerPrivKey, 30061, dTag, extraTags);
 		await requirePublishOk(publish, event);
 	}
 	await db.table("posts").update([ownerPubkey, postId], { deleted: true });
+}
+
+// Приём kind 5 для поста 30061. Тот же принцип, что receiveChannelDeletion:
+// event.pubkey обязан совпасть и с pubkey в a-теге, и с автором локальной строки.
+// Чужой kind (30060 и остальные) сюда не применяется.
+export async function receivePostDeletion(ownerPubkey, dbKey, event) {
+	const aTag = event.tags?.find((t) => t[0] === "a");
+	if (!aTag || typeof aTag[1] !== "string") return { applied: false };
+	const [kindStr, taggedPubkey, channelId, postId] = aTag[1].split(":");
+	if (kindStr !== "30061" || !channelId || !postId) return { applied: false };
+	const raw = await db.table("posts").get([ownerPubkey, postId]);
+	// Строки ещё нет (новое устройство, повторный грант): kind 5 нельзя выбросить.
+	// Иначе следом придёт 30061 и создаст пост как живой. Надгробие переживает
+	// этот порядок. Чужой pubkey в a-теге не наш — подпись проверяет подписчик,
+	// здесь отсекаем явную подмену автора.
+	if (!raw) {
+		if (event.pubkey !== taggedPubkey) return { applied: false };
+		await rememberPostTombstone(ownerPubkey, postId, channelId, event);
+		return { applied: true, buffered: true };
+	}
+	if (raw.deleted) {
+		if (event.pubkey === taggedPubkey) await rememberPostTombstone(ownerPubkey, postId, channelId, event);
+		return { applied: false };
+	}
+	if (raw.channelId !== channelId) return { applied: false };
+	const post = fromEncryptedRow(raw, dbKey);
+	if (event.pubkey !== taggedPubkey || event.pubkey !== post.authorPubkey) return { applied: false };
+	await db.table("posts").update([ownerPubkey, postId], { deleted: true });
+	await rememberPostTombstone(ownerPubkey, postId, channelId, event);
+	return { applied: true, postId, channelId };
+}
+
+async function rememberPostTombstone(ownerPubkey, postId, channelId, event) {
+	await db.table("postTombstones").put({
+		ownerPubkey,
+		postId,
+		channelId,
+		authorPubkey: event.pubkey,
+		createdAt: event.created_at,
+		eventId: event.id,
+	});
 }
 
 // DESIGN.md, формализация 2 (найденная адверсарная угроза) — event.pubkey ОБЯЗАН
@@ -251,10 +336,11 @@ export async function receivePost(ownerPubkey, dbKey, event) {
 	if (!dTag) return false;
 	const postId = dTag[1].slice(dTag[1].indexOf(":") + 1); // "{channelId}:{postId}" -> postId
 
-	// createdAt сохраняется от ПЕРВОГО приёма — republish (archive/unpublish) не должен
-	// прыгать местом в хронологии ленты.
+	// createdAt — место в ленте. У того, кто уже видел пост, оно не двигается.
+	// У того, кто видит только замену, место — publishedAt исходной публикации,
+	// не created_at этой замены. Старые события без поля остаются как раньше.
 	const existing = await db.table("posts").get([ownerPubkey, postId]);
-	const createdAt = existing ? existing.createdAt : event.created_at;
+	const createdAt = placedCreatedAt(existing, parsed, event);
 
 	// Этап 74 — Часть C, C-2 (CONTRACTS.md/DESIGN.md "Этап 74"): archivePost/
 	// unpublishPost/edit republish-ят ТОТ ЖЕ d-tag — старая версия (например,
@@ -264,6 +350,13 @@ export async function receivePost(ownerPubkey, dbKey, event) {
 	if (existing && !isNewerVersion({ createdAt: event.created_at, id: event.id }, { createdAt: existing.lastEventCreatedAt, id: existing.lastEventId })) {
 		return false;
 	}
+
+	// Удаление, пришедшее раньше строки, или повтор того же 30061 после kind 5
+	// не должен снова показать пост. Более новая ревизия удалённого тоже остаётся
+	// удалённой: отдельного «восстановить» нет, новый пост — это новый id.
+	const tomb = await db.table("postTombstones").get([ownerPubkey, postId]);
+	const tombHolds = Boolean(tomb && tomb.channelId === channelRow.id && tomb.authorPubkey === event.pubkey);
+	const stayDeleted = existing?.deleted === true || tombHolds;
 
 	// Редизайн интерфейса, этап 1 (CONTRACTS.md) — события ДО этапа 1 не несут
 	// новых полей вовсе (parsed.dueAt/done/title/linkUrl === undefined) — ??,
@@ -283,17 +376,23 @@ export async function receivePost(ownerPubkey, dbKey, event) {
 				tags: parsed.tags ?? [],
 				dueAt: parsed.dueAt ?? null,
 				done: parsed.done ?? null,
+				syncedDueAt: parsed.dueAt ?? null,
+				syncedDone: parsed.done ?? null,
+				dueRejected: false,
+				doneRejected: false,
 				status: parsed.status,
 				keyVersion: meta.currentVersion,
 				createdAt,
 				lastEventCreatedAt: event.created_at,
 				lastEventId: event.id,
-				deleted: false,
+				deleted: stayDeleted,
 			},
 			POSTS_PLAINTEXT_FIELDS,
 			dbKey,
 		),
 	);
+	// Маркер срока черновика мог прийти раньше строки или быть новее этого 30061.
+	await applyStoredPostMarker(ownerPubkey, postId);
 	return true;
 }
 
@@ -330,17 +429,10 @@ export async function republishAllPostsUnderCurrentKey(ownerPubkey, ownerPrivKey
 
 	for (const post of posts) {
 		try {
+			const dueAt = dueForSnapshot(post);
+			const done = doneForSnapshot(post);
 			const content = encryptChannelContent(
-				JSON.stringify({
-					text: post.text,
-					attachments: post.attachments,
-					status: post.status,
-					dueAt: post.dueAt,
-					done: post.done,
-					title: post.title,
-					linkUrl: post.linkUrl,
-					tags: post.tags,
-				}),
+				JSON.stringify(channelPostPayload(post, { status: post.status, dueAt, done })),
 				keyRow.channelKey,
 				meta.currentVersion,
 			);
@@ -357,53 +449,130 @@ export async function republishAllPostsUnderCurrentKey(ownerPubkey, ownerPrivKey
 				ownerPrivKey,
 			);
 			await requirePublishOk(publish, event);
-			await db.table("posts").update([ownerPubkey, post.id], { keyVersion: meta.currentVersion, lastEventCreatedAt: event.created_at, lastEventId: event.id });
+			await db.table("posts").update([ownerPubkey, post.id], {
+				keyVersion: meta.currentVersion,
+				lastEventCreatedAt: event.created_at,
+				lastEventId: event.id,
+				syncedDueAt: dueAt,
+				syncedDone: done,
+				dueRejected: post.dueAt !== dueAt,
+				doneRejected: post.done !== done,
+			});
 		} catch (e) {
 			console.warn("republishAllPostsUnderCurrentKey: не удалось переиздать пост, остальные всё равно переиздаются", post.id, e);
 		}
 	}
 }
 
-// Редизайн интерфейса, этап 1 (CONTRACTS.md) — пять новых действий над
-// признаками записи. Все ЛОКАЛЬНЫЕ: частичный db.update() на plaintext-поля
-// dueAt/done (тот же приём, что deletePost использует для { deleted: true }),
-// без dbKey (расшифровка не нужна) и без ownerPrivKey/publish (republish на
-// relay не делают — REDESIGN-SPEC.md задаёт им сигнатуры БЕЗ этих
-// параметров, в отличие от publishPost/archivePost/deletePost). Актуальные
-// значения долетают до relay окольным путём — они уже часть payload
-// publishPost/archivePost/unpublishPost/republishAllPostsUnderCurrentKey
-// выше, так что любой следующий статусный переход разошлёт их сам.
+// Редизайн интерфейса, этап 1 (CONTRACTS.md) — действия над признаками записи.
+// Локально — частичный db.update() ровно одного plaintext-поля (соседние поля
+// в патче не упоминаются). Без sync вызов остаётся локальным, как раньше.
 //
-// Инвариант независимости признаков (REDESIGN-SPEC.md, этап 1): смена
-// одного признака никогда не трогает остальные три. setPostDue/setPostDone
-// пишут РОВНО одно поле частичным update() — соседние поля физически не
-// упоминаются в патче, значит не могут быть задеты.
+// NAY-87. sync = { privKey, dbKey, publish } — необязательный хвост. Опубликованный
+// пост переиздаётся тем же kind 30061 без смены статуса, чтобы читатели и второе
+// устройство увидели срок. Черновик на канал не уходит: маркер kind 30082 себе.
+// Отказ реле бросается вызывающему; локальная запись уже сделана.
+// NAY-89. В снимок другого поля попадает только срок, который реле уже приняло.
+// Отвергнутый остаётся в местной строке и со следующей успешной публикацией не уезжает.
 
-async function requirePostExists(ownerPubkey, postId) {
-	const row = await db.table("posts").get([ownerPubkey, postId]);
-	if (!row) throw new DomainError("пост не найден", "errors.postNotFound");
+async function republishPostSnapshot(ownerPubkey, ownerPrivKey, dbKey, postId, publish, fields) {
+	const raw = await db.table("posts").get([ownerPubkey, postId]);
+	if (!raw || raw.deleted || raw.status === "draft") return;
+	const post = fromEncryptedRow(raw, dbKey);
+	const channelRow = await db.table("channels").get([ownerPubkey, post.channelId]);
+	if (!channelRow) throw new DomainError("канал не найден", "errors.channelNotFound");
+	const meta = fromEncryptedRow(await db.table("channelKeyMeta").get([ownerPubkey, post.channelId]), dbKey);
+	const keyRow = fromEncryptedRow(await db.table("channelKeys").get([ownerPubkey, post.channelId, meta.currentVersion]), dbKey);
+	const dueAt = fields.dueAt;
+	const done = fields.done;
+	const content = encryptChannelContent(
+		JSON.stringify(channelPostPayload(post, { status: post.status, dueAt, done })),
+		keyRow.channelKey,
+		meta.currentVersion,
+	);
+	// Секунда created_at обязана быть строго новее прошлой ревизии: иначе при
+	// равенстве побеждает меньший id, и срок может не доехать.
+	const now = Math.floor(Date.now() / 1000);
+	const createdAt = Math.max(now, (typeof post.lastEventCreatedAt === "number" ? post.lastEventCreatedAt : 0) + 1);
+	const event = sign(
+		{
+			kind: 30061,
+			content,
+			tags: [
+				["d", `${post.channelId}:${post.id}`],
+				["h", channelRow.channelTopic],
+			],
+			created_at: createdAt,
+		},
+		ownerPrivKey,
+	);
+	await requirePublishOk(publish, event);
+	await db.table("posts").update([ownerPubkey, postId], {
+		keyVersion: meta.currentVersion,
+		lastEventCreatedAt: event.created_at,
+		lastEventId: event.id,
+		syncedDueAt: dueAt,
+		syncedDone: done,
+		dueRejected: post.dueAt !== dueAt,
+		doneRejected: post.done !== done,
+	});
 }
 
-export async function setPostDue(ownerPubkey, postId, dueAt) {
-	await requirePostExists(ownerPubkey, postId);
-	await db.table("posts").update([ownerPubkey, postId], { dueAt });
+async function syncPostFields(ownerPubkey, postId, sync, confirm) {
+	if (!sync?.privKey || !sync?.dbKey || typeof sync.publish !== "function") return;
+	const raw = await db.table("posts").get([ownerPubkey, postId]);
+	if (!raw || raw.deleted) return;
+	const dueAt = confirm && Object.prototype.hasOwnProperty.call(confirm, "dueAt") ? confirm.dueAt : dueForSnapshot(raw);
+	const done = confirm && Object.prototype.hasOwnProperty.call(confirm, "done") ? confirm.done : doneForSnapshot(raw);
+	if (raw.status === "draft") {
+		await publishPostMarker(ownerPubkey, sync.privKey, sync.dbKey, postId, sync.publish, { dueAt, done });
+		return;
+	}
+	await republishPostSnapshot(ownerPubkey, sync.privKey, sync.dbKey, postId, sync.publish, { dueAt, done });
 }
 
-export async function clearPostDue(ownerPubkey, postId) {
-	return setPostDue(ownerPubkey, postId, null);
+async function pinRejected(ownerPubkey, postId, before, kind) {
+	const syncedField = kind === "due" ? "syncedDueAt" : "syncedDone";
+	const valueField = kind === "due" ? "dueAt" : "done";
+	const rejectedField = kind === "due" ? "dueRejected" : "doneRejected";
+	const synced = Object.prototype.hasOwnProperty.call(before, syncedField) ? before[syncedField] : before[valueField];
+	await db.table("posts").update([ownerPubkey, postId], { [syncedField]: synced, [rejectedField]: true });
 }
 
-export async function setPostDone(ownerPubkey, postId, done) {
-	await requirePostExists(ownerPubkey, postId);
-	await db.table("posts").update([ownerPubkey, postId], { done });
+export async function setPostDue(ownerPubkey, postId, dueAt, sync = null) {
+	const before = await db.table("posts").get([ownerPubkey, postId]);
+	if (!before) throw new DomainError("пост не найден", "errors.postNotFound");
+	await db.table("posts").update([ownerPubkey, postId], sync?.publish ? { dueAt } : { dueAt, dueRejected: false });
+	try {
+		await syncPostFields(ownerPubkey, postId, sync, { dueAt });
+	} catch (err) {
+		await pinRejected(ownerPubkey, postId, before, "due");
+		throw err;
+	}
 }
 
-export async function makePostTask(ownerPubkey, postId) {
-	return setPostDone(ownerPubkey, postId, false);
+export async function clearPostDue(ownerPubkey, postId, sync = null) {
+	return setPostDue(ownerPubkey, postId, null, sync);
 }
 
-export async function unmakePostTask(ownerPubkey, postId) {
-	return setPostDone(ownerPubkey, postId, null);
+export async function setPostDone(ownerPubkey, postId, done, sync = null) {
+	const before = await db.table("posts").get([ownerPubkey, postId]);
+	if (!before) throw new DomainError("пост не найден", "errors.postNotFound");
+	await db.table("posts").update([ownerPubkey, postId], sync?.publish ? { done } : { done, doneRejected: false });
+	try {
+		await syncPostFields(ownerPubkey, postId, sync, { done });
+	} catch (err) {
+		await pinRejected(ownerPubkey, postId, before, "done");
+		throw err;
+	}
+}
+
+export async function makePostTask(ownerPubkey, postId, sync = null) {
+	return setPostDone(ownerPubkey, postId, false, sync);
+}
+
+export async function unmakePostTask(ownerPubkey, postId, sync = null) {
+	return setPostDone(ownerPubkey, postId, null, sync);
 }
 
 // Редизайн интерфейса, этап 1-довесок (CONTRACTS.md) — tags: string[],

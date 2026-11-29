@@ -1,26 +1,24 @@
-/*! minimal.css — сброс + управляемые дефолты на переменных
- *  Цель: современные движки (середина 2026). Всё оформление рулится
- *  кастомными свойствами из слоя `tokens`.
+/*! minimal.css — сброс, токены, нейтральная база тегов, проза, раскладка.
+ *  Цель: Chromium ≥ 123, Safari ≥ 17.5, Firefox ≥ 120.
+ *  Оформление рулится кастомными свойствами из слоя `tokens`.
  *
- *  Слои каскада, от низкого приоритета к высокому:
- *      reset    — выжигаем стили браузера до предсказуемого нуля
- *      tokens   — публичный API: каждая «крутилка» живёт здесь как --переменная
- *      base     — html/body, цветовая схема, фокус, ритм документа
- *      elements — вменяемые дефолты для голых тегов, все на переменных
- *      utilities — тонкий opt-in слой классов, не относящихся к раскладке
- *                  (.prose, .eyebrow, .visually-hidden, .spinner …). Раскладочные
- *                  .flow/.cluster/.grid-auto/старый .center отсюда удалены —
- *                  этап 66В, PROCESS-DOCS/PLAN.md — все экраны src/ui на слое
- *                  `composition` ниже.
- *      composition — обязательный слой раскладки (PROCESS-DOCS/REGLAMENT.md).
+ *  Слои (порядок задаёт src/styles/index.css, от низкого к высокому):
+ *      reset       — стили браузера до предсказуемого нуля
+ *      tokens      — шкалы (--space-*, --step-*, палитра) и роли (текст,
+ *                    интерлиньяж, контрол, радиусы, z-шкала)
+ *      base        — html/body, цветовая схема, фокус, перенос строк
+ *      elements    — НЕЙТРАЛЬНЫЕ дефолты голых тегов: база интерфейса, не
+ *                    статьи. Тег — смысл, вид даёт класс или роль
+ *      utilities   — opt-in классы вне раскладки (.eyebrow, .visually-hidden,
+ *                    .spinner …)
+ *      prose       — журнальная типографика, только внутри .prose
+ *      composition — примитивы раскладки; параметры не наследуются (@property)
  *
- *  Твои собственные стили, написанные ВНЕ слоёв, по правилу каскада бьют
- *  всё перечисленное выше — без войн специфичности и без !important.
- *
- *  Чтобы перекрасить/перешить тему: меняешь токены. Остального почти не касаешься.
+ *  Выше — слои приложения: components, screens (styles/components, styles/screens).
+ *  Чтобы перекрасить/перешить тему: меняешь токены.
  */
 
-@layer reset, tokens, base, elements, utilities, composition;
+/* Порядок слоёв задаёт src/styles/index.css — он подключается первым. */
 
 /* ============================================================== *
  *  reset                                                         *
@@ -123,10 +121,13 @@
 		border-color: inherit;
 	}
 
-	/* Уважаем атрибут [hidden] даже после сброса выше. */
+	/* Уважаем атрибут [hidden] даже после сброса выше. !important в самом
+	   нижнем слое — сильнейший из возможных: [hidden] не перебьёт ничто. */
+	/* stylelint-disable declaration-no-important */
 	[hidden] {
 		display: none !important;
 	}
+	/* stylelint-enable declaration-no-important */
 }
 
 /* ============================================================== *
@@ -245,10 +246,9 @@
        light-dark() требует `color-scheme` (задан в `base`) — перевернуть
        страницу или любой блок целиком — поставить на него `color-scheme:
        light` / `dark`. */
-		/* Терракота макетов — hue ~42, но 6…44 заняты служебным --bad
-		   (зона 25±20, palette-generator.js). 45 — ближайший допустимый
-		   край: тёплый кирпич, не пастель. Совпадает с DEFAULT_CUSTOM_PALETTE. */
-		--accent-hue: 45;
+		/* Коричневый акцент — oklch(0.55 0.1288 45) в светлой теме.
+		   Совпадает с DEFAULT_CUSTOM_PALETTE (palette-apply.js). */
+		--accent-hue: 52;
 		/* --hue — алиас, не отдельная константа (была --hue:55, независимая от
      accent-hue, "тёплый янтарь" — этап 70 сознательно объединил нейтрали и
      акцент в один узел, см. CONTRACTS.md/DESIGN.md, решение подтверждено
@@ -256,25 +256,63 @@
      градиенты) — держит их в тон общей палитре, а не в устаревшем hue. */
 		--hue: var(--accent-hue);
 
-		--bg-light: oklch(0.98 0.008 calc(var(--accent-hue) + 25));
-		--bg-dark: oklch(0.17 0.016 calc(var(--accent-hue) + 25));
+		--bg-light: oklch(0.982 0.007 75);
+		--bg-dark: oklch(0.19 0.03 52);
 		--bg: light-dark(var(--bg-light), var(--bg-dark));
 
-		--surface-light: oklch(0.94 0.016 calc(var(--accent-hue) + 25));
-		--surface-dark: oklch(0.21 0.016 calc(var(--accent-hue) + 25));
+		--surface-light: oklch(1 0 0);
+		--surface-dark: oklch(0.235 0.036 52);
 		--surface: light-dark(var(--surface-light), var(--surface-dark));
 
 		/* Приподнятые элементы (карточки поверх surface — этап 34, auth-layout) —
      раньше жил ЛОКАЛЬНО только в .auth-layout с фолбэком var(--surface-raised,
      var(--surface)) в паре мест (call-overlay); теперь глобальный токен —
      один источник истины для всего приложения. */
-		--surface-raised-light: oklch(0.895 0.016 calc(var(--accent-hue) + 25));
-		--surface-raised-dark: oklch(0.255 0.016 calc(var(--accent-hue) + 25));
+		--surface-raised-light: oklch(0.972 0.01 72);
+		--surface-raised-dark: oklch(0.28 0.04 52);
 		--surface-raised: light-dark(var(--surface-raised-light), var(--surface-raised-dark));
 
-		--border-light: oklch(0.82 0.016 calc(var(--accent-hue) + 25));
-		--border-dark: oklch(0.33 0.016 calc(var(--accent-hue) + 25));
+		/* Фон полей ввода (.search, .field-icon, .composer__field, поля входа):
+		   светлая тема «Сливочный» — чисто белый на кремовой странице; тёмная —
+		   как прежде цвет страницы. Генератор палитры выдаёт --field сам. */
+		--field-light: oklch(1 0 0);
+		--field-dark: oklch(0.19 0.03 52);
+		--field: light-dark(var(--field-light), var(--field-dark));
+
+		--border-light: oklch(0.9 0.016 68);
+		--border-dark: oklch(0.37 0.045 55);
 		--border: light-dark(var(--border-light), var(--border-dark));
+
+		/* Граница поля ввода и других элементов управления — 3:1 к фону (WCAG 1.4.11);
+		   обычная --border остаётся декоративной линией. --focus — кольцо фокуса: холодный
+		   тон, не следует за акцентом, 3:1 на всех поверхностях. */
+		--border-strong-light: oklch(0.64 0.035 55);
+		--border-strong-dark: oklch(0.558 0.045 55);
+		--border-strong: light-dark(var(--border-strong-light), var(--border-strong-dark));
+		--focus-light: oklch(0.5 0.106 235);
+		--focus-dark: oklch(0.7 0.1 210);
+		--focus: light-dark(var(--focus-light), var(--focus-dark));
+
+		/* «Диван» (главная плитка стартового экрана) и «свет из угла» (--glow-*): палитра
+		   «Тёплый свет и кофе». Генератор палитры считает их от акцента. */
+		--sofa-hi-light: oklch(0.565 0.125 44);
+		--sofa-hi-dark: oklch(0.545 0.125 60);
+		--sofa-hi: light-dark(var(--sofa-hi-light), var(--sofa-hi-dark));
+		--sofa-base-light: oklch(0.47 0.098 38);
+		--sofa-base-dark: oklch(0.42 0.09 50);
+		--sofa-base: light-dark(var(--sofa-base-light), var(--sofa-base-dark));
+		--sofa-lo-light: oklch(0.37 0.075 34);
+		--sofa-lo-dark: oklch(0.33 0.07 45);
+		--sofa-lo: light-dark(var(--sofa-lo-light), var(--sofa-lo-dark));
+		--sofa-fg-light: oklch(0.985 0.011 75);
+		--sofa-fg-dark: oklch(0.975 0.02 85);
+		--sofa-fg: light-dark(var(--sofa-fg-light), var(--sofa-fg-dark));
+		--glow-halo-light: oklch(0.9 0.06 60 / 0.6);
+		--glow-halo-dark: oklch(0.5 0.116 60 / 0.5);
+		--glow-halo: light-dark(var(--glow-halo-light), var(--glow-halo-dark));
+		--glow-beam-light: oklch(0.86 0.088 55 / 0.62);
+		--glow-beam-dark: oklch(0.62 0.134 70 / 0.34);
+		--glow-beam: light-dark(var(--glow-beam-light), var(--glow-beam-dark));
 
 		/* Затемняющая подложка за всплывающим слоем (выдвижная панель
 		   сайдбара на узких экранах, модальное окно "Быстрая связь") —
@@ -287,78 +325,102 @@
 		   иначе в светлой теме затемнение выглядело бы инвертированным.*/
 		--overlay-backdrop-tint: oklch(0.2 0.03 var(--hue) / 0.45);
 
-		--muted-light: oklch(0.53 0.016 calc(var(--accent-hue) + 25));
-		--muted-dark: oklch(0.62 0.016 calc(var(--accent-hue) + 25));
+		--muted-light: oklch(0.495 0.03 55);
+		--muted-dark: oklch(0.812 0.045 70);
 		--muted: light-dark(var(--muted-light), var(--muted-dark));
 
-		--fg-light: oklch(0.26 0.0256 calc(var(--accent-hue) + 25));
-		--fg-dark: oklch(0.89 0.0256 calc(var(--accent-hue) + 25));
+		--fg-light: oklch(0.26 0.032 45);
+		--fg-dark: oklch(0.93 0.03 82);
 		--fg: light-dark(var(--fg-light), var(--fg-dark));
 
 		/* --accent — "лампа" (VISUAL.md): тепло, исходящие сообщения, primary-
      кнопки. Управляется ЦЕЛИКОМ через --accent-hue (settings.jsx — генератор
      палитры, именованные пресеты + "Настроить", см. CONTRACTS.md этап 70). */
-		--accent-light: oklch(0.55 0.1288 var(--accent-hue));
-		--accent-dark: oklch(0.74 0.1288 var(--accent-hue));
+		--accent-light: oklch(0.55 0.12 40);
+		--accent-dark: oklch(0.76 0.145 62);
 		--accent: light-dark(var(--accent-light), var(--accent-dark));
 		--accent-contrast-light: oklch(1 0 0);
-		--accent-contrast-dark: oklch(0.1 0 0);
+		--accent-contrast-dark: oklch(0.16 0.02 62);
 		--accent-contrast: light-dark(var(--accent-contrast-light), var(--accent-contrast-dark));
-		--accent-hover: color-mix(in oklch, var(--accent), black 12%);
+		--accent-hover: color-mix(in oklch, var(--accent), var(--black) 12%);
+		/* --accent-ink — акцент как цвет ТЕКСТА (тихие и нажатые кнопки):
+		   генератор отодвигает его от фона до контраста 4.5 на --bg, на
+		   --surface-raised и на нажатом фоне (акцент 14% на --bg). Сам
+		   --accent проходит только 3:1 — годится для крупного текста. */
+		--accent-ink-light: oklch(0.49 0.11 40);
+		--accent-ink-dark: oklch(0.82 0.1257 62);
+		--accent-ink: light-dark(var(--accent-ink-light), var(--accent-ink-dark));
 
 		/* --accent-2 — "сквозняк" (VISUAL.md): холодный контраст лампе — ссылки,
      кольцо фокуса, вторичные акценты. Смещение hue на фиксированный угол
      (не жёсткий цвет) — тёплый/холодный конфликт остаётся при ЛЮБОМ accentHue. */
 		--accent-2-hue: calc(var(--accent-hue) + 150);
-		--accent-2-light: oklch(0.53 0.0765 var(--accent-2-hue));
-		--accent-2-dark: oklch(0.72 0.0765 var(--accent-2-hue));
+		--accent-2-light: oklch(0.484 0.081 198);
+		--accent-2-dark: oklch(0.76 0.09 195);
 		--accent-2: light-dark(var(--accent-2-light), var(--accent-2-dark));
-		--accent-2-contrast: oklch(0.99 0 0);
-		--accent-2-hover: color-mix(in oklch, var(--accent-2), black 12%);
+		--accent-2-contrast-light: oklch(1 0 0);
+		--accent-2-contrast-dark: oklch(0.16 0 0);
+		--accent-2-contrast: light-dark(var(--accent-2-contrast-light), var(--accent-2-contrast-dark));
+		--accent-2-hover: color-mix(in oklch, var(--accent-2), var(--black) 12%);
 
-		/* Служебные тона (ошибка/предупреждение/успех/инфо) — раньше существовали
-     ТОЛЬКО как фолбэк-литералы var(--bad, oklch(...)) в ~50 местах по коду
-     (сам токен нигде не был объявлен). Этап 70 — реальные токены, те же
-     h/c-константы, что уже были в фолбэках (не выдуманы заново), L пересчитан
-     под контраст WCAG на обеих полярностях (см. DESIGN.md, инвариант И1). */
-		--bad-light: oklch(0.5 0.0725 25);
-		--bad-dark: oklch(0.68 0.2 25);
+		/* Служебные тона: клюква --bad (необратимое, ошибка), янтарь --warn
+     (внимание), зелёный --good (готово), сумерки --info (сведения). Оттенок
+     — смысл и за акцентом не следует; генератор только отводит тон от
+     акцента, если тот ближе 25° (palette-generator.js serviceHue). Светлота
+     и *-contrast — по расчёту контраста (инвариант И1 + кнопки). У янтаря
+     две роли: --warn — яркая заливка под тёмным --warn-contrast, --warn-ink
+     — янтарь для текста на фоне и плашке. Значения ниже — то же, что
+     generatePalette для акцента 45 (до запуска JS). */
+		--bad-light: oklch(0.5 0.17 25);
+		--bad-dark: oklch(0.7 0.15 22);
 		--bad: light-dark(var(--bad-light), var(--bad-dark));
-		--bad-surface-light: oklch(0.94 0.024 25);
-		--bad-surface-dark: oklch(0.21 0.0305 25);
+		--bad-contrast-light: oklch(1 0 0);
+		--bad-contrast-dark: oklch(0.16 0 0);
+		--bad-contrast: light-dark(var(--bad-contrast-light), var(--bad-contrast-dark));
+		--bad-surface-light: oklch(0.968 0.015 22);
+		--bad-surface-dark: oklch(0.225 0.04 22);
 		--bad-surface: light-dark(var(--bad-surface-light), var(--bad-surface-dark));
-		--bad-edge-light: oklch(0.82 0.09 25);
-		--bad-edge-dark: oklch(0.33 0.0478 25);
+		--bad-edge-light: oklch(0.86 0.07 22);
+		--bad-edge-dark: oklch(0.35 0.065 22);
 		--bad-edge: light-dark(var(--bad-edge-light), var(--bad-edge-dark));
 
-		--warn-light: oklch(0.5 0.0725 85);
-		--warn-dark: oklch(0.66 0.1 85);
+		--warn-light: oklch(0.588 0.12 88);
+		--warn-dark: oklch(0.8 0.15 90);
 		--warn: light-dark(var(--warn-light), var(--warn-dark));
-		--warn-surface-light: oklch(0.94 0.024 85);
-		--warn-surface-dark: oklch(0.21 0.0305 85);
+		--warn-contrast-light: oklch(0.16 0.03 88);
+		--warn-contrast-dark: oklch(0.15 0.03 90);
+		--warn-contrast: light-dark(var(--warn-contrast-light), var(--warn-contrast-dark));
+		--warn-ink-light: oklch(0.48 0.1 75);
+		--warn-ink-dark: oklch(0.78 0.125 90);
+		--warn-ink: light-dark(var(--warn-ink-light), var(--warn-ink-dark));
+		--warn-surface-light: oklch(0.968 0.026 80);
+		--warn-surface-dark: oklch(0.225 0.04 90);
 		--warn-surface: light-dark(var(--warn-surface-light), var(--warn-surface-dark));
-		--warn-edge-light: oklch(0.82 0.09 85);
-		--warn-edge-dark: oklch(0.33 0.0478 85);
+		--warn-edge-light: oklch(0.87 0.07 80);
+		--warn-edge-dark: oklch(0.35 0.065 90);
 		--warn-edge: light-dark(var(--warn-edge-light), var(--warn-edge-dark));
 
-		--good-light: oklch(0.48 0.0696 145);
-		--good-dark: oklch(0.65 0.15 145);
+		--good-light: oklch(0.46 0.09 165);
+		--good-dark: oklch(0.7 0.1 165);
 		--good: light-dark(var(--good-light), var(--good-dark));
-		--good-surface-light: oklch(0.94 0.024 145);
-		--good-surface-dark: oklch(0.21 0.0305 145);
+		--good-surface-light: oklch(0.965 0.022 165);
+		--good-surface-dark: oklch(0.225 0.04 165);
 		--good-surface: light-dark(var(--good-surface-light), var(--good-surface-dark));
-		--good-edge-light: oklch(0.82 0.09 145);
-		--good-edge-dark: oklch(0.33 0.0478 145);
+		--good-edge-light: oklch(0.86 0.06 165);
+		--good-edge-dark: oklch(0.35 0.065 165);
 		--good-edge: light-dark(var(--good-edge-light), var(--good-edge-dark));
 
-		--info-light: oklch(0.48 0.0696 235);
-		--info-dark: oklch(0.66 0.1 235);
+		--info-light: oklch(0.492 0.11 250);
+		--info-dark: oklch(0.7 0.11 250);
 		--info: light-dark(var(--info-light), var(--info-dark));
-		--info-surface-light: oklch(0.94 0.024 235);
-		--info-surface-dark: oklch(0.21 0.0305 235);
+		--info-contrast-light: oklch(1 0 0);
+		--info-contrast-dark: oklch(0.16 0 0);
+		--info-contrast: light-dark(var(--info-contrast-light), var(--info-contrast-dark));
+		--info-surface-light: oklch(0.965 0.016 250);
+		--info-surface-dark: oklch(0.225 0.04 250);
 		--info-surface: light-dark(var(--info-surface-light), var(--info-surface-dark));
-		--info-edge-light: oklch(0.82 0.09 235);
-		--info-edge-dark: oklch(0.33 0.0478 235);
+		--info-edge-light: oklch(0.86 0.06 250);
+		--info-edge-dark: oklch(0.35 0.065 250);
 		--info-edge: light-dark(var(--info-edge-light), var(--info-edge-dark));
 
 		/* Золото избранного (ASIDE-REDESIGN/SIDEBAR-SPEC-2.md, этап 3) —
@@ -377,16 +439,20 @@
 		   карточек/панелей. */
 		--radius-sm: 0.4375rem;
 		--radius: 0.625rem; /* "уютные" скруглённые углы (было 0 — острые) */
-		--radius-md: 0.875rem; /* VISUAL.md v2 — кнопки/поля между --radius и --radius-lg */
+		/* Серия правок 5 (эксперимент, 2026-10-10): скругления казались «леденцом» —
+		   кнопки/поля теперь тем же радиусом, что --radius. Откат: 0.875rem. */
+		--radius-md: var(--radius);
 		--radius-lg: 1.25rem; /* крупные панели/карточки-витрины */
 		--radius-full: calc(infinity * 1px); /* формальный токен для уже привычного пилюльного скругления */
-		/* ASIDE-REDESIGN/SIDEBAR-SPEC.md, этап 2 — размер аватара переменной,
-		   не отдельным классом на каждый размер (было .account-avatar/-sm/
-		   -large + разводящее .app-layout .account-avatar-sm). */
-		--avatar-s: 1.75rem; /* строки списков (.stream-ava) */
-		--avatar-m: 2.5rem; /* строки контактов, экран входа */
-		--avatar-l: 4rem; /* крупный вариант экрана входа */
-		--avatar: var(--avatar-m);
+		/* Шкала аватара (.avatar, components/avatar.css): шаг 0.5rem.
+		   xs — имя в строке текста; s — строка панели и сообщение канала;
+		   m — строка списка, комментарий; l — шапка экрана, автор поста;
+		   xl — крупная строка (чаты, каналы), портрет в меню. */
+		--avatar-xs: 1.5rem;
+		--avatar-s: 2rem;
+		--avatar-m: 2.5rem;
+		--avatar-l: 3rem;
+		--avatar-xl: 3.5rem;
 		/* Пропорция портрета в карточке учётной записи — как в
 		   FEATURE-SPECS/VISUAL.md. Живой фидбег пользователя: 3/2 читалось
 		   как обрезанное фото, не как аватар. Меняется одним числом. */
@@ -396,9 +462,9 @@
 		/* Тёплые тени (VISUAL.md) — не нейтрально-чёрные: тень окрашена той же
      --hue, что и остальная сцена, поэтому карточка "садится" в неё, а не
      холодит контраст постороннним серым/чёрным. */
-		--shadow:
-			0 1px 2px oklch(0.2 0.03 var(--hue) / 0.10),
-			0 6px 20px oklch(0.2 0.03 var(--hue) / 0.12);
+		--shadow-tint-1: light-dark(oklch(0.4 0.03 var(--hue) / 0.07), oklch(0.25 0.06 var(--hue) / 0.14));
+		--shadow-tint-2: light-dark(oklch(0.4 0.05 var(--hue) / 0.2), oklch(0.3 0.09 var(--hue) / 0.22));
+		--shadow: 0 1px 2px var(--shadow-tint-1), 0 10px 28px -8px var(--shadow-tint-2);
 
 		--transition-speed: 150ms; /* одна крутилка на все hover/active-анимации */
 		--transition-ease: cubic-bezier(0.2, 0, 0.2, 1);
@@ -427,14 +493,181 @@
 		--bp-phablet: 48em; /* < 768 */
 		--bp-tablet: 64em; /* < 1024 */
 		--bp-desk: 80em; /* ≥ 1280 */
+
+		/* Перенесены из блока REDESIGN-2 custom.css (2026-10-11, перевёрстка
+		   комнаты быстрой связи): там они жили вне слоёв на :root. */
+		--weight-medium: 500;
+		/* Волосяная линия макетов: рамка мягче полной --border. */
+		--hairline: color-mix(in oklch, var(--border), transparent 35%);
+		/* Боковое поле экрана: на телефоне --space-s, от 48em --space-m (ниже). */
+		--gutter: var(--space-s);
+		--tap: 2.75rem; /* минимальная зона нажатия */
+
+		/* Кнопки (задание «Кнопки Уголка»): высота, радиус, откуда свет у
+		   главной. --btn-light-at: 0% 0% — свет сверху слева (вариант В);
+		   0% 100% — светится сам срезанный уголок (вариант Г). */
+		--btn-h: var(--control-h);
+		--btn-h-lg: var(--control-h-lg);
+		--btn-radius: var(--radius-control);
+		--btn-light-at: 0% 0%;
+		/* Края градиента главной кнопки. Тёмная тема — как была (блик светлее и
+		   сдвинут к жёлтому, низ чуть темнее). Светлая «Сливочный» — блик почти
+		   того же тона, что акцент (+0.02, hue +4), низ — глубже и к красному
+		   (−0.08, hue −6): без жёлтого края. */
+		--btn-hi: light-dark(
+			oklch(from var(--accent) calc(l + 0.02) c calc(h + 4)),
+			oklch(from var(--accent) calc(l + 0.17) c calc(h + 23))
+		);
+		--btn-lo: light-dark(
+			oklch(from var(--accent) calc(l - 0.08) calc(c - 0.01) calc(h - 6)),
+			oklch(from var(--accent) calc(l - 0.05) c calc(h - 5))
+		);
+		/* Поля кнопки по бокам: на телефоне уже (ниже 48em), чтобы две
+		   кнопки в ряд («Микрофон» + «Выйти из голоса») влезали. */
+		--btn-pad: var(--space-xs);
+
+		/* «Голова» экрана: шапка лёгким тоном акцента, полоса вкладок и
+		   срезов под ней — плотнее, под самой нижней частью — мягкая тень
+		   вместо линии. Тон и тень считаются от --accent и следуют за ним. */
+		--head-bg: color-mix(in oklch, var(--accent) 8%, var(--bg));
+		--head-strip-bg: color-mix(in oklch, var(--accent) 16%, var(--bg));
+		/* Край «головы» — линия, а не тень: между шапкой и полосой и под
+		   самой нижней частью. Тень нейтральная (не акцент — иначе сливалась
+		   с полосой того же оттенка) и короткая: в тёмной теме от чёрного,
+		   иначе светлый --fg дал бы свечение вместо тени. */
+		--head-edge: color-mix(in oklch, var(--accent) 24%, var(--bg));
+		--head-shadow: 0 6px 10px -6px light-dark(color-mix(in oklch, var(--fg) 18%, transparent), color-mix(in oklch, var(--black) 55%, transparent));
+
+		/* ==== Роли ========================================================
+		   Шкалы выше — сырьё. Роли ниже — смысл: компонент берёт роль, а не
+		   ступень шкалы, и одинаковое по смыслу выглядит одинаково. */
+
+		--weight-semibold: 600; /* заголовки (макеты REDESIGN-2) */
+
+		/* Интерлиньяж — пять ступеней. Чем крупнее кегль, тем плотнее
+		   строка: крупному тексту хватает меньшего зазора. none — бокс в
+		   одну строку-глиф (бейдж, буква аватара). */
+		--leading-none: 1;
+		--leading-tight: var(--line-height-heading); /* 1.15 — крупные заголовки */
+		--leading-snug: 1.25; /* заголовки, однострочная мета */
+		--leading-normal: 1.4; /* мелкий многострочный текст */
+		--leading-loose: var(--line-height); /* 1.6 — тело */
+
+		/* Текстовые роли. У каждой — грани (-size/-leading/-weight/-color)
+		   и сборка в шорткат font: `font: var(--text-hint); color:
+		   var(--text-hint-color)`. Грань — когда нужна одна часть роли. */
+		--text-display-size: var(--step-3);
+		--text-display-leading: var(--leading-tight);
+		--text-display-weight: var(--weight-semibold);
+		--text-display-color: var(--fg);
+		--text-display-tracking: var(--heading-letter-spacing);
+		--text-display: var(--text-display-weight) var(--text-display-size) / var(--text-display-leading) var(--font-display);
+
+		--text-title-size: var(--step-1);
+		--text-title-leading: var(--leading-snug);
+		--text-title-weight: var(--weight-semibold);
+		--text-title-color: var(--fg);
+		--text-title-tracking: var(--heading-letter-spacing);
+		--text-title: var(--text-title-weight) var(--text-title-size) / var(--text-title-leading) var(--font-body);
+
+		--text-body-size: var(--step-0);
+		--text-body-leading: var(--leading-loose);
+		--text-body-weight: var(--weight-normal);
+		--text-body-color: var(--fg);
+		--text-body: var(--text-body-weight) var(--text-body-size) / var(--text-body-leading) var(--font-body);
+
+		/* Подпись поля или строки: «Тема», «Язык». */
+		--text-label-size: var(--step--1);
+		--text-label-leading: var(--leading-normal);
+		--text-label-weight: var(--weight-medium);
+		--text-label-color: var(--fg);
+		--text-label: var(--text-label-weight) var(--text-label-size) / var(--text-label-leading) var(--font-body);
+
+		/* Пояснение и вторичный текст: био, описание, подсказка под полем. */
+		--text-hint-size: var(--step--1);
+		--text-hint-leading: var(--leading-normal);
+		--text-hint-weight: var(--weight-normal);
+		--text-hint-color: var(--muted);
+		--text-hint: var(--text-hint-weight) var(--text-hint-size) / var(--text-hint-leading) var(--font-body);
+
+		/* Мета: время, размер, счётчик — обычно в одну строку. */
+		--text-meta-size: var(--step--2);
+		--text-meta-leading: var(--leading-snug);
+		--text-meta-weight: var(--weight-normal);
+		--text-meta-color: var(--muted);
+		--text-meta: var(--text-meta-weight) var(--text-meta-size) / var(--text-meta-leading) var(--font-body);
+
+		/* Кикер над группой: «ОБЩЕНИЕ», «СЕРВИСЫ». Прописные — в компоненте
+		   (text-transform), разрядка — здесь. */
+		--text-overline-size: var(--step--2);
+		--text-overline-leading: var(--leading-snug);
+		--text-overline-weight: var(--weight-medium);
+		--text-overline-color: var(--muted);
+		--text-overline-tracking: 0.08em;
+		--text-overline: var(--text-overline-weight) var(--text-overline-size) / var(--text-overline-leading) var(--font-body);
+
+		/* Статья — текст поста на его странице и в редакторе (.article).
+		   Один ритм на базовой единице: --article-flow = одна строка текста
+		   (кегль × интерлиньяж), все вертикальные отступы — её доли и кратные.
+		   Rem-кегль, а не em: шаг ритма не растёт внутри крупного заголовка.
+		   Источники — docs/typography.md (Butterick, Bringhurst, Every Layout
+		   «Stack», utopia.fyi). */
+		--article-size: calc(var(--step-0) * 1.0625); /* 17px: тело на экране — 15–25px */
+		--article-leading: 1.55; /* 120–145% кегля у Butterick, чуть больше для экрана */
+		--article-flow: calc(var(--article-size) * var(--article-leading)); /* 1 строка */
+		--article-flow-item: calc(var(--article-flow) / 4); /* пункт списка — четверть строки */
+		--article-heading-leading: 1.2;
+		--article-heading-above: calc(var(--article-flow) * 1.5);
+		--article-heading-below: calc(var(--article-flow) / 3);
+		--article-h1: var(--step-3);
+		--article-h2: var(--step-2);
+		--article-h3: var(--step-1);
+		--article-measure: 66ch; /* 45–90 знаков, идеал ~66 (Bringhurst) */
+
+		/* Контрол — кнопка, поле, сегмент: одна высота и один радиус. */
+		--control-h: var(--tap);
+		--control-h-lg: 3.25rem;
+		--badge-h: 1.25rem; /* счётчик непрочитанного */
+
+		/* Радиусы по роли. Вложенное сходится: карточка (1.25rem) = контрол
+		   внутри (0.625rem) + поле карточки (0.625rem). */
+		--radius-item: var(--radius-sm); /* строка списка, чип, мелкая плитка */
+		--radius-control: var(--radius-md); /* кнопка, поле, меню, миниатюра */
+		--radius-card: var(--radius-lg); /* карточка, панель, диалог */
+		--radius-pill: var(--radius-full); /* пилюля, круг */
+		/* Пузырь и поле ввода. Не --radius-pill: тот растёт с высотой. */
+		--bubble-radius: 0.875rem;
+
+		/* Чистые белый и чёрный — для того, что лежит поверх фото и видео
+		   и не зависит от темы (подпись на кадре, тень под ней, затемнение). */
+		--white: oklch(1 0 0);
+		--black: oklch(0 0 0);
+		/* Слои по высоте. Внутри ступени порядок — calc(var(--z-…) ± n). */
+		--z-under: -1; /* под содержимым родителя (свет из угла на стартовом экране) */
+		--z-raised: 1; /* приподнять внутри компонента */
+		--z-sticky: 3; /* липкие шапки и полосы над лентой */
+		--z-popover: 20; /* меню, пикеры */
+		--z-editor: 150; /* редактор записи во весь экран */
+		--z-media: 190; /* просмотрщик вложений (и его мини-бар) */
+		--z-rooms: 197; /* оверлей комнат быстрой связи */
+		--z-overlay: 200; /* звонок поверх всего содержимого */
+		--z-drawer: 250; /* выдвижное меню над всем экраном */
+		--z-corner: 300; /* уголок с бургером — выше меню и оверлеев */
+		--z-badge: 400; /* плашка «идёт запись трассы»; меню, припаркованное на body */
+		--z-progress: 500; /* полоса синхронизации */
+		--z-float: 600; /* кнопка «цитировать» у выделения */
+		--z-modal: 1000; /* модальные диалоги */
+		--z-toast: 1100; /* уведомления поверх всего */
 	}
 
 	/* Широкие экраны: более драматичная шкала. Меняется только --ratio,
      вся ступенчатая шкала пересчитывается из него. Значения остаются
-     чистым rem (безопасно для зума). */
+     чистым rem (безопасно для зума). Поле экрана шире. */
 	@media (min-width: 48em) {
 		:root {
 			--ratio: 1.25;
+			--gutter: var(--space-m);
+			--btn-pad: var(--space-m);
 		}
 	}
 }
@@ -484,7 +717,7 @@
 
 	/* Видимый фокус с клавиатуры — пол доступности; никогда не убираем. */
 	:focus-visible {
-		outline: 2px solid var(--accent);
+		outline: 2px solid var(--focus);
 		outline-offset: 2px;
 		border-radius: 1px;
 	}
@@ -520,103 +753,53 @@
 }
 
 /* ============================================================== *
- *  elements — управляемые дефолты для голых тегов               *
+ *  elements — дефолты голых тегов. НЕЙТРАЛЬНЫЕ: это база        *
+ *  интерфейса, а не статьи. Тег — смысл, вид даёт класс или роль. *
+ *  Журнальная типографика (поля абзацев и заголовков, ширина     *
+ *  строки, маркеры, цитаты, рамки таблиц) — в слое prose ниже,   *
+ *  только внутри .prose (markdown постов, справка, редактор).    *
  * ============================================================== */
 @layer elements {
 	/* ---- Заголовки --------------------------------------------------- */
+	/* Свойства заголовка как такового: плотная строка, вес ролей
+	   title/display, трекинг у крупных. Размера и полей нет: размер даёт
+	   роль или компонент, отступы — раскладка. */
 	h1,
 	h2,
 	h3,
 	h4,
 	h5,
 	h6 {
-		line-height: var(--line-height-heading);
-		font-weight: var(--weight-bold);
-		margin-block-start: var(--space-xl);
-		margin-block-end: var(--space-s);
+		line-height: var(--leading-tight);
+		font-weight: var(--weight-semibold);
 		scroll-margin-block-start: var(--space-l);
 	}
-	h1 {
-		font-size: var(--font-h1);
-	}
-	h2 {
-		font-size: var(--font-h2);
-	}
-	h3 {
-		font-size: var(--step-3);
-	}
-	h4 {
-		font-size: var(--step-2);
-	}
-	h5 {
-		font-size: var(--step-1);
-	}
-	h6 {
-		font-size: var(--step-0);
-	}
-	/* Уплотнение трекинга только у крупных заголовков. */
 	h1,
 	h2,
 	h3 {
 		letter-spacing: var(--heading-letter-spacing);
 	}
-	:is(h1, h2, h3, h4, h5, h6):first-child {
-		margin-block-start: 0;
+	/* Заголовок окна-диалога — роль title, шрифтом текста. */
+	[role="dialog"] h2 {
+		color: var(--text-title-color);
+		font-family: var(--font-body);
+		font-size: var(--text-title-size);
+		letter-spacing: -0.01em;
 	}
 
-	/* ---- Проза ------------------------------------------------------- */
-	p,
-	ul,
-	ol,
-	dl,
-	blockquote,
-	pre,
-	table,
-	figure {
-		margin-block: var(--space-m);
-	}
+	/* Абзац — бегущий текст: ширина строки 65ch — его читаемость, а не
+	   журнальное украшение. Абзац, который на деле подпись или заголовок
+	   в карточке, снимает меру своим классом. */
 	p {
 		max-width: var(--measure);
 	}
 
-	/* Возвращаем спискам аффордансы (сброс их убрал) — отступ управляем. */
-	ul,
-	ol {
-		padding-inline-start: var(--space-l);
-	}
-	ul {
-		list-style: disc;
-	}
-	ol {
-		list-style: decimal;
-	}
-	li {
-		margin-block: var(--space-3xs);
-	}
-	li::marker {
-		color: var(--marker-color);
-	}
-	:where(ul, ol) :where(ul, ol) {
-		margin-block: 0;
-	} /* поджимаем вложенность */
-
-	/* Навигационные списки — без маркеров. ::before с zero-width space
-     возвращает семантику списка для VoiceOver в Safari: он «теряет»
-     список, когда снят list-style. Символ невидим, ничего не сдвигает. */
-	nav :where(ul, ol) {
-		list-style: none;
-		padding-inline-start: 0;
-	}
+	/* Списки без маркеров (сброс) — и в навигации VoiceOver в Safari
+	   «теряет» такой список. ::before с zero-width space возвращает ему
+	   семантику; символ невидим и ничего не сдвигает. */
 	nav li::before {
 		content: "\200B";
 		float: left;
-	}
-
-	dt {
-		font-weight: var(--weight-bold);
-	}
-	dd {
-		margin-inline-start: var(--space-l);
 	}
 
 	/* ---- Ссылки ------------------------------------------------------ */
@@ -671,13 +854,13 @@
 	kbd {
 		background-color: var(--surface);
 		border: var(--border-width) solid var(--border);
-		border-radius: var(--radius);
+		border-radius: var(--radius-item);
 		padding: 0.1em 0.35em;
 	}
 	pre {
 		background-color: var(--surface);
 		border: var(--border-width) solid var(--border);
-		border-radius: var(--radius);
+		border-radius: var(--radius-control);
 		padding: var(--space-s);
 		overflow-x: auto;
 	}
@@ -688,63 +871,34 @@
 		font-size: inherit;
 	}
 
-	/* ---- Цитаты и линии ---------------------------------------------- */
-	blockquote {
-		border-inline-start: 0.25rem solid var(--accent);
-		padding-inline-start: var(--space-m);
-		color: var(--muted);
-		font-family: var(--font-serif); /* засечный контраст */
-		font-style: italic;
-	}
-	hr {
-		border-block-start: var(--border-width) solid var(--border);
-		margin-block: var(--space-xl);
-	}
-
-	/* ---- Figure (гасим огромные UA-отступы, берём под контроль) ------ */
-	figure {
-		margin-inline: 0;
-	}
-	figcaption {
-		margin-block-start: var(--space-2xs);
-		font-size: var(--step--1);
-		color: var(--muted);
-		font-family: var(--font-serif); /* засечный контраст */
-		text-wrap: balance;
-	}
-
 	/* ---- Кнопки ------------------------------------------------------ */
+	/* Тег значит «нажимается», а не «акцентная плашка»: строка чата,
+	   плитка, чип — тоже <button>. Вид даёт .btn / .icon-btn. Здесь —
+	   только свойства любого нажимаемого: курсор, плотная строка, радиус
+	   контрола (по нему идут подложка наведения и кольцо фокуса). */
 	button,
 	[type="button"],
 	[type="reset"],
 	[type="submit"] {
-		display: inline-block;
-		padding: var(--space-2xs) var(--space-m);
-		border: var(--border-width) solid transparent;
-		border-radius: var(--radius);
-		background-color: var(--accent);
-		color: var(--accent-contrast);
-		font-weight: var(--weight-bold);
-		line-height: 1.2;
+		font-weight: var(--weight-medium); /* на макетах текст кнопок — medium */
+		line-height: var(--leading-snug);
+		border-radius: var(--radius-control);
 		cursor: pointer;
 		transition:
 			background-color var(--transition-speed) var(--transition-ease),
-			transform var(--transition-speed) var(--transition-ease);
+			color var(--transition-speed) var(--transition-ease);
 	}
-	button:hover,
-	[type="button"]:hover,
-	[type="reset"]:hover,
-	[type="submit"]:hover {
-		background-color: var(--accent-hover);
-	}
-	button:active,
-	[type="button"]:active,
-	[type="reset"]:active,
-	[type="submit"]:active {
-		transform: translateY(1px);
+	/* Кнопка с иконкой перед текстом: иконка и текст — в одну строку по
+	   центру (иначе svg и текст ложились без общей базовой линии и текст
+	   уезжал вниз). Поля --step-0 — компактнее полного --space-m. */
+	button:has(> .icon),
+	[type="button"]:has(> .icon) {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2xs);
+		padding-inline: var(--step-0);
 	}
 	button:disabled,
-	button[disabled],
 	[type="button"]:disabled,
 	[type="reset"]:disabled,
 	[type="submit"]:disabled {
@@ -767,33 +921,31 @@
 		width: 100%;
 		max-width: 100%;
 		padding: var(--space-2xs) var(--space-xs);
-		border: var(--border-width) solid var(--border);
-		border-radius: var(--radius);
+		border: var(--border-width) solid var(--border-strong);
+		border-radius: var(--radius-control);
 		background-color: var(--surface);
 		line-height: 1.4;
+	}
+	/* Однострочное поле и список — высотой с кнопку (цель для пальца). */
+	input:not([type="button"], [type="reset"], [type="submit"], [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
+	select {
+		min-block-size: var(--control-h);
 	}
 	input:focus-visible,
 	textarea:focus-visible,
 	select:focus-visible {
 		border-color: var(--accent);
+		outline: none;
+		box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent), transparent 82%);
 	}
-	/* У select сброс снял нативную стрелку (appearance:none). Возвращаем
-     каретку своей SVG-иконкой — поле остаётся стилистически своим, но
-     снова читается как выпадающий список. */
-	/* Этап 70-довесок-2 — пользователь предложил двойную стрелочку
-     (▲▼) вместо одинарной вниз: сильнее читается как "открыть список",
-     не как "стрелка вниз" на кнопке. Тот же размер/позиция/цвет, что
-     раньше — просили только форму, не оформление. */
+	/* У select сброс снял нативную стрелку — возвращаем своей SVG
+	   (двойная ▲▼: читается как «открыть список»). */
 	select {
 		padding-inline-end: var(--space-xl);
 		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23888888' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round' d='M4 6l4-4 4 4M4 10l4 4 4-4'/%3E%3C/svg%3E");
 		background-position: right var(--space-s) center;
 		background-size: 0.8em;
 	}
-	/* Этап 70-довесок-2 — раньше :disabled был задан только кнопкам
-     (button:disabled выше) — поля вообще не имели disabled-стиля,
-     хотя атрибут на них штатно используется по всему проекту. Тот же
-     приём (cursor+opacity), что у кнопок. */
 	input:disabled,
 	textarea:disabled,
 	select:disabled {
@@ -807,28 +959,17 @@
 	label {
 		cursor: pointer;
 	}
-	/* Подпись поля: <label>Телефон</label> над контролом. :not(:has(...))
-     отличает её от label'а, оборачивающего сам контрол (радио/чекбокс),
-     — тот остаётся обычным инлайном и не раздувается. */
+	/* Подпись поля над контролом — роль label. :not(:has(...)) отличает её
+	   от label, оборачивающего сам контрол (радио/чекбокс). */
 	label:not(:has(input, select, textarea)) {
 		display: block;
 		margin-block-end: var(--space-3xs);
-		font-size: var(--step--1);
-		font-weight: var(--weight-bold);
-	}
-	fieldset {
-		border: var(--border-width) solid var(--border);
-		border-radius: var(--radius);
-		padding: var(--space-s);
-	}
-	legend {
-		padding-inline: var(--space-2xs);
+		font: var(--text-label);
+		color: var(--text-label-color);
 	}
 
-	/* Возвращаем нативную отрисовку и ожидаемые курсоры этим контролам:
-     reset снял appearance у всех input, но этим он нужен — иначе
-     чекбоксы/радио/ползунок исчезают, а accent-color красить нечего. */
-	[type="checkbox"],
+	/* Сброс снял appearance у всех input — этим он нужен, иначе чекбоксы,
+	   радио и ползунок исчезают, а accent-color красить нечего. */
 	[type="radio"],
 	[type="range"],
 	[type="color"] {
@@ -836,57 +977,181 @@
 		accent-color: var(--accent);
 		cursor: pointer;
 	}
-	:where(
-		a[href],
-		button,
-		label[for],
-		select,
-		summary,
-		[type="checkbox"],
-		[type="radio"]
-	) {
+	/* Флажок — скруглённый квадрат с акцентной рамкой и галочкой, а не
+	   нативный вид ОС (одинаков во всех браузерах и темах). */
+	[type="checkbox"] {
+		appearance: none;
+		flex: none;
+		display: inline-grid;
+		place-items: center;
+		inline-size: 1.75rem;
+		block-size: 1.75rem;
+		border: 1.5px solid var(--accent);
+		border-radius: var(--radius-item);
+		background: none;
+		cursor: pointer;
+	}
+	[type="checkbox"]:checked::after {
+		content: "";
+		inline-size: 0.4rem;
+		block-size: 0.8rem;
+		border: solid var(--accent);
+		border-width: 0 2px 2px 0;
+		rotate: 45deg;
+		translate: 0 -1px;
+	}
+	:where(a[href], button, label[for], select, summary, [type="checkbox"], [type="radio"]) {
 		touch-action: manipulation; /* убирает 300мс задержку двойного тапа-зума */
 	}
 
 	/* ---- Таблицы ----------------------------------------------------- */
 	th,
 	td {
-		padding: var(--space-2xs) var(--space-s);
-		border: var(--border-width) solid var(--border);
 		text-align: start;
 		vertical-align: top;
 		font-variant-numeric: tabular-nums; /* колонки чисел выравниваются по разрядам */
 	}
-	th {
-		font-weight: var(--weight-bold);
-		background-color: var(--surface);
-	}
 	caption {
 		text-align: start;
-		color: var(--muted);
-		margin-block-end: var(--space-2xs);
 	}
 
 	/* ---- Details / summary ------------------------------------------- */
-	/* padding убран (пользователь): глобальный отступ протекал во ВСЕ
-	   <details>, включая .menu (ActionsMenu, actions-menu.jsx) — тот не
-	   задаёт свой padding, т.к. задуман как маленькая круглая кнопка-меню
-	   (.icon-btn внутри), а получал раздутый бокс на var(--space-s) со
-	   всех сторон. border/border-radius остаются дефолтом для голых
-	   <details> без собственного класса; .req/.replies уже держат свои
-	   border/border-radius явно (custom.css) — эта правка их не касается.
-	   .req/.replies теряли ПАДДИНГ отсюда же — компенсировано их
-	   собственными правилами в custom.css (не молчаливый регресс). */
-	details {
-		border: var(--border-width) solid var(--border);
-		border-radius: var(--radius);
-	}
 	summary {
 		cursor: pointer;
+	}
+}
+
+/* ============================================================== *
+ *  prose — журнальная типографика, только внутри .prose:         *
+ *  markdown постов и сообщений, справка, редактор постов.        *
+ *  :where(.prose) не добавляет специфичности — правила весят как  *
+ *  голый тег, и любой класс компонента их перебивает.            *
+ * ============================================================== */
+@layer prose {
+	:where(.prose) {
+		font-variant-numeric: oldstyle-nums proportional-nums; /* старостильные цифры в тексте */
+		--marker-color: var(--accent); /* акцентные маркеры списков */
+	}
+
+	/* ---- Заголовки --------------------------------------------------- */
+	:where(.prose) :is(h1, h2, h3, h4, h5, h6) {
+		margin-block-start: var(--space-xl);
+		margin-block-end: var(--space-s);
+	}
+	:where(.prose) h1 {
+		font-size: var(--font-h1);
+	}
+	:where(.prose) h2 {
+		font-size: var(--font-h2);
+	}
+	:where(.prose) h3 {
+		font-size: var(--step-3);
+	}
+	:where(.prose) h4 {
+		font-size: var(--step-2);
+	}
+	:where(.prose) h5 {
+		font-size: var(--step-1);
+	}
+	:where(.prose) h6 {
+		font-size: var(--step-0);
+	}
+	:where(.prose) :is(h1, h2, h3, h4, h5, h6):first-child {
+		margin-block-start: 0;
+	}
+
+	/* ---- Абзацы и блоки ---------------------------------------------- */
+	:where(.prose) :is(p, ul, ol, dl, blockquote, pre, table, figure) {
+		margin-block: var(--space-m);
+	}
+	:where(.prose) p {
+		max-width: var(--measure);
+	}
+
+	/* ---- Списки ------------------------------------------------------ */
+	:where(.prose) :is(ul, ol) {
+		padding-inline-start: var(--space-l);
+	}
+	:where(.prose) ul {
+		list-style: disc;
+	}
+	:where(.prose) ol {
+		list-style: decimal;
+	}
+	:where(.prose) li {
+		margin-block: var(--space-3xs);
+	}
+	:where(.prose) li::marker {
+		color: var(--marker-color);
+	}
+	:where(.prose) :where(ul, ol) :where(ul, ol) {
+		margin-block: 0;
+	} /* поджимаем вложенность */
+	:where(.prose) dt {
 		font-weight: var(--weight-bold);
 	}
-	details[open] > summary {
+	:where(.prose) dd {
+		margin-inline-start: var(--space-l);
+	}
+
+	/* ---- Цитаты и линии ---------------------------------------------- */
+	:where(.prose) blockquote {
+		border-inline-start: 0.25rem solid var(--accent);
+		padding-inline-start: var(--space-m);
+		color: var(--muted);
+		font-family: var(--font-serif); /* засечный контраст */
+		font-style: italic;
+	}
+	:where(.prose) hr {
+		border-block-start: var(--border-width) solid var(--border);
+		margin-block: var(--space-xl);
+	}
+
+	/* ---- Figure ------------------------------------------------------ */
+	:where(.prose) figure {
+		margin-inline: 0;
+	}
+	:where(.prose) figcaption {
+		margin-block-start: var(--space-2xs);
+		font-size: var(--step--1);
+		color: var(--muted);
+		font-family: var(--font-serif); /* засечный контраст */
+		text-wrap: balance;
+	}
+
+	/* ---- Таблицы ----------------------------------------------------- */
+	:where(.prose) :is(th, td) {
+		padding: var(--space-2xs) var(--space-s);
+		border: var(--border-width) solid var(--border);
+	}
+	:where(.prose) th {
+		font-weight: var(--weight-bold);
+		background-color: var(--surface);
+	}
+	:where(.prose) caption {
+		color: var(--muted);
+		margin-block-end: var(--space-2xs);
+	}
+	/* Зебра: чётные строки темнее — широкие таблицы читаются легче. */
+	:where(.prose) tbody tr:nth-child(even) {
+		background-color: var(--surface);
+	}
+
+	/* ---- Details ----------------------------------------------------- */
+	:where(.prose) details {
+		border: var(--border-width) solid var(--border);
+		border-radius: var(--radius-control);
+	}
+	:where(.prose) details[open] > summary {
 		margin-block-end: var(--space-s);
+	}
+
+	/* Висячая пунктуация — оптически ровный край абзаца. Только Safari;
+	   в остальных игнорируется, ничего не ломая. */
+	@supports (hanging-punctuation: first) {
+		:where(.prose) {
+			hanging-punctuation: first last;
+		}
 	}
 }
 
@@ -941,26 +1206,6 @@
 		border: 0;
 	}
 
-	/* ---- .prose — «журнальный» режим (opt-in характер) ---------------
-     Включаешь на блоке-обёртке: <article class="prose">. База НАМЕРЕННО
-     не навязывает этот характер всем — он живёт здесь, по желанию. */
-	.prose {
-		font-variant-numeric: oldstyle-nums proportional-nums; /* старостильные цифры в тексте */
-		--marker-color: var(--accent); /* акцентные маркеры списков */
-	}
-	/* Зебра в таблицах контента — чётные строки слегка темнее, читаемость
-     широких таблиц растёт. Только в .prose: служебные таблицы не пачкаем. */
-	.prose tbody tr:nth-child(even) {
-		background-color: var(--surface);
-	}
-	/* Вводный абзац (standfirst): первый абзац после h1 — крупнее и спокойнее. */
-	.prose > h1 + p {
-		font-size: var(--step-1);
-		line-height: 1.5;
-		color: var(--muted);
-		text-wrap: balance;
-		max-width: var(--measure);
-	}
 	/* Надзаголовок-«кикер»: <p class="eyebrow">РУБРИКА</p> над заголовком. */
 	.eyebrow {
 		text-transform: uppercase;
@@ -978,13 +1223,6 @@
 		font-weight: var(--weight-bold);
 		color: var(--accent);
 		margin-inline-end: 0.08em;
-	}
-	/* Висячая пунктуация — оптически ровный край абзаца. Только Safari
-     (mid-2026); в остальных просто игнорируется, ничего не ломая. */
-	@supports (hanging-punctuation: first) {
-		.prose {
-			hanging-punctuation: first last;
-		}
 	}
 }
 
@@ -1011,11 +1249,25 @@
 
 /* ============================================================== *
  *  composition — обязательный слой раскладки, PROCESS-DOCS/       *
- *  REGLAMENT.md. Ничего, кроме display/flex/grid/gap/overflow/    *
+ *  src/styles/REGLAMENT.md. Ничего, кроме display/flex/grid/gap/overflow/    *
  *  размера — ни одного цвета, шрифта, радиуса, тени (раздел 1).   *
  *  Параметры — через --переменные на элементе, не через классы    *
  *  (.stack-sm и т.п. запрещены регламентом).                      *
  * ============================================================== */
+/* Параметры примитивов НЕ наследуются: обычное кастомное свойство
+   протекает во вложенные элементы, и вложенный .stack без своего --gap
+   брал отступ предка, а колонка внутри строки с --align:center сжимала
+   и центрировала детей. Задал на элементе — действует на нём одном.
+   --threshold не регистрируется: его читает ребёнок .switch (.switch > *),
+   а задаётся он на самом .switch — наследование на шаг здесь задумано.
+   --measure тоже нет: это общий токен на :root (длина строки прозы). */
+@property --gap { syntax: "*"; inherits: false; }
+@property --align { syntax: "*"; inherits: false; }
+@property --pad { syntax: "*"; inherits: false; }
+@property --min { syntax: "*"; inherits: false; }
+@property --lines { syntax: "*"; inherits: false; }
+@property --aspect { syntax: "*"; inherits: false; }
+
 @layer composition {
 	/* align-items: var(--align, normal) на всех пяти flex-контейнерах —
 	   REGLAMENT.md §5 (правка композиционного слоя, найдено 176 инлайновых
@@ -1050,11 +1302,11 @@
 	.self-start  { align-self: start; }
 	.self-center { align-self: center; }
 	.self-end    { align-self: end; }
-	.over        { z-index: 1; }
+	.over        { z-index: var(--z-raised); }
 
 	.screen   { min-block-size: 100dvh;
 	            padding-block-end: var(--safe-area-inset-bottom, env(safe-area-inset-bottom)); }
-	.shell    { block-size: 100dvh; overflow: hidden;
+	.shell    { block-size: 100dvh; overflow: clip; /* не hidden: hidden прокручивается программно */
 	            padding-block-end: var(--safe-area-inset-bottom, env(safe-area-inset-bottom)); }
 	.scroller { overflow-y: auto; overscroll-behavior: contain; } /* REGLAMENT.md §5 — overflow-block не существует как свойство */
 	.stick    { position: sticky; inset-block-start: 0; }
@@ -1076,6 +1328,7 @@
  *  Override доступности — вне слоёв, чтобы побеждать всё.        *
  *  Уважаем пользователей, попросивших меньше движения.          *
  * ============================================================== */
+/* stylelint-disable declaration-no-important */
 @media (prefers-reduced-motion: reduce) {
 	*,
 	*::before,
@@ -1086,3 +1339,4 @@
 		scroll-behavior: auto !important;
 	}
 }
+/* stylelint-enable declaration-no-important */

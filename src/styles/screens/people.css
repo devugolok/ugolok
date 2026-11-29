@@ -1,0 +1,533 @@
+/* Экран (слой screens). Люди: контакты, карточка человека (.ucard), заявки, группы,
+   карточка контакта, добавление контакта. */
+/* .row/.grow (раскладка) уже в JSX — здесь только оформление/сайзинг. */
+.row.contacts-add-form {
+	flex-wrap: nowrap;
+	align-items: stretch;
+}
+.contact-add-field input {
+	flex: 1;
+	min-width: 0;
+	border: none;
+	background: none;
+	color: var(--fg);
+	font-size: var(--step-1);
+	padding-block: var(--space-2xs);
+}
+.contact-add-field input:focus-visible {
+	outline: none;
+}
+.contacts-add-form button[type="submit"] {
+	flex: none;
+	border-start-start-radius: 0;
+	border-end-start-radius: 0;
+}
+@media (max-width: 47.99em) {
+	.contact-add-field {
+		min-height: 2.25rem;
+	}
+	.contact-add-field input {
+		font-size: var(--step-0);
+		padding-block: 0;
+	}
+}
+
+/* Та же форма на самом экране "Контакты" (contacts.jsx, .contacts-add-panel,
+   не модалка) — живой фидбек: поле ключа и кнопка делили ширину пополам,
+   ключу почти не оставалось места. Поле на всю ширину, кнопка под ним по
+   центру (не растянута, как в модалке — здесь ширина экрана не так
+   стеснена), скруглена со всех сторон. */
+.contacts-add-panel .row.contacts-add-form {
+	flex-wrap: wrap;
+	gap: var(--space-2xs);
+}
+.contacts-add-panel .contact-add-field {
+	flex-basis: 100%;
+	border-inline-end: var(--border-width) solid var(--border);
+	border-radius: var(--radius-sm);
+}
+.contacts-add-panel .contacts-add-form button[type="submit"] {
+	flex: none;
+	/* align-self центрирует по ПОПЕРЕЧНОЙ оси (вертикали) — кнопка одна на
+	   своей строке после wrap, по факту прижималась к левому краю. auto-
+	   отступы по инлайн-оси — стандартный приём центрирования flex-item
+	   вдоль ГЛАВНОЙ оси. Живой фидбек. */
+	margin-inline: auto;
+}
+.contacts-main section h2 {
+	font-size: var(--step-1);
+	margin-block-end: var(--space-s);
+}
+
+/* Пользователь: "Контакты" — главный рабочий блок, поднять над заявками/
+   заблокированными и выделить рамкой. Тот же язык карточки, что aside
+   слева (.card), плюс собственный отступ снизу (двойная сепарация: рамка
+   ВОКРУГ и явный зазор ПОСЛЕ — от следующего блока "Входящие заявки"). */
+.contacts-primary-section {
+	padding: var(--space-m);
+	margin-block-end: var(--space-l);
+}
+/* .stack (раскладка) уже в JSX. */
+.group-filter-list {
+	list-style: none;
+	padding-inline-start: 0;
+	margin-block: 0 var(--space-s);
+}
+/* .group-filter-chip — .row (раскладка) уже в JSX, собственных декоративных
+   свойств не осталось. */
+.group-filter-chip label {
+	/* flex:1 (=1 1 0%) даёт нулевой flex-basis — когда соседние кнопки
+	   "Переименовать"/"Удалить" не сжимаются (свой min-content), label
+	   схлопывался почти до нуля и текст переносился ПО БУКВЕ. flex-basis:
+	   auto — минимум по содержимому, растёт только сверх него. */
+	flex: 1 1 auto;
+	min-width: fit-content;
+	padding: var(--space-3xs) var(--space-2xs);
+	border-radius: var(--radius);
+	cursor: pointer;
+}
+.group-filter-chip:has(:checked) label {
+	background-color: color-mix(in oklch, var(--accent), transparent 85%);
+	color: var(--accent);
+	font-weight: var(--weight-bold);
+}
+.group-filter-chip input {
+	width: auto;
+	accent-color: var(--accent);
+}
+/* "Переименовать"/"Удалить"/"Сохранить"/"Отмена" — вторичные действия
+   ОДНОЙ строки фильтра, не первичный CTA: тихие, компактные, тот же
+   приём, что .contact-row-actions. Без этого длинное "Переименовать"
+   в узком aside рендерилось жирной залитой кнопкой во всю ширину
+   собственной строки — тяжелее самого фильтра, который она обслуживает. */
+.group-filter-chip button {
+	background-color: transparent;
+	color: var(--muted);
+	border-color: var(--border);
+	font-weight: var(--weight-normal);
+	font-size: var(--step--2);
+	padding: var(--space-3xs) var(--space-2xs);
+}
+.group-filter-chip button:hover {
+	background-color: var(--surface-raised);
+	color: var(--fg);
+}
+
+/* Совсем узко (телефон в один столбец, ~360 CSS-px и меньше): имя и
+   био уходят под аватар — 6rem аватара рядом с текстом в 8 символов
+   читаются хуже, чем тот же текст под ним. */
+.group-chip button {
+	background: none;
+	border: none;
+	padding: 0;
+	color: inherit;
+	font-weight: var(--weight-bold);
+	line-height: 1;
+}
+
+/* Аватар контакта (пользователь: не круглый, а --radius — тот же скруглённый
+   квадрат, что остальные карточки в приложении, не отдельный "человеческий"
+   мотив). */
+.contact-identity {
+	/* .row (раскладка) уже в JSX. */
+	text-align: left;
+}
+.contact-identity-btn {
+	background: none;
+	border: none;
+	padding: 0;
+	text-align: left;
+	font: inherit;
+	color: inherit;
+}
+.contact-identity small {
+	display: block;
+	color: var(--muted);
+}
+.contact-identity-npub {
+	font-family: var(--font-mono);
+}
+
+/* Секции "Отправленные заявки"/"Отклонённые" (VISUAL.md v2) — вторичные,
+   редко нужные списки, теперь свёрнуты в <details> (нативная раскрывашка,
+   доступна с клавиатуры) — не отвлекают от главного ("Контакты" и
+   "Входящие заявки", те остаются развёрнутыми всегда: первое — рабочий
+   список, второе — требует решения пользователя, прятать по умолчанию
+   было бы неверно). */
+.requests {
+}
+.req {
+}
+.req > summary {
+	/* Пользователь: var(--space-s) делал строку огромной — заголовок
+	   раскрывашки, не отдельная кнопка с воздухом вокруг. */
+	font-weight: var(--weight-bold);
+}
+.req > summary::-webkit-details-marker {
+	display: none;
+}
+.req__count {
+	color: var(--muted);
+}
+.req__chev {
+	margin-inline-start: auto;
+	color: var(--muted);
+	transition: transform var(--transition-speed) var(--transition-ease);
+}
+.req[open] .req__chev {
+	transform: rotate(90deg);
+}
+.req__body {
+	padding: 0 var(--space-s) var(--space-s);
+}
+.hint {
+	color: var(--muted);
+	font-size: var(--step--1);
+	margin-block-start: var(--space-2xs);
+}
+
+/* ---- 6. Контакты ---------------------------------------------------- */
+.contacts-page,
+.contacts-main {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-s);
+}
+
+/* VISUAL.md v2 (пользователь): "юзай css grid на всю катушку, все эти
+   area штуки... container queries" — было flex-row + @media(min-width);
+   теперь grid-template-areas + @container (контейнер — .content-wrapper,
+   см. выше: отступ смотрит на РЕАЛЬНО доступную ширину экрана, не на
+   вьюпорт целиком — тот отличается на ширину сайдбара). */
+.contacts-main {
+	grid-area: list;
+	min-width: 0;
+	gap: var(--space-m);
+}
+.contact-groups {
+	/* Живой фидбег — зазор между рядом групп/"+" и формой новой группы был
+	   едва заметен. */
+	gap: var(--space-m);
+}
+.contact-chips {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2xs);
+}
+.contact-chips .group-filter-chip {
+	display: inline-flex;
+	align-items: center;
+	min-block-size: 2.5rem;
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-full);
+	background: none;
+	color: var(--fg);
+}
+.contact-chips .group-filter-chip input[type="checkbox"] {
+	appearance: none;
+	inline-size: 0;
+	block-size: 0;
+	position: absolute;
+	opacity: 0;
+}
+.contact-chips .group-filter-chip label {
+	color: inherit;
+	display: block;
+	margin: 0;
+	padding: 0 var(--space-m);
+	line-height: 2.375rem;
+	font-size: var(--step-0);
+	cursor: pointer;
+}
+.contact-chips .group-filter-chip:has(input:checked) {
+	background-color: var(--accent);
+	border-color: var(--accent);
+	color: var(--accent-contrast);
+}
+.contact-chips .group-filter-chip:has(input:checked) label {
+	font-weight: var(--weight-medium);
+}
+.contact-chips .group-filter-chip:has(input:focus-visible) {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+.contact-chips .group-filter-chip .menu > summary {
+	color: inherit;
+	inline-size: 2rem;
+	block-size: 2rem;
+	min-inline-size: 0;
+	min-block-size: 0;
+}
+.contact-chips .group-filter-chip label + .menu {
+	margin-inline-start: calc(-1 * var(--space-s));
+	margin-inline-end: var(--space-3xs);
+}
+.chip-add,
+.chip-add:has(> .icon) {
+	display: inline-grid;
+	place-items: center;
+	inline-size: 3.25rem;
+	min-block-size: 2.5rem;
+	padding: 0;
+	background: none;
+	color: var(--fg);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-full);
+}
+.chip-add:hover {
+	background-color: color-mix(in oklch, var(--fg), transparent 94%);
+	color: var(--fg);
+}
+.contact-group-form input {
+	flex: 1 1 auto;
+}
+.contacts-add-panel {
+	padding: var(--space-s) var(--space-m);
+	background-color: var(--surface);
+	border-radius: var(--radius-lg);
+}
+.contact-add-label {
+	display: block;
+	font-size: var(--step--2);
+	color: var(--muted);
+	line-height: 1.2;
+	font-weight: var(--weight-medium);
+}
+.contacts-add-form {
+	gap: var(--space-2xs);
+	flex-wrap: nowrap;
+}
+.contact-add-field {
+	border-inline-end: none;
+	min-width: 0;
+	flex: 1 1 auto;
+	border-start-end-radius: 0;
+	border-end-end-radius: 0;
+	color: var(--muted);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-md);
+	background-color: var(--bg);
+	padding-inline: var(--space-s);
+	min-block-size: var(--tap);
+	flex-wrap: nowrap;
+}
+.contact-add-field input {
+	border: 0;
+	background: none;
+	padding: 0;
+	min-block-size: 0;
+	box-shadow: none;
+}
+.contacts-add-form > button {
+	border-radius: var(--radius-md);
+	white-space: nowrap;
+}
+.contacts-requests > h2,
+.contacts-main > section > h2 {
+	font-size: var(--step-1);
+	font-weight: var(--weight-normal);
+	letter-spacing: 0;
+	color: var(--fg);
+	margin: 0;
+}
+.contacts-requests {
+	margin-block-start: var(--space-s);
+}
+.requests {
+	margin-block-start: 0;
+}
+.req {
+	padding: var(--space-s);
+	border: 0;
+	border-block-start: var(--border-width) solid var(--hairline);
+	border-radius: 0;
+	background: none;
+}
+.req > summary {
+	list-style: none;
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	min-block-size: 3rem;
+	font-weight: var(--weight-normal);
+}
+.req__count {
+	color: var(--muted);
+}
+
+/* Чип группы — теперь напрямую в зоне UserCard meta (раздел "Контакты",
+   contacts.jsx), без обёртки .contact-row-groups: .ucard__meta уже даёт
+   .row-раскладку зоны (компонент), своей обёртки-каркаса не нужно. */
+.group-chip {
+	background-color: color-mix(in oklch, var(--accent-2), transparent 85%);
+	color: var(--accent-2);
+	padding-inline: var(--space-2xs);
+	border-radius: calc(infinity * 1px);
+	font-size: var(--step--1);
+	font-weight: var(--weight-medium);
+}
+
+/* Контакты: у списка нет собственных боковых полей. */
+.contacts-primary-section,
+.contacts-main > section {
+	padding: 0;
+}
+/* Рамка и фокус у обёртки, а не у самого <input> внутри неё. */
+.contact-add-field:focus-within {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent), transparent 82%);
+}
+.contact-add-field input:focus-visible,
+.contact-add-field input:focus {
+	outline: none;
+	border: 0;
+	box-shadow: none;
+}
+.contact-modal__section h3 {
+	margin: 0 0 var(--space-2xs);
+	color: var(--muted);
+	font-size: var(--step--1);
+	font-weight: var(--weight-medium);
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+}
+.contact-modal__facts > div {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-s);
+	padding-block: var(--space-2xs);
+	border-block-end: var(--border-width) solid var(--hairline);
+}
+.contact-modal__facts > div:last-child {
+	border-block-end: 0;
+}
+.contact-modal__facts dt {
+	color: var(--muted);
+	font-size: var(--step--1);
+	font-weight: var(--weight-normal);
+}
+.contact-modal__facts dd {
+	margin: 0;
+	text-align: end;
+}
+.contact-modal__key code {
+	font-size: var(--step--1);
+	overflow-wrap: anywhere;
+}
+.contact-modal__footer > button,
+.contact-modal__footer > button:has(> .icon) {
+	flex: 1 1 auto;
+}
+/* Телефон: карточка — «шторка» снизу на всю ширину. */
+@media (max-width: 35.99em) {
+	.modal-backdrop:has(.contact-modal) {
+		align-items: flex-end;
+		padding: 0;
+	}
+}
+
+/* Контакты: строка групп — третья строка текстовой колонки карточки
+   (UserCard metaInside), под био. */
+.contact-group-line {
+	flex-wrap: wrap;
+	column-gap: var(--space-2xs);
+	/* Тот же размер, что у .ucard__bio (пользователь), не мельче и не крупнее. */
+	font-size: var(--font-size-bio);
+}
+/* Группы — обычный текст в размер био, не пилюли. */
+.contact-group-line .group-chip {
+	background: none;
+	color: var(--fg);
+	padding-inline: 0;
+	font-size: inherit;
+	font-weight: var(--weight-normal);
+}
+.contact-group-line .group-chip button {
+	color: var(--accent);
+	padding-inline: var(--space-3xs);
+	min-block-size: 0;
+	min-inline-size: 0;
+	font-weight: var(--weight-normal);
+}
+.contact-group-line__label {
+	color: var(--muted);
+}
+.contact-group-line .icon {
+	inline-size: 1em;
+	block-size: 1em;
+	color: var(--muted);
+}
+/* Ссылка, а не кнопка-пилюля: видимая подпись + подчёркивание. */
+.add-to-group-link {
+	color: var(--accent);
+	text-decoration: underline;
+	text-underline-offset: 0.2em;
+	min-block-size: 2rem;
+}
+/* Меню «Добавить в группу»: полностью непрозрачное, с полом по ширине —
+   поле с кнопкой всегда помещается, ничего не торчит за край. */
+.menu-pop:has(.add-to-group-new) {
+	background-color: var(--surface);
+	min-inline-size: 15rem;
+	box-sizing: border-box;
+	overflow: hidden;
+}
+.menu-pop .add-to-group-new {
+	padding: var(--space-xs) var(--space-s) var(--space-2xs);
+	margin-block-start: var(--space-3xs);
+	border-block-start: var(--border-width) solid var(--hairline);
+	background-color: var(--surface);
+	flex-wrap: nowrap;
+	box-sizing: border-box;
+}
+/* Групп для выбора нет — только форма, разделитель сверху не нужен. */
+.menu-pop .add-to-group-new:first-child {
+	border-block-start: 0;
+	margin-block-start: 0;
+}
+.menu-pop .add-to-group-new input {
+	flex: 1 1 auto;
+	min-inline-size: 0;
+	inline-size: 100%;
+	min-block-size: 2.25rem;
+	padding-inline: var(--space-xs);
+	background-color: light-dark(var(--white), var(--bg));
+	color: var(--fg);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-md);
+}
+.menu-pop .add-to-group-new button {
+	flex: none;
+	inline-size: auto;
+	justify-content: center;
+	min-block-size: 2.25rem;
+	padding-inline: var(--space-s);
+	background-color: var(--accent);
+	color: var(--accent-contrast);
+	border: 0;
+	border-radius: var(--radius-md);
+	font-weight: var(--weight-medium);
+}
+.menu-pop .add-to-group-new button:hover:not(:disabled) {
+	background-color: var(--accent-hover);
+}
+.menu-pop .add-to-group-new button:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+.contacts-groups-intro {
+	margin: 0;
+	max-inline-size: none;
+}
+/* Ссылки в строке групп — удобная зона нажатия при компактной высоте. */
+.contact-group-line .add-to-group-link,
+.contact-group-line .group-chip button {
+	padding-block: 0.2rem;
+}
+@container ucard (max-width: 26rem) {
+	.contact-group-line .icon {
+		display: none;
+	}
+}

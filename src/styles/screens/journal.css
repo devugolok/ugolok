@@ -1,0 +1,208 @@
+/* Экран (слой screens). Журнал и «Сегодня». */
+/* НАЙДЕННЫЙ ДЕФЕКТ: селектор был `.journal .mark-txt`, но .mark-txt живёт
+   в шапке (Screen actions), а .journal — в теле экрана. Правило не
+   совпадало никогда, подпись "Отметить прочитанным" не пряталась на узком
+   экране ни разу с момента написания. Контейнер теперь .screen-head
+   (объявлен выше), селектор — по фактическому месту кнопки. */
+
+.jgroup {
+	margin-block-start: var(--space-l);
+}
+.jgroup:first-of-type {
+	margin-block-start: var(--space-m);
+}
+
+/* Подводка вкладки "Новое" — одна строка, объясняющая, что это за список
+   и куда девается прочитанное. */
+.jlead {
+	margin-block: 0 var(--space-m);
+}
+.jlead--foot {
+	margin-block: var(--space-m) 0;
+}
+
+/* Точечное "прочитано" на строке — обратимая по одной записи альтернатива
+   разрушительному "отметить всё". Появляется по наведению/фокусу; на
+   сенсорных устройствах наведения нет, там видна всегда. */
+.jitem {
+	position: relative;
+}
+.jread {
+	opacity: 0;
+}
+.jitem:hover .jread,
+.jread:focus-visible {
+	opacity: 1;
+}
+@media (hover: none) {
+	.jread {
+		opacity: 1;
+	}
+}
+
+/* "Показать ещё за <дата>" вместо пагинации. */
+.jmore {
+	margin-block-start: var(--space-l);
+	padding-block-start: var(--space-m);
+	border-block-start: var(--border-width) solid var(--border);
+}
+
+/* Тон — те же три выражения, что уже работают в .jtype--lamp/--draught/
+   --bad. В пункте МЕНЮ красится только иконка: цветной текст в плотном
+   списке читается хуже и спорит с --fg. */
+.jcat--lamp > .icon,
+.jcat--lamp > summary > .icon:first-child {
+	color: var(--accent);
+}
+.jcat--draught > .icon,
+.jcat--draught > summary > .icon:first-child {
+	color: var(--accent-2);
+}
+.jcat--bad > .icon,
+.jcat--bad > summary > .icon:first-child {
+	color: var(--bad);
+}
+.jcat--muted > .icon,
+.jcat--muted > summary > .icon:first-child {
+	color: var(--muted);
+}
+
+/* Пункт .menu-pop уже flex — подпись забирает остаток, счётчик .menu-hint
+   уезжает вправо своим margin-inline-start:auto. */
+.jcat__label {
+	flex: 1 1 auto;
+	min-inline-size: 0;
+}
+
+/* Шеврон триггера — приглушён, разворачивается при открытии. Анимируется
+   rotate (композитный), не height/margin — REGLAMENT.md §3 п.7. */
+.jfilter > summary > .icon:last-child {
+	color: var(--muted);
+	transition: rotate var(--transition-speed) var(--transition-ease);
+}
+.jfilter[open] > summary > .icon:last-child {
+	rotate: 180deg;
+}
+
+/* ---- Второй вид: ряд чипов на широком контейнере ------------------- */
+.filter-reel {
+	padding-block: var(--space-2xs);
+	scrollbar-width: none;
+}
+.filter-reel::-webkit-scrollbar {
+	display: none;
+}
+.slice.jcat--lamp {
+	color: var(--accent);
+}
+.slice.jcat--draught {
+	color: var(--accent-2);
+}
+.slice.jcat--bad {
+	color: var(--bad);
+}
+.slice.jcat--muted {
+	color: var(--muted);
+}
+
+/* Ровно ОДИН вид фильтра виден в каждый момент — дублирующего органа
+   управления на экране нет. Порог по ширине .slices-zone (§6.2). Было
+   52em — семь категорий + "Все события" не помещались в ряд вплоть до
+   ~1500px контейнера и уезжали в .reel-скролл без видимого скроллбара,
+   выглядело как обрезка. 93.75em = 1500px при корневых 16px, найдено
+   пользователем живьём. */
+@container (max-width: 93.75em) {
+	.filter-reel {
+		display: none;
+	}
+}
+@container (min-width: 93.75em) {
+	.filter-slot {
+		display: none;
+	}
+}
+
+/* Редизайн интерфейса, этап 4 (CONTRACTS.md) — экран "Сегодня": .rec
+   обёрнута в этот div ТОЛЬКО ради клика "перейти к записи в канал"
+   (клик по чекбоксу/меню/кнопкам внутри — их собственное поведение, JS-
+   обработчик пропускает такие клики), сама .rec не тронута. */
+.today-record {
+	cursor: pointer;
+}
+
+/* Ветка — нативное сворачивание + тёплая нить (подпись Уголка): левая
+   граница окрашена акцентом, тред читается как "нить разговора", не
+   просто отступ. Класс .replies — этап 69, имя из эталона REGLAMENT.md
+   раздела 4 ("Дерево ответов — рекурсия, не новый примитив"), было
+   .thread — то же самое поведение/CSS, только имя приведено в
+   соответствие с уже принятым в регламенте словарём. */
+.replies {
+	/* grid-column:1/-1 убран — мёртвый код от старой grid/subgrid раскладки
+	   .cmt__box (см. выше), .cmt-list уже .stack (flex), у <li> нет grid-
+	   родителя. Раньше — дефолт голого <details> (minimal.css), убранный
+	   оттуда из-за утечки в .menu (см. .req выше) — border/border-radius
+	   там же остаются глобальным дефолтом, компенсируется здесь только
+	   padding. */
+	padding: var(--space-s);
+}
+.replies > summary {
+	/* .row (раскладка) уже в JSX. */
+	list-style: none;
+	cursor: pointer;
+	color: var(--muted);
+	font-size: var(--step--2);
+	padding: var(--space-3xs) var(--space-2xs);
+	margin-block-start: var(--space-2xs);
+	border-radius: var(--radius-full);
+}
+.replies > summary::-webkit-details-marker {
+	display: none;
+}
+.replies > summary:hover {
+	background-color: var(--surface-raised);
+	color: var(--fg);
+}
+.jread {
+	position: absolute;
+	transition: opacity var(--transition-speed) var(--transition-ease);
+	inset-inline-end: var(--space-xs);
+	inset-block-start: auto;
+	inset-block-end: var(--space-2xs);
+	translate: none;
+}
+/* Заголовок дня липнет к верху скролл-зоны (.stick в разметке —
+   композиционный слой). Подложка обязательна: без неё строки ленты
+   просвечивают сквозь заголовок при прокрутке. */
+.jgroup__date {
+	color: var(--muted);
+	text-transform: uppercase;
+	margin-block: 0 var(--space-2xs);
+	background-color: var(--bg);
+	z-index: var(--z-raised);
+	background: var(--bg);
+	font-size: var(--step--1);
+	font-weight: var(--weight-medium);
+	letter-spacing: 0.08em;
+	padding-block: var(--space-xs) var(--space-2xs);
+}
+.jlead {
+	color: var(--muted);
+	font-size: var(--step--1);
+	margin-block: 0 var(--space-xs);
+}
+.jlead--foot {
+	border-block-start: 0;
+	padding-block-start: var(--space-xs);
+	margin-block-start: var(--space-xs);
+}
+.filter-row .tabs {
+	flex: 1 1 auto;
+}
+
+/* Журнал: фильтр и вкладки. */
+.filter-row {
+	inline-size: 100%;
+	flex-wrap: nowrap;
+	gap: var(--space-2xs);
+	padding-inline-end: var(--gutter);
+}

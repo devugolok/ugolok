@@ -155,6 +155,35 @@ test("runBootstrap: EOSE, пришедший ПОСЛЕ таймаута, не �
 	ws._emit(["EVENT", "boot", ev("late")]);
 });
 
+test("P15: таймаут EOSE не ставит курсор ни на сейчас, ни на самое свежее из уже пришедших", async () => {
+	await setSyncState("ws://test-relay", 50);
+	const { conn, ws } = setupConnected();
+	const promise = runBootstrap(conn, PUBKEY, { verifyBatch: acceptAllVerify, subId: "boot", timeoutMs: 300 });
+	ws._emit(["EVENT", "boot", ev("old", { created_at: 40 })]);
+	ws._emit(["EVENT", "boot", ev("new", { created_at: 80 })]);
+	await promise;
+	assert.equal(await getSyncState("ws://test-relay"), 50);
+});
+
+test("R2: таймаут EOSE не двигает курсор, даже если уже пришло более новое событие", async () => {
+	await setSyncState("ws://test-relay", 50);
+	const { conn, ws } = setupConnected();
+	const promise = runBootstrap(conn, PUBKEY, { verifyBatch: acceptAllVerify, subId: "boot", timeoutMs: 300 });
+	ws._emit(["EVENT", "boot", ev("newest-first", { created_at: 80 })]);
+	ws._emit(["EVENT", "boot", ev("older", { created_at: 40 })]);
+	await promise;
+	assert.equal(await getSyncState("ws://test-relay"), 50);
+	const stored = await db.table("events").toArray();
+	assert.deepEqual(stored.map((e) => e.id).sort(), ["newest-first", "older"]);
+});
+
+test("P15: таймаут без событий оставляет прежний курсор", async () => {
+	await setSyncState("ws://test-relay", 50);
+	const { conn } = setupConnected();
+	await runBootstrap(conn, PUBKEY, { verifyBatch: acceptAllVerify, subId: "boot", timeoutMs: 20 });
+	assert.equal(await getSyncState("ws://test-relay"), 50);
+});
+
 test("getSyncState/setSyncState: базовый round-trip", async () => {
 	assert.equal(await getSyncState("ws://unknown"), undefined);
 	await setSyncState("ws://r1", 12345);

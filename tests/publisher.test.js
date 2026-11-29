@@ -165,6 +165,18 @@ test("publish(): EVENT отправлен, OK не приходит -> откл�
 	t.mock.timers.reset();
 });
 
+test("таймаут OK зовёт onTimeout один раз, чтобы снаружи закрыть зомби-сокет", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const { conn } = setupConnected();
+	let drops = 0;
+	const pub = createPublisher(conn, { batchWindowMs: 0, batchSize: 1, timeoutMs: 1000, onTimeout: () => { drops += 1; } });
+	const promise = pub.publish(ev("a"));
+	t.mock.timers.tick(1000);
+	await assert.rejects(promise, (err) => err.code === "timeout");
+	assert.equal(drops, 1);
+	t.mock.timers.reset();
+});
+
 // Этап 2 (З2.2, приёмка) — "обрыв WS между EVENT и OK -> отклонение с причиной
 // disconnected": rejectAll() — то, чем transport.js/room-transport.js реагируют
 // на переход соединения в "disconnected" (не ждать по 15с каждый зависший

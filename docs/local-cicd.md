@@ -19,7 +19,7 @@ npm ci --ignore-scripts
 Тяжёлые repro (реальные процессы/MLS) вручную:
 `node --test tests/harness/m1-repro.mjs tests/harness/m3-repro.mjs tests/harness/device.repro.mjs`
 
-`ci-check.sh` сам делает `npm ci --ignore-scripts`, тесты, сборку и проверку размера (`scripts/check-dist-size.sh`, тот же лимит и в `deploy-env.sh`). Отдельный `npm ci` нужен, если хотите зависимости до скрипта.
+`ci-check.sh` сам делает `npm ci --ignore-scripts`, тесты, сборку и проверку размера (`scripts/check-dist-size.sh`: лимит gzip `index.html` — 1320 КБ, тот же и в `deploy-env.sh`; размер зависит от реализации gzip — на VPS GNU gzip даёт на ~2 КБ больше, чем BSD gzip на macOS, поэтому ориентируйтесь на Linux/контейнер). Отдельный `npm ci` нужен, если хотите зависимости до скрипта.
 
 Compose — отдельно, только если Docker уже стоит: `docs/environments.md`, `deploy/README.md`. Не из CI.
 
@@ -45,7 +45,7 @@ Compose — отдельно, только если Docker уже стоит: `d
 На GitHub (`.github/workflows/`) — независимая копия, только если код туда тоже запушен (`scripts/cut-release.sh vX.Y.Z` пушит тег в оба remote одной командой):
 
 1. PR и push в `main`/`dev`/`prod` → `.github/workflows/ci.yml` (Node 22, `bash scripts/ci-check.sh`, `ubuntu-latest` — реальный хостед раннер GitHub).
-2. Тег `vX.Y.Z` → `.github/workflows/release.yml`: пять параллельных job-ов на разных раннерах (`pack-pwa`/`android`/`windows`/`linux`/`macos` — `ubuntu-latest`/`windows-latest`/`macos-latest`, Android подписывается секретами `ANDROID_KEYSTORE_BASE64`/`ANDROID_KEYSTORE_PASSWORD`/`ANDROID_KEY_ALIAS`/`ANDROID_KEY_PASSWORD`), затем job `publish` собирает все артефакты и публикует их как ассеты релиза на `git.ugolok.tech/naysy/ugolok/releases` через REST API (секрет `FORGEJO_RELEASE_TOKEN`). PWA-пакет всегда с `SKIP_GPG=1` (секрета `GPG_PRIVATE_KEY` в Actions нет). Подпись PWA-пакета — отдельный ручной путь на Mini: `./scripts/release-hash.sh` или `./scripts/release-hash.sh <key-id>`.
+2. Тег `vX.Y.Z` → `.github/workflows/release.yml`: пять параллельных job-ов на разных раннерах (`pack-pwa`/`android`/`windows`/`linux`/`macos` — `ubuntu-latest`/`windows-latest`/`macos-latest`, Android подписывается секретами `ANDROID_KEYSTORE_BASE64`/`ANDROID_KEYSTORE_PASSWORD`/`ANDROID_KEY_ALIAS`/`ANDROID_KEY_PASSWORD`). Каждый job сам кладёт свой пакет в релиз на `git.ugolok.tech/naysy/ugolok/releases` (`scripts/publish-forgejo-assets.sh`, секрет `FORGEJO_RELEASE_TOKEN`). Job `publish` только проверяет, что пакеты на месте. GitHub Actions artifacts не используются: квота приватного репозитория кончилась. PWA-пакет всегда с `SKIP_GPG=1` (секрета `GPG_PRIVATE_KEY` в Actions нет). Подпись PWA-пакета — отдельный ручной путь на Mini: `./scripts/release-hash.sh` или `./scripts/release-hash.sh <key-id>`.
 
 ## Два пути сервера
 

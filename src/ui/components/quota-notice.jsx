@@ -25,10 +25,10 @@ export default function QuotaNotice() {
 		<div class={"callout stack " + (level === "warning" ? "callout--warn" : "callout--bad")} style={{ "--gap": "var(--space-2xs)" }} role="status">
 			<span>{text}</span>
 			<div class="row" style={{ "--gap": "var(--space-s)", flexWrap: "wrap" }}>
-				<button type="button" class="btn--ghost" onClick={() => goTo({ kind: "settings", tab: "storage" })}>
+				<button type="button" class={level === "warning" ? "btn btn--warn" : "btn btn--secondary"} onClick={() => goTo({ kind: "settings", tab: "storage" })}>
 					{t("storage.notice.toStorage")}
 				</button>
-				<button type="button" class="btn--ghost" onClick={() => goTo({ kind: "plans" })}>
+				<button type="button" class="btn btn--quiet" onClick={() => goTo({ kind: "plans" })}>
 					{t("storage.notice.toPlans")}
 				</button>
 			</div>

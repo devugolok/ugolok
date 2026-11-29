@@ -39,6 +39,8 @@ ALLOWED_HOSTS=(
   localhost
   blossom.example.com
   relay.example.com
+  # плейсхолдер поля адреса вебхука (notify-webhook, webhook-panel.jsx)
+  example.org
   # ссылки в сообщениях об ошибках библиотек (Dexie: MissingAPI,
   # PrematureCommit) и ProseMirror — литералы в тексте, не запросы
   tinyurl.com
@@ -51,6 +53,9 @@ ALLOWED_HOSTS=(
   # SEO-BRAND-TZ.md: canonical/og:url/og:image/schema.org в <head> — адреса,
   # которые читают краулеры и соцсети, а не запросы самого клиента
   ugolok.tech
+  # origin нативной оболочки Tauri на Windows (http(s)://tauri.localhost) — литерал
+  # для сравнения с location.origin в runtime-config.js, не адрес запроса
+  tauri.localhost
 )
 
 # Хосты из переменных сборки.

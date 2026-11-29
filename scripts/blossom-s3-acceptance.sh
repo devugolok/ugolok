@@ -115,16 +115,19 @@ check "HEAD 200"                      test "$code" = 200
 check "HEAD не скачал объект"         test $(( $(fetch_count) - before )) -eq 0
 check "и не положил файл на диск"     test ! -f "$(blob_path $C)"
 
-echo "== 5. вытеснение: только файлы с remote_at; без него остаются"
+echo "== 5. вытеснение: только файлы с подтверждённым объектом в бакете"
 docker stop $MINIO >/dev/null
 D=$($CLI put $URL 2000000 d)                       # не доедет до бакета (MinIO остановлен)
 cfg s3 1000000 0; start_blossom                     # потолок кэша 1 МБ; у файлов A,B,C,D суммарно больше
-echo "  (ждём проход вытеснения ~ до 2 минут: файлы должны стать старше 1 минуты)"
-wait_for "вытеснение" 200 bash -c "[ ! -f '$(blob_path $A)' ]"
+echo "  (бакет остановлен: локальные копии не удаляются, даже если remote_at уже стоит)"
+sleep 70
+check "пока бакет молчит, A остаётся на диске" test -f "$(blob_path $A)"
 check "D (remote_at NULL) остался на диске"   test -f "$(blob_path $D)"
 check "D всё ещё без remote_at"               test "$(remote_at $D)" = NULL
-check "строка вытесненного A осталась"        test "$(sql "select count(*) from blobs where hash='$A'")" = 1
 docker start $MINIO >/dev/null; wait_for "minio" 40 mc ls m >/dev/null
+echo "  (ждём проход вытеснения: файл старше минуты, объект в бакете читается и хеш сходится)"
+wait_for "вытеснение" 200 bash -c "[ ! -f '$(blob_path $A)' ]"
+check "строка вытесненного A осталась"        test "$(sql "select count(*) from blobs where hash='$A'")" = 1
 check "вытесненный A читается (из бакета)"    $CLI verify $URL $A 300000 a 5000-9999
 wait_for "досылка D" 300 bash -c "[ \"\$(sqlite3 -readonly '$WORK/data/database.sqlite3' \"select remote_at is not null from blobs where hash='$D'\" 2>/dev/null)\" = 1 ]"
 check "D дослан после запуска MinIO"          test "$(remote_at $D)" != NULL

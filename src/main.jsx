@@ -1,26 +1,28 @@
-import "./styles/fonts.css";
-import "./styles/minimal.css";
-import "./styles/prosemirror.css";
-import "./styles/custom.css";
+import "./styles/index.css";
 import { render } from "preact";
 import App from "./app.jsx";
 import WebViewOutdated from "./ui/screens/webview-outdated.jsx";
 import { getPlatform } from "./platform/index.js";
 import { isChromiumTooOld } from "./platform/webview-gate.js";
+import { isCoarsePointerDevice } from "./platform/device-hints.js";
 import { startKeyboardInsetTracking } from "./platform/keyboard-inset.js";
-import { startIdleWatcher, currentUser, onLock } from "./ui/signals/auth.js";
+import { startIdleWatcher, currentUser, onLock, lock } from "./ui/signals/auth.js";
+import { resumeUnlockSession, revokeUnlockSession, noteUnlockActivity, flushUnlockActivity, UNLOCK_REVOKED_STORAGE_KEY } from "./core/crypto/unlock-session.js";
+import { resumeApp } from "./ui/screens/unlock/enter-app.js";
 import { createReloadScheduler } from "./ui/reload-gate.js";
 import { updateAvailable, updateState } from "./ui/signals/app-update.js";
 import { reduceUpdateState } from "./domain/app-update.js";
 import { BUILD_HASH } from "./config.js";
 import { logInfo } from "./core/diag/boot-log.js";
+import { captureInviteFromLocation, acceptInviteUrl } from "./ui/signals/rooms.js";
+import { startInstallPromptCapture } from "./ui/signals/pwa-install.js";
 import { applyThemeMode } from "./ui/theme/theme-mode.js";
 import { getPreLoginTheme } from "./ui/theme/pre-login-theme.js";
 // TZ-diag-trace.md — main.jsx не домен, импорт трассировщика напрямую
 // разрешён и здесь единственно уместен (§0.3 запрещает это только домену).
 import { record as traceRecord, isTraceEnabled } from "./core/diag/call-trace.js";
 
-logInfo(`запуск, сборка ${BUILD_HASH}`);
+logInfo(`запуск, сборка ${BUILD_HASH}`, { key: "bootLog.start", params: { hash: BUILD_HASH } });
 
 // Применить ДО первого рендера — иначе на системной тёмной теме экран
 // входа на миг мигнёт тёмным, прежде чем пользователь успеет выбрать (а на
@@ -34,8 +36,10 @@ applyThemeMode(getPreLoginTheme());
 // вызывается безусловно — нет отдельной проверки isTraceEnabled() здесь.
 traceRecord("env", {
 	buildHash: BUILD_HASH,
+	// userAgent — сырой снимок для диагностики (разбор версии WebView / багрепорты).
+	// isMobile — по возможностям указателя, не по строке UA (NAY-52).
 	userAgent: navigator.userAgent,
-	isMobile: /Android|iPhone|iPad|iPod/i.test(navigator.userAgent),
+	isMobile: isCoarsePointerDevice(),
 	timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
 	utcOffsetMin: -new Date().getTimezoneOffset(),
 });
@@ -183,10 +187,8 @@ if (__TARGET__ === "web" && "serviceWorker" in navigator) {
 	// на "Диагностика"). Плеер (И4, задача 4.1) перехватывает Range через SW —
 	// без SW /files-content/* просто улетал бы в сеть и получал 404 у ЛЮБОГО
 	// пользователя, ни разу не открывавшего Диагностику. Регистрация здесь —
-	// сразу при загрузке приложения, безусловно. register() идемпотентен
-	// (повторный вызов с тем же scriptURL из diagnostics.jsx резолвится в ТУ
-	// ЖЕ регистрацию, не создаёт вторую) — оставлен как есть, ради статуса на
-	// экране диагностики.
+	// сразу при загрузке приложения, безусловно. Это ЕДИНСТВЕННАЯ регистрация:
+	// экран диагностики только читает её (getRegistration), сам не регистрирует.
 	// Этап E, найдено живой проверкой пользователя — раньше здесь стояло
 	// `if (!import.meta.env.DEV)`, потому что emitServiceWorker (vite.config.js)
 	// работает только на build, и в dev регистрировать было нечего (404).
@@ -196,7 +198,7 @@ if (__TARGET__ === "web" && "serviceWorker" in navigator) {
 	navigator.serviceWorker
 		.register(`${import.meta.env.BASE_URL}service-worker.js`)
 		.then(async (registration) => {
-			logInfo("service worker зарегистрирован");
+			logInfo("service worker зарегистрирован", { key: "bootLog.swRegistered" });
 			// TZ §2.6 — "обнаружена новая версия": чисто наблюдательный колбэк,
 			// ничего не меняет в самой регистрации/апдейте.
 			registration.addEventListener("updatefound", () => traceRecord("sw-update-found", {}));
@@ -220,7 +222,13 @@ if (__TARGET__ === "web" && "serviceWorker" in navigator) {
 }
 
 const root = document.getElementById("app");
-root.replaceChildren();
+
+function paintApp(vnode) {
+	// Снимаем оболочку загрузки в том же кадре, что первый render — иначе
+	// между replaceChildren и Preact мелькнул бы пустой фон.
+	root.replaceChildren();
+	render(vnode, root);
+}
 
 // Э4.4 ТЗ-NATIVE-APPS — буквально "не грузить приложение дальше": проверка
 // ДО render(<App/>), не внутри неё — весь остальной код приложения (домен,
@@ -230,7 +238,97 @@ root.replaceChildren();
 // null/"слишком стар" — их сюда пускать нельзя, ТЗ (раздел 5) ограничивает
 // это требование явно Android'ом.
 if (__TARGET__ === "capacitor" && getPlatform().os === "android" && isChromiumTooOld(navigator.userAgent)) {
-	render(<WebViewOutdated />, root);
+	paintApp(<WebViewOutdated />);
 } else {
-	render(<App />, root);
+	// Браузер: ключ сессии в IndexedDB. Ждём чтение до первого кадра, иначе
+	// на миг вспыхнет «Welcome back», хотя срок бездействия ещё не вышел.
+	if (__TARGET__ === "web") {
+		void bootBrowserSession();
+	} else {
+		mountApp();
+	}
+}
+
+function mountApp() {
+	// До первого рендера — иначе на миг мелькнула бы главная.
+	captureInviteFromLocation();
+	window.addEventListener("hashchange", captureInviteFromLocation);
+	if (__TARGET__ === "web") startInstallPromptCapture();
+	// Android App Links — нажатая https://ugolok.tech/r#… открывает приложение,
+	// а не браузер (intent-filter в AndroidManifest.xml + /.well-known/
+	// assetlinks.json на сайте). Холодный запуск по ссылке отдаёт её через
+	// getLaunchUrl(), уже запущенное приложение — через appUrlOpen; одна и та
+	// же ссылка может прийти обоими путями — второй раз не открываем.
+	if (__TARGET__ === "capacitor") {
+		import("@capacitor/app").then(({ App }) => {
+			let lastUrl = null;
+			const open = (url) => {
+				if (!url || url === lastUrl) return;
+				lastUrl = url;
+				acceptInviteUrl(url);
+			};
+			App.addListener("appUrlOpen", ({ url }) => open(url));
+			App.getLaunchUrl()
+				.then((r) => open(r?.url))
+				.catch(() => {});
+		});
+	}
+	// Компьютер: https-ссылки настольные системы приложениям не отдают —
+	// страница приглашения в браузере предлагает «Открыть в приложении»
+	// (ugolok://r#…, схема зарегистрирована плагином deep-link в Tauri).
+	// Запуск по ссылке — getCurrent(), уже открытое окно — onOpenUrl
+	// (single-instance пересылает ссылку из второго процесса сюда же).
+	if (__TARGET__ === "tauri") {
+		import("@tauri-apps/plugin-deep-link").then(({ onOpenUrl, getCurrent }) => {
+			const open = (urls) => {
+				for (const url of urls || []) if (acceptInviteUrl(url)) break;
+			};
+			onOpenUrl(open).catch(() => {});
+			getCurrent()
+				.then(open)
+				.catch(() => {});
+		});
+	}
+	// Витрины кнопок и компонентов — только dev-сборка; в прод-бандле ветки нет.
+	if (import.meta.env.DEV && location.hash === "#/dev/buttons") {
+		import("./ui/dev/buttons-showcase.jsx").then(({ default: ButtonsShowcase }) => paintApp(<ButtonsShowcase />));
+	} else if (import.meta.env.DEV && location.hash === "#/dev/ui") {
+		import("./ui/dev/ui-showcase.jsx").then(({ default: UiShowcase }) => paintApp(<UiShowcase />));
+	} else {
+		paintApp(<App />);
+	}
+}
+
+async function bootBrowserSession() {
+	const pending = resumeUnlockSession().catch(() => null);
+	const session = await Promise.race([
+		pending,
+		new Promise((resolve) => setTimeout(() => resolve(undefined), 2000)),
+	]);
+	onLock(() => {
+		revokeUnlockSession(currentUser.peek()?.id);
+	});
+	window.addEventListener("storage", (event) => {
+		if (event.key === UNLOCK_REVOKED_STORAGE_KEY && currentUser.peek()) lock();
+	});
+	const onAct = () => noteUnlockActivity();
+	window.addEventListener("click", onAct);
+	window.addEventListener("keydown", onAct);
+	window.addEventListener("pagehide", () => flushUnlockActivity());
+	if (session) {
+		try {
+			await resumeApp(session.id, session.login, session.key);
+		} catch {
+			// Вход по паролю остаётся на экране, если поднять сессию не удалось.
+		}
+	}
+	mountApp();
+	if (session === undefined) {
+		pending.then((late) => {
+			if (!late || currentUser.peek()) return;
+			const flow = document.documentElement.getAttribute("data-auth-flow");
+			if (flow && flow !== "main" && flow !== "loading") return;
+			resumeApp(late.id, late.login, late.key).catch(() => {});
+		});
+	}
 }

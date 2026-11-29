@@ -75,7 +75,8 @@
 			"terracotta": "Terracotta",
 			"steel": "Steel",
 			"sand": "Sand",
-			"ink": "Ink"
+			"ink": "Ink",
+			"coffee": "Coffee"
 		},
 		"notificationsTitle": "Notifications",
 		"enableNotifications": "Enable notifications",
@@ -130,6 +131,15 @@
 			"light": "Light",
 			"dark": "Dark"
 		},
+		"homeLabel": "Home",
+		"homeHint": "What opens right after you sign in. The journal stays behind the bell.",
+		"home": {
+			"chat": "Chats",
+			"channels": "My channels",
+			"subscriptions": "Subscriptions",
+			"storage": "Files",
+			"discovery": "Who's here"
+		},
 		"otherSectionTitle": "Other",
 		"contactExceptions": "Exceptions for individual contacts · {{count}}",
 		"channelExceptions": "Exceptions for individual channels · {{count}}",
@@ -143,6 +153,13 @@
 		"perfLogManualHint": "Clipboard unavailable — select and copy manually",
 		"sendReadReceiptsLabel": "Send read receipts",
 		"sendReadReceiptsHint": "Your contact will see that you opened the chat. Delivered receipts still go out — they only mean the message reached this device.",
+		"autoDownloadLabel": "Background download of attachments",
+		"autoDownloadHint": "Attachments of the open chat or channel download in advance while you're on other screens, so they open instantly.",
+		"autoDownload": {
+			"always": "Always",
+			"wifi": "Wi-Fi only",
+			"never": "Never"
+		},
 		"pushBackground": {
 			"title": "Background notifications",
 			"hint": "Get notified about new messages and calls even when Ugolok is closed",
@@ -151,6 +168,12 @@
 			"batteryLabel": "No battery restrictions",
 			"notificationsLabel": "Notifications allowed",
 			"fullScreenLabel": "Full-screen call display allowed",
+			"callUnlockLabel": "Answer calls with a fingerprint",
+			"callUnlockHint": "A fingerprint opens the app and picks up. The password stays for a normal sign-in.",
+			"callUnlockEnrollTitle": "Answer calls with a fingerprint",
+			"callUnlockEnrollSubtitle": "Confirm your fingerprint once. The next incoming call will not ask for the app password.",
+			"callUnlockUnlockTitle": "Incoming call",
+			"callUnlockUnlockSubtitle": "Confirm your fingerprint to pick up",
 			"runningLabel": "Connection active",
 			"fixButton": "Fix",
 			"lastConnectedLabel": "Last connected",
@@ -159,9 +182,86 @@
 			"autostartHint": "On some phones (Xiaomi, Huawei, Samsung, Oppo/Realme/OnePlus, Vivo) the system shuts down background apps to save battery. For notifications to arrive reliably, allow Ugolok to run in the background and start automatically in the manufacturer's settings.",
 			"openAutostartButton": "Open autostart settings",
 			"privacyExplanation": "The notification server only learns the moment a message or call arrives — the same as any regular relay server. It never sees the text, the sender, or the content.",
-			"unlockLimitation": "If the system has unloaded the app from memory, tapping a notification will require entering your password again — a call may end before you finish typing it.",
+			"unlockLimitation": "If fingerprint answering is off and the system has unloaded the app, tapping a notification asks for the password again — a call may end before you finish typing.",
 			"onboardingToastTitle": "Background notifications",
 			"onboardingToastBody": "Get notified about messages and calls even when Ugolok is closed. Tap to set up."
+		},
+		"webhook": {
+			"title": "Webhook",
+			"hint": "A short “something arrived” ping to your own URL — for your bot, server or smart home. Works in every version of Ugolok.",
+			"privacy": "Only the fact of an event goes to the URL: its type (message, request, call), how many and when, with chats as anonymous labels. No text and no sender. The Ugolok server knows your webhook URL and, if “Don't wake me for my own messages” is on, which messages are yours. Only use a URL you trust.",
+			"loading": "Loading…",
+			"urlLabel": "URL (https)",
+			"urlHint": "https and a public address only. On save the server sends a test request — the URL must answer with a 2xx code.",
+			"createButton": "Connect",
+			"saveButton": "Save URL",
+			"testButton": "Test",
+			"deleteButton": "Disconnect",
+			"deleteConfirm": "Disconnect the webhook? Notifications to this URL will stop.",
+			"rotateButton": "Change secret",
+			"rotateConfirm": "Change the signing secret? The old one stops working immediately — you'll need to put the new one into your receiver.",
+			"reenableButton": "Enable again",
+			"kindsTitle": "Notify about",
+			"kindMessages": "Chat messages",
+			"kindRequests": "Requests and invitations",
+			"kindCalls": "Calls",
+			"suppressOwnLabel": "Don't wake me for my own messages",
+			"suppressOwnHint": "Messages you send from another device don't trigger a notification. For this the server gets a key that recognises your messages.",
+			"windowLabel": "Batching: {{sec}} s",
+			"windowHint": "The first event is sent at once, the rest during this time arrive as one notification.",
+			"secretTitle": "Signing secret",
+			"secretHint": "Shown only now. Store it in your receiver: it verifies the X-Ugolok-Signature header.",
+			"copyButton": "Copy secret",
+			"copiedButton": "Copied",
+			"secretDoneButton": "I've saved the secret",
+			"lastOk": "Last delivery: {{when}}",
+			"lastError": "Last error: {{reason}}",
+			"expires": "Valid until {{date}}, renewed when you sign in to Ugolok",
+			"testOk": "The URL answered — all good",
+			"testFail": "Test failed: {{reason}}",
+			"status": {
+				"active": "Working",
+				"pending_verify": "The URL hasn't confirmed delivery yet",
+				"disabled": "Disabled"
+			},
+			"disabledReason": {
+				"failures": "too many failed deliveries in a row",
+				"silence": "no successful delivery for a day"
+			},
+			"delivery": {
+				"timeout": "the URL didn't answer in time",
+				"network": "the URL is unreachable",
+				"redirect": "the URL answered with a redirect",
+				"http": "the URL answered with code {{code}}"
+			},
+			"errors": {
+				"generic": "That didn't work — please try again",
+				"urlInvalid": "This URL can't be used",
+				"urlScheme": "The URL must start with https://",
+				"urlIp": "Use a host name, not an IP address",
+				"urlInternal": "This address can't be used: it's internal or blocked on the server",
+				"notAWriter": "On this server webhooks are only for members with write access",
+				"rateLimited": "Too many changes — try again in an hour",
+				"unavailable": "The server doesn't support webhooks or is unreachable right now",
+				"headerName": "Header name: Latin letters, digits and symbols like - _ . ~, no spaces, up to 64 characters",
+				"headerReserved": "This is a reserved header — choose another name, e.g. Authorization or X-Api-Key",
+				"headerValue": "Value: plain ASCII characters without line breaks, up to 1024 characters",
+				"headerValueRequired": "Enter the header value",
+				"chatNames": "Chat names rejected: invalid characters or longer than 64 characters",
+				"tooManyChatNames": "Too many chats to send names for — 200 at most",
+				"chatNamesDisabled": "Chat names are turned off — turn the switch on and try again"
+			},
+			"authHeaderTitle": "Authorization header",
+			"authHeaderHint": "Optional. For receivers that check a sender key in a request header instead of the signature. The header is sent with every delivery and test — alongside the X-Ugolok-Signature signature. The value is stored encrypted on the server and never shown again.",
+			"authHeaderNameLabel": "Header name",
+			"authHeaderValueLabel": "Value (secret)",
+			"authHeaderValueSetPlaceholder": "Set — type a new one to replace it",
+			"authHeaderSet": "Header {{name}} is set",
+			"authHeaderSaveButton": "Save header",
+			"authHeaderClearButton": "Remove header",
+			"chatNamesLabel": "Show the chat name in notifications",
+			"chatNamesWarning": "Names of your contacts and groups will be stored on the Ugolok server (encrypted) and sent to the webhook address with each notification. The service receiving the webhook will see who messages you and when. Message text is still never sent.",
+			"chatNamesCount": "Names on the server: {{count}}"
 		}
 	},
 	"shell": {
@@ -200,11 +300,23 @@
 		"myChannelsGroupTitle": "All my channels",
 		"subscriptionsGroupHeading": "Subscriptions",
 		"subscriptionsGroupTitle": "All subscriptions and other channels",
-		"groupAllLink": "all"
+		"groupAllLink": "all",
+		"bottomNavAria": "Main sections",
+		"reelAria": "More sections",
+		"searchOpenAria": "Open search",
+		"searchBackAria": "Close search",
+		"sectionAccount": "Account",
+		"editProfile": "(edit)",
+		"sectionHelpChats": "Help and chats",
+		"navProblems": "Problems and solutions",
+		"problemsTitle": "This section is still being prepared",
+		"problemsBody": "The Problems and solutions channel will appear here later. It is not available yet.",
+		"splitEmptyChat": "Choose a conversation",
+		"splitEmptyChannel": "Choose a channel",
+		"requestsBadgeAria": "Incoming requests: {{count}}"
 	},
 	"unlock": {
 		"checking": "Checking…",
-		"immutableNotice": "The nickname and master password can't be changed after creation — choose carefully.",
 		"dbError": {
 			"message": "Could not open the local database — it may be in an incompatible format left over from an app update.",
 			"warning": "This will erase all local data on this device (accounts, conversations, channels) and require signing in or registering again.",
@@ -213,22 +325,10 @@
 			"retryButton": "Try again"
 		},
 		"createGenerate": {
-			"title": "Recovery phrase",
-			"instructions": "Write down these 12 words somewhere safe. This is the only way to recover access to your account.",
-			"savedButton": "I've saved the phrase",
 			"copyButton": "Copy phrase",
 			"copiedButton": "Copied"
 		},
-		"createConfirm": {
-			"title": "Confirm the phrase",
-			"instructions": "Enter the phrase again to confirm that you've saved it.",
-			"label": "Recovery phrase (12 words separated by spaces)",
-			"mismatchError": "The phrase doesn't match. Check it and try again."
-		},
 		"importMnemonic": {
-			"title": "Sign in with recovery phrase",
-			"instructions": "Enter your recovery phrase (12 words separated by spaces).",
-			"label": "Recovery phrase",
 			"invalidError": "Invalid recovery phrase (fails checksum verification)."
 		},
 		"importKey": {
@@ -241,16 +341,8 @@
 			"parseError": "Couldn't parse the key: {{message}}"
 		},
 		"advancedPassword": {
-			"title": "Account details",
 			"loginLabel": "Login",
-			"passwordLabel": "Password (at least {{min}} characters)",
 			"passwordConfirmLabel": "Repeat password"
-		},
-		"done": {
-			"title": "Done",
-			"message": "Done! Your public identifier:",
-			"quickRegisterWarning": "Quick registration: your secret recovery phrase was not shown or saved anywhere. If this device or browser storage is lost, there will be no way to recover access to your account. You can show the phrase for backup later in settings.",
-			"continueButton": "Go to the app"
 		},
 		"main": {
 			"navAriaLabel": "Main menu",
@@ -264,47 +356,31 @@
 			},
 			"loginForm": {
 				"passwordLabel": "Password for this space",
+				"deviceHint": "This password opens an account already saved in this browser. After clearing site data, sign in with your 12 words.",
 				"submitButton": "Sign in to {{appName}}",
 				"switchAccountButton": "Choose another account",
 				"selectAccountError": "Choose an account.",
 				"wrongPasswordError": "Wrong password."
 			},
 			"registerBox": {
-				"title": "Create a new space",
-				"subtitle": "The account will be created locally on this device.",
-				"loginLabel": "Choose a unique nickname",
-				"passwordLabel": "Master password (for encrypting your data)",
-				"submitButton": "Register",
+				"loginLabel": "Sign-in name",
+				"passwordLabel": "Password",
 				"loginRequiredError": "Enter a login.",
 				"passwordTooShortError": "Password is too short (at least {{min}} characters).",
 				"passwordMismatchError": "Passwords don't match."
 			},
-			"otherWays": {
-				"title": "Other ways",
-				"subtitle": "For advanced users.",
-				"createWithPhrase": "Create with recovery phrase shown",
-				"importMnemonic": "Sign in with recovery phrase",
-				"importKey": "Sign in with a key (nsec)"
-			},
 			"hero": {
-				"title": "A cozy messenger",
-				"lead": "Messages, calls and channels.\nNo phone number, no tie to a single server."
+				"title": "Write and call without limits",
+				"lead": "No phone number. On this device, a login and password. A new browser or cleared site data needs your 12 words.",
+				"titleBack": "Welcome back"
 			},
 			"footer": {
-				"tagline": "{{appName}} — a private messenger.",
+				"tagline": "{{appName}} is a private messenger on the open Nostr protocol",
 				"alphaNotice": "Alpha testing. Data is encrypted with a key derived from your master password and stored locally on this device."
 			},
 			"sidebarAriaLabel": "Account and access management",
-			"modes": {
-				"login": "Sign in",
-				"create": "Create"
-			},
 			"recentBadge": "recent",
 			"orDivider": "or",
-			"quickCard": {
-				"title": "Quick Connect",
-				"subtitle": "A room without an account · by link or code"
-			},
 			"helpLink": "Help",
 			"logoHomeAria": "Home",
 			"create": {
@@ -330,11 +406,14 @@
 				"latency": "latency {{ms}} ms",
 				"hintBad": "check the address and that the service is running",
 				"hintIdle": "paste a URL — checking starts right away",
+				"turnAfterLogin": "checked after sign-in",
 				"resetDefaults": "Restore default addresses",
 				"invalidRelay": "does not look like a Relay address",
 				"invalidBlossom": "does not look like a Blossom address",
 				"invalidTurn": "does not look like a TURN address",
-				"ariaLabel": "Connection addresses"
+				"ariaLabel": "Connection addresses",
+				"recheck": "Check addresses again",
+				"viaBackup": "via a backup address"
 			},
 			"accountMeta": {
 				"today": "signed in: today",
@@ -346,6 +425,104 @@
 					"other": "signed in: {{count}} days ago"
 				},
 				"date": "signed in: {{date}}"
+			},
+			"downloadLink": "Download",
+			"downloadHint": "There's an app for {{platform}} — download",
+			"downloadHintIos": "You can add Ugolok to your iPhone home screen — here's how"
+		},
+		"start": {
+			"firstTitle": "I'm new here",
+			"firstText": "Create an account in a minute",
+			"haveTitle": "I already have an account",
+			"haveText": "Sign in with your 12 words",
+			"quickLink": "Quick chat without an account",
+			"returning": {
+				"create": "Create a new account",
+				"restore": "Sign in with 12 words"
+			},
+			"steps": {
+				"label": "Steps",
+				"account": "Account",
+				"phrase": "12 words",
+				"check": "Check",
+				"words": "12 words",
+				"key": "Key",
+				"login": "Login and password",
+				"done": "done"
+			},
+			"passwordHint": "At least {{min}} characters",
+			"create": {
+				"title": "Choose a login and password",
+				"text": "You'll use them to sign in on this device. No phone number needed."
+			},
+			"phrase": {
+				"title": "Save your 12 words",
+				"text": "This is the key to your account: it lets you sign in from any device. Write the words down in order.",
+				"warn": "Without these words the account can't be recovered: we don't keep them and can't help.",
+				"saved": "I've saved the words"
+			},
+			"check": {
+				"title": "Let's check you saved them",
+				"text": "Enter the words at the positions shown.",
+				"wordLabel": "Word #{{n}}",
+				"done": "Done, sign me in",
+				"again": "Show the words again",
+				"mismatch": "The words don't match. Check your notes and try again."
+			},
+			"restore": {
+				"title": "Enter your 12 words",
+				"text": "The words you saved when you created your account.",
+				"label": "12 words",
+				"placeholder": "word1 word2 word3 …",
+				"keyLink": "Sign in with a key (nsec)",
+				"help": "Separate the words with spaces or new lines. They never leave this device."
+			},
+			"device": {
+				"title": "Login and password for this device",
+				"text": "Set them now: next time signing in will be quicker.",
+				"submit": "Sign in"
+			},
+			"status": {
+				"checking": "Checking the connection…",
+				"good": "Everything works",
+				"slow": "The connection is slow",
+				"slowHint": "Messages will arrive, just not instantly",
+				"files": "Files and photos are unavailable",
+				"filesHint": "Messages work, uploads won't",
+				"calls": "Calls are unavailable",
+				"callsHint": "Messages and files work",
+				"bad": "Can't reach the server",
+				"badHint": "Tap for details"
+			},
+			"sheet": {
+				"title": "Ugolok status",
+				"server": "Server: {{host}}",
+				"messages": "Messages",
+				"files": "Files and photos",
+				"calls": "Calls",
+				"okMs": "Works · {{ms}} ms",
+				"slowMs": "Slow · {{ms}} ms",
+				"down": "Unavailable",
+				"checking": "Checking…",
+				"later": "We'll check after sign-in",
+				"remeasure": "Measure again",
+				"otherServer": "Another server…"
+			},
+			"server": {
+				"text": "Enter the server address: all settings are picked up automatically.",
+				"label": "Server address",
+				"placeholder": "chat.example.org",
+				"finding": "Looking for server settings…",
+				"foundCalls": "Found server “{{name}}”: messages, files and calls",
+				"foundNoCalls": "Found server “{{name}}”: messages and files; calls aren't set up on it",
+				"connect": "Connect",
+				"check": "Check address",
+				"reset": "Reset to {{host}}",
+				"errEmpty": "Enter a server address",
+				"errInvalid": "That doesn't look like a server address",
+				"errUnreachable": "The server isn't responding. Check the address and your connection.",
+				"errNotConfig": "No Ugolok settings (config.json) at this address.",
+				"errIncomplete": "The server settings are incomplete: some service addresses are missing."
 			}
 		}
 	},
@@ -386,7 +563,8 @@
 			"calls": "Calls",
 			"moderation": "Moderation",
 			"inbox": "Requests",
-			"discovery": "Discovery"
+			"discovery": "Discovery",
+			"files": "Files"
 		},
 		"category": {
 			"messages": "Message",
@@ -396,10 +574,13 @@
 			"calls": "Call",
 			"moderation": "Moderation",
 			"inbox": "Stranger",
-			"discovery": "Discovery"
+			"discovery": "Discovery",
+			"files": "Files"
 		},
 		"strangerRequestTitle": "New request from a stranger",
 		"strangerRequestBody": "{{username}} wants to message you",
+		"staleWelcomeTitle": "Invitation for an old key",
+		"staleWelcomeBody": "{{username}} wrote to you, but the invitation was built for a key this device no longer has.",
 		"reportTitle": "New report in channel «{{channel}}»",
 		"newPostTitle": "New post in channel «{{channel}}»",
 		"newCommentTitle": "Comment in channel «{{channel}}»",
@@ -417,7 +598,9 @@
 		"contactAcceptedTitle": "{{username}} accepted your request",
 		"contactRejectedTitle": "{{username}} declined your request",
 		"contactCrossedTitle": "{{username}} — you're now contacts, requests matched",
-		"incomingCallTitle": "Incoming call from {{username}}"
+		"incomingCallTitle": "Incoming call from {{username}}",
+		"sharedFolderTitle": "A folder “{{folder}}” was shared with you",
+		"sharedFolderBody": "A shared folder from {{username}} — it is already in Files."
 	},
 	"discovery": {
 		"noOwnChannels": "You don't have any channels of your own yet.",
@@ -463,7 +646,6 @@
 		"emptyTitle": "No one in discovery right now",
 		"emptyBody": "People appear here only for the time they choose.",
 		"emptyTitleSelfVisible": "For now, it's just you here",
-		"emptyConfigureButton": "Set up visibility",
 		"reportReasonLabel": "Reason for the report",
 		"timeRemainingBadge": "{{time}} left",
 		"channelsHeading": "Channels",
@@ -565,7 +747,11 @@
 			"tooLongError": "Text too long (limit — {{max}} characters)",
 			"titleLabel": "Title (optional)",
 			"newPostHeading": "New post",
-			"editPostHeading": "Editing post"
+			"editPostHeading": "Editing post",
+			"fullscreenEnter": "Expand to full screen",
+			"fullscreenExit": "Collapse",
+			"tooLargeError": "The post doesn't fit into one relay message (up to 64 KB including markup and attachments) — please shorten it",
+			"sizeMeter": "{{percent}}% of the post size used"
 		},
 		"commentComposer": {
 			"ariaLabel": "New comment",
@@ -577,7 +763,8 @@
 		"comment": {
 			"authorBadge": "author",
 			"replyButton": "Reply",
-			"moreActionsAria": "More actions for {{name}}"
+			"moreActionsAria": "More actions for {{name}}",
+			"likeAria": "Like: {{count}}"
 		},
 		"repliesCount": {
 			"one": "{{count}} reply",
@@ -624,7 +811,15 @@
 		"reactions": {
 			"addAria": "Add reaction",
 			"pickerAria": "Reaction picker"
-		}
+		},
+		"subscribersCount": {
+			"one": "{{count}} subscriber",
+			"few": "{{count}} subscribers",
+			"many": "{{count}} subscribers",
+			"other": "{{count}} subscribers"
+		},
+		"moreDetails": "details",
+		"detailsAria": "Details for {{name}}"
 	},
 	"contacts": {
 		"openChatAria": "Open chat with {{name}}",
@@ -680,7 +875,9 @@
 		},
 		"groupsPrefix": "Groups:",
 		"newGroupOk": "OK",
-		"groupsIntro": "Groups are not only for telling people apart. Later you will use them to decide who can see which channel: Ugolok has no public channels — a channel is visible only to the contact groups you open it to."
+		"groupsIntro": "Groups are not only for telling people apart. Later you will use them to decide who can see which channel: Ugolok has no public channels — a channel is visible only to the contact groups you open it to.",
+		"queuedOfflineTitle": "Will be sent later",
+		"queuedOfflineBody": "The server did not respond: the action is saved in the queue and will go out by itself when the connection is back."
 	},
 	"chat": {
 		"list": {
@@ -688,6 +885,7 @@
 			"noInboxRequests": "No new conversation requests from strangers.",
 			"chatsHeading": "Chats ({{count}})",
 			"noChatsYet": "You don't have any chats yet — open a conversation from a contact's nickname in the «{{contactsLabel}}» section.",
+			"rejoining": "This device is joining your existing conversations. History is already here. New messages will open once the other person is online — no need to invite anyone again.",
 			"unreadAria": "Unread: {{count}}",
 			"composeButton": "Compose",
 			"composeTitle": "Compose message",
@@ -700,14 +898,16 @@
 				"title": "Delete conversation with {{name}}?",
 				"body": "The conversation will be removed from this device for good. The other person won't be notified and keeps their copy. If either of you writes again, the chat will show up in the list anew.",
 				"confirm": "Delete conversation"
-			}
+			},
+			"startOver": "Start over",
+			"startOverBusy": "Starting over…"
 		},
 		"window": {
 			"clearHistoryButton": "Clear history",
 			"recordingStatus": "Recording voice message…",
 			"deleteRecordingButton": "Delete recording",
 			"uploadingAttachment": "Uploading attachment…",
-			"awaitingCommitter": "The conversation isn't established yet. The message will go out as soon as the other person comes online.",
+			"awaitingCommitter": "The conversation isn't created yet. The message will go out once the other person creates it.",
 			"awaitingCommitterDurationSeconds": "(less than a minute)",
 			"awaitingCommitterDurationMinutes": "({{minutes}} min)",
 			"awaitingCommitterDurationHours": "({{hours}} h)",
@@ -718,6 +918,12 @@
 			"recordVoiceAria": "Record a voice message",
 			"messageLabel": "Message",
 			"loadOlderButton": "Load older messages",
+			"newMessages": {
+				"one": "{{count}} new",
+				"few": "{{count}} new",
+				"many": "{{count}} new",
+				"other": "{{count}} new"
+			},
 			"noMessagesYet": "No messages yet — write the first one!",
 			"messageTooLong": "Message is too long (maximum {{max}} characters)",
 			"clearHistoryConfirm": "Clear the conversation? Messages will be deleted only for you — your contact will keep everything.",
@@ -728,7 +934,13 @@
 			"searchChatSoon": "Coming soon",
 			"clearHistoryMenu": "Clear history",
 			"emojiMenuItem": "Emoji",
-			"emojiBack": "Back"
+			"emojiBack": "Back",
+			"awaitingCommitterResendFailed": "Could not send, try again",
+			"awaitingOwnDevice": "This browser isn't connected to the conversation yet. Open Ugolok on another of your devices — it will connect this one automatically.",
+			"recoverChat": "Restore conversation",
+			"recoverChatBusy": "Restoring…",
+			"recoverChatFailed": "That didn't work, please try again",
+			"pendingInvite": "This person's invitation isn't open on this device yet. If Accept doesn't work, start the conversation again — they will get a new invitation for their current key."
 		},
 		"voiceMessageName": "Voice message"
 	},
@@ -793,6 +1005,8 @@
 		"layoutHero": "Hero",
 		"layoutStack": "Stack",
 		"layoutHint": "Layout is saved in the message and shown the same way to the other person",
+		"captionLabel": "Caption",
+		"captionPlaceholder": "Add a caption",
 		"videoBadge": "video",
 		"moreCount": "+{{count}}",
 		"actionsMenuAria": "Message actions",
@@ -806,7 +1020,9 @@
 			"speed": "{{speed}}/s",
 			"eta": "~{{sec}} s left",
 			"estimate": "≈ {{sec}} s"
-		}
+		},
+		"sentShort": "sent",
+		"receivedShort": "received"
 	},
 	"media": {
 		"buttons": {
@@ -827,9 +1043,12 @@
 			"repeatOff": "Repeat: off",
 			"repeatAll": "Repeat: all",
 			"repeatOne": "Repeat: one",
+			"shuffleOff": "Shuffle: off",
+			"shuffleOn": "Shuffle: on",
 			"autoplay": "Autoplay",
 			"zoomIn": "Zoom in",
-			"zoomOut": "Zoom out"
+			"zoomOut": "Zoom out",
+			"seek": "Seek"
 		},
 		"classNames": {
 			"audio": "audio",
@@ -851,7 +1070,10 @@
 			"orphaned": "moved here (parent folder deleted)",
 			"renamed": "renamed (name collision after sync)"
 		},
+		"uploadRetrying": "Connection lost — retrying in {{s}} s (attempt {{n}} of {{max}})",
+		"uploadWaitingNetwork": "No network — will resume when it's back",
 		"uploadFailedError": "«{{name}}»: upload failed (network unavailable?).",
+		"uploadFailedReason": "«{{name}}»: {{reason}}",
 		"uploadEntryError": "«{{name}}»: {{message}}",
 		"shareFailedGeneric": "Failed to share the folder.",
 		"networkUnavailable": "Network unavailable — try again later.",
@@ -883,6 +1105,24 @@
 		"rowActionsAria": "Actions for «{{name}}»",
 		"manageAccessButton": "Manage access",
 		"shareButton": "Share",
+		"sendMenu": "Send",
+		"sendDialogTitle": "Send «{{name}}»",
+		"sendHint": "This is not Share. The key of this file goes to the recipient forever and cannot be taken back.",
+		"sendSearchLabel": "Search by name",
+		"sendSearchPlaceholder": "Name",
+		"sendChannelsHeading": "My channels",
+		"sendContactsHeading": "Contacts",
+		"sendNoChannels": "You have no channels of your own.",
+		"sendNoContacts": "You have no contacts.",
+		"sendNoMatches": "Nothing found.",
+		"sendCaptionLabel": "Caption",
+		"sendStatusWaiting": "Waiting",
+		"sendStatusSent": "Sent",
+		"sendStatusError": "Failed",
+		"sendRetry": "Retry",
+		"sendSubmit": "Send ({{count}})",
+		"sendDoneToast": "File sent.",
+		"sendSizeMeter": "{{percent}}% of the limit",
 		"shareDialogHint": "Selected contacts will get read access to the folder's contents and will see future changes.",
 		"uploading": "Uploading…",
 		"noAccessGranted": "No one has access.",
@@ -936,6 +1176,7 @@
 		"clipboardCut": "Cut: {{count}}",
 		"freedFromServer": "Deleted from server",
 		"freedOpenHint": "“{{name}}” was freed from the server and no longer opens. Remove it from the list if you don't need it.",
+		"goneHidden": "“{{name}}” is no longer on the server — the file was removed from the list.",
 		"shareProgress": "Copying for readers: file {{done}} of {{total}} · {{percent}}% · {{name}}",
 		"shareProgressStart": "Preparing files for readers…",
 		"columnPreview": "Icon",
@@ -944,14 +1185,42 @@
 		"columnActions": "Actions",
 		"columnSelect": "Select",
 		"columnSize": "Size",
+		"columnAdded": "Added",
 		"columnAccess": "Access",
 		"kindFolder": "Folder",
 		"sortBy": "Sort by: {{label}}",
+		"shareSending": "Sending to shared folder readers: “{{name}}” · {{percent}}%",
 		"shareSyncFailedTitle": "Couldn't update the shared folder",
 		"shareSyncFailedBody": "Your changes are saved, but people with access haven't received them yet. Check your connection and make the change again.",
 		"resyncButton": "Update for readers",
 		"resyncHint": "The folder is now live: new changes reach readers automatically. This button sends them, once, what you added or removed earlier.",
-		"resyncDone": "Done: readers now have the current contents."
+		"resyncDone": "Done: readers now have the current contents.",
+		"lostFoundName": "Recovered items",
+		"shareDialogTitle": "Share folder “{{name}}”",
+		"receivedFrom": "from {{name}}",
+		"addedAt": "Added: {{date}}",
+		"modifiedOriginalAt": "Modified (original): {{date}}",
+		"sharedHubButton": "Shared",
+		"sharedTabToMe": "With me",
+		"sharedTabIShare": "I share",
+		"sharedTabsAria": "Shared folders",
+		"sharedNewCount": {
+			"one": "{{count}} new",
+			"few": "{{count}} new",
+			"many": "{{count}} new",
+			"other": "{{count}} new"
+		},
+		"iShareEmpty": "You aren't sharing any folders yet. Open a folder's menu and choose “Share”.",
+		"sharedSince": "since {{date}}",
+		"accessSheetTitle": "{{name}} · access",
+		"accessNote": "Read-only access. Anyone who has already downloaded files keeps them after access is closed.",
+		"accessRevokeAria": "Remove access for {{name}}",
+		"accessRevokeConfirm": "Remove access for {{name}}? They won't get new changes to the folder; anything already downloaded stays with them.",
+		"accessAddPeople": "Add people",
+		"accessSendChanges": "Send them the changes",
+		"accessCloseAll": "Close access for everyone",
+		"accessCloseAllConfirm": "Close access to “{{name}}” for everyone? They won't get new changes; anything already downloaded stays with them.",
+		"unmountButton": "Remove from my list"
 	},
 	"profile": {
 		"server": {
@@ -999,6 +1268,7 @@
 		"identifierHint": "You can use this key so other users can add you.",
 		"avatarColumnAria": "Avatar",
 		"avatarNotSetAria": "No avatar set",
+		"openAvatarAria": "Open avatar",
 		"replaceAvatarLabel": "Replace",
 		"chooseFromStorageButton": "Choose from storage",
 		"aboutMeLegend": "About me",
@@ -1015,6 +1285,8 @@
 		"menuAria": "Account menu",
 		"favAdd": "Add “{{name}}” to favorites",
 		"favRemove": "Remove “{{name}}” from favorites",
+		"favAddChat": "Add chat to favorites",
+		"favInList": "In favorites",
 		"menuJournal": "Journal",
 		"keyCopied": "Key copied",
 		"keyCopyFailed": "Could not copy the key"
@@ -1060,8 +1332,6 @@
 		"endedWithReason": "Call ended: {{reason}}",
 		"incomingAria": "Incoming call",
 		"outgoingAria": "Outgoing call",
-		"incomingFrom": "Incoming call from {{name}}",
-		"callingTo": "Calling {{name}}…",
 		"connectingTo": "Connecting to {{name}}…",
 		"reconnectingTitle": "Reconnecting…",
 		"reconnectingLong": "The call is on hold and will resume automatically.",
@@ -1078,7 +1348,18 @@
 			"remoteHangup": "ended by the other party",
 			"connectionLost": "connection lost",
 			"peerGone": "the other person left",
-			"safetyCap": "could not restore the connection"
+			"safetyCap": "could not restore the connection",
+			"micUnavailable": "microphone is off"
+		},
+		"callingLabel": "Calling…",
+		"mic": {
+			"title": "Microphone is not on!",
+			"denied": "The browser blocked the microphone — allow it in the site settings and call again.",
+			"noDevice": "No microphone found — check that it is connected and call again.",
+			"busy": "The microphone could not be opened — another app may be using it.",
+			"unknown": "Microphone is not on — check the connection and the browser permission.",
+			"listenOnly": "Microphone is not on — the other person cannot hear you.",
+			"indicator": "Mic off"
 		}
 	},
 	"moderation": {
@@ -1184,8 +1465,32 @@
 		"codeAria": "Code",
 		"bulletListAria": "Bulleted list",
 		"orderedListAria": "Numbered list",
-		"linkPrompt": "Enter link URL",
-		"linkRejected": "This link is not supported (allowed: https, http, mailto, and relative addresses)"
+		"linkRejected": "This link isn't supported: use an https://, http:// or mailto: address",
+		"undoAria": "Undo",
+		"redoAria": "Redo",
+		"moreAria": "More formatting",
+		"moreTitle": "Formatting",
+		"toolbarAria": "Formatting toolbar",
+		"imageAria": "Image",
+		"linkTitle": "Link",
+		"linkUrlLabel": "Address",
+		"linkTextLabel": "Text",
+		"linkRemove": "Remove",
+		"linkDone": "Done",
+		"room": {
+			"exit": "Exit",
+			"exitAria": "Leave the quiet room (Esc)",
+			"focusAria": "Focus on paragraph",
+			"outlineTitle": "Text map",
+			"outlineEmpty": "Headings will appear here — use them to jump through the text",
+			"fillAria": "Filled",
+			"words": {
+				"one": "{{count}} word",
+				"few": "{{count}} words",
+				"many": "{{count}} words",
+				"other": "{{count}} words"
+			}
+		}
 	},
 	"channelChat": {
 		"messageLabel": "Message in the channel chat",
@@ -1249,6 +1554,9 @@
 		"filesDone": "Files — done",
 		"complete": "Sync complete"
 	},
+	"identity": {
+		"noProfile": "No profile · {{npub}}"
+	},
 	"errors": {
 		"blossomChunkTampered": "Blossom server returned a tampered chunk {{chunkIndex}} (digest mismatch)",
 		"blossomManifestTampered": "Blossom server returned a tampered manifest (digest mismatch)",
@@ -1284,6 +1592,9 @@
 		"pairingServerRejected": "the server rejected the request: {{status}}",
 		"postNotFound": "post not found",
 		"relayRejected": "the relay rejected the publish",
+		"noConnection": "No connection. Nothing was sent.",
+		"publishTimeout": "The server did not confirm delivery in time. It was not saved as sent.",
+		"connectionLost": "The connection dropped. The server did not confirm delivery.",
 		"selfHostedFingerprintMismatch": "the server's fingerprint differs from the one saved earlier for this address — the server may have been swapped",
 		"tooManyAttachments": "you can attach at most {{max}} files at once",
 		"urlNotInList": "the URL is not in the list — add it first",
@@ -1292,24 +1603,23 @@
 		"onlyAuthorCanEditPost": "only the author can edit the post",
 		"cannotEditDeletedPost": "cannot edit a deleted post",
 		"welcomeTooLargeForDeviceCount": "This contact has too many devices to send an invitation in a single message. Please try again a bit later.",
+		"noLiveKeyPackage": "This contact has no current device key — the published keys have expired. Ask them to open the app, then try again.",
+		"welcomeForRetiredKey": "This invitation was built for an old device key. It can't be opened on this device — start the conversation again.",
+		"noKeyPackage": "This person has not published a key for messages. Ask them to open the app, then try again.",
 		"blobGone": "The file is no longer available on the server (it may have been freed from the server).",
 		"fileTooLargeForServer": "“{{name}}” is {{size}}, but the server accepts files up to {{max}}.",
 		"quotaExceeded": "Not enough space for “{{name}}”: {{need}} needed, {{free}} free.",
-		"storageReadonly": "Storage is read-only right now: new files can't be uploaded. Everything you already uploaded still opens."
+		"storageReadonly": "Storage is read-only right now: new files can't be uploaded. Everything you already uploaded still opens.",
+		"postTooLarge": "The post exceeds the relay limit ({{maxKb}} KB) — please shorten it"
 	},
 	"quick": {
 		"anonymousNick": "Guest",
-		"exitButton": "Leave",
 		"overlayAria": "Quick Connect",
 		"minimizeAria": "Minimize to sidebar",
 		"closeAria": "Close and end the call",
 		"entry": {
 			"title": "Quick Connect",
-			"lead": "A temporary room for text and voice — no registration, no key exchange beforehand. The room disappears on its own once everyone leaves.",
-			"tabsAriaLabel": "How to join",
-			"tabCreate": "Create",
-			"tabJoinLink": "By link",
-			"tabJoinPassword": "By name and password",
+			"lead": "Talk to someone close right now, no sign-up. You'll get a link — send it, they tap it, and you're together. The conversation disappears when everyone leaves.",
 			"nickLabel": "Name in the room (optional)",
 			"nameLabel": "Room name",
 			"passwordLabel": "Password",
@@ -1317,49 +1627,85 @@
 			"openModeLabel": "Allow entry by name and password",
 			"openModeHintOn": "Anyone who knows the name and password can join.",
 			"openModeHintOff": "Entry is by invite link only.",
-			"createButton": "Create room",
 			"joinButton": "Join",
-			"anonymityNotice": "Entry is always anonymous, even if you're logged into the app — your main account is never revealed. The relay operator sees that the room exists and is active, but not its content."
+			"anonymityNotice": "Entry is always anonymous, even if you're logged into the app — your main account is never revealed. The relay operator sees that the room exists and is active, but not its content.",
+			"startButton": "Start a conversation",
+			"advancedSummary": "More options",
+			"nameOptionalLabel": "Name (optional)",
+			"passwordOptionalLabel": "Password (optional)",
+			"defaultRoomName": "Conversation",
+			"openModeNeedsBoth": "To let people in by name and password, set both a name and a password.",
+			"pasteLinkAction": "Paste a link",
+			"havePasswordAction": "I have a name and password",
+			"backToStart": "← Back"
+		},
+		"inviteEntry": {
+			"title": "You've been invited to talk",
+			"lead": "Chat and voice right here, no sign-up.",
+			"leadNamed": "“{{name}}” — chat and voice right here, no sign-up.",
+			"joinButton": "Join the conversation",
+			"joining": "Connecting…",
+			"notNow": "Not now",
+			"openInApp": "Ugolok installed on this computer? Open in the app"
 		},
 		"room": {
 			"titleFallback": "Room",
 			"participantsAriaLabel": "Participants",
 			"participantsTitle": "Participants ({{count}})",
-			"selfMarker": "you",
 			"chatPlaceholder": "Message…",
 			"sendButton": "Send",
-			"copyInviteAria": "Copy invite link",
-			"inviteHint": "Room link. Send it to people you want to invite — they can use it to join and chat here.",
-			"inviteCopiedStatus": "Copied",
 			"inviteCopyFailedStatus": "Couldn't copy — select and copy manually",
-			"raceWarning": "Someone else created a room with the same name and password at the same time. This copy is not the primary one.",
-			"reconnectButton": "Reconnect to the primary room",
 			"inVoiceMarker": "in voice",
-			"joinVoiceButton": "Connect",
-			"leaveVoiceButton": "Disconnect",
-			"voiceSectionTitle": "Voice chat",
-			"voiceConnected": "Connected {{count}} of {{max}}",
+			"joinVoiceButton": "Turn on voice",
+			"leaveVoiceButton": "Leave voice",
 			"voiceNoSlots": "All slots taken",
-			"voiceFreeSlots": {
-				"one": "{{count}} slot free out of {{max}}",
-				"few": "{{count}} slots free out of {{max}}",
-				"many": "{{count}} slots free out of {{max}}",
-				"other": "{{count}} slots free out of {{max}}"
-			},
 			"voiceFullError": "The room's voice part is full (maximum participants reached).",
 			"voiceMicDeniedError": "Microphone access wasn't granted. You're still in the room as a listener — chat works as usual.",
 			"voiceJoinError": "Couldn't connect to voice. Check your connection and try again — chat keeps working in the meantime.",
-			"volumeLabel": "Volume",
-			"ephemeralNotice": "Messages aren't saved or loaded on join — anyone who joins later won't see the history. A message sent right when the recipient briefly drops offline is lost for good.",
-			"edgeSilentHint": "can't hear you",
 			"edgeOpeningHint": "connecting…",
-			"edgeRecoveringHint": "reconnecting",
 			"edgeBrokenHint": "can't hear you",
-			"edgeRetryButton": "Reconnect",
-			"edgeAttemptLabel": "attempt {{n}}",
-			"turnUnavailableWarning": "Relay is unavailable; you may not be able to hear everyone",
+			"edgeRetryButton": "retry",
 			"enableSoundButton": "Enable sound",
-			"emptyChat": "No messages yet. Send the first one."
+			"emptyChat": "No messages yet. Send the first one.",
+			"aloneTitle": "Only you are here so far",
+			"aloneHint": "Send the link to the person you want to talk to. Once they open it, they'll appear here.",
+			"copyInviteButton": "Copy link",
+			"shareText": "Let's talk — tap the link:",
+			"peopleCount": {
+				"one": "{{count}} person",
+				"few": "{{count}} people",
+				"many": "{{count}} people",
+				"other": "{{count}} people"
+			},
+			"inVoiceCount": {
+				"one": "{{count}} in voice",
+				"few": "{{count}} in voice",
+				"many": "{{count}} in voice",
+				"other": "{{count}} in voice"
+			},
+			"subtitleAlone": "just you so far",
+			"subtitleWithVoice": "{{people}} · {{voice}}",
+			"inviteButton": "Invite",
+			"linkCopied": "Link copied",
+			"minimizeAria": "Minimize window, the conversation continues",
+			"endButton": "End",
+			"endConfirmTitle": "End the conversation?",
+			"endConfirmText": "The messages will disappear and can't be brought back.",
+			"endConfirmYes": "End",
+			"endConfirmStay": "Stay",
+			"noticeRace": "Someone started the same conversation at the same moment. Switch to the main one to be with everyone.",
+			"noticeRaceAction": "Switch",
+			"noticeOffline": "Connection lost. Messages will go through once it's back.",
+			"noticeConnecting": "Connecting to the conversation…",
+			"noticeRelayVoice": "Your voice may not reach some people: their network is blocking the connection.",
+			"ephemeralShort": "Messages are not stored anywhere.",
+			"ephemeralMore": "People who join later won't see them.",
+			"selfName": "You",
+			"sendLinkButton": "Send link",
+			"joiningVoice": "Connecting…",
+			"micButton": "Microphone",
+			"micOffButton": "Microphone off",
+			"noticeAudioBlocked": "The browser is blocking other people's sound."
 		},
 		"errors": {
 			"createFailed": "Couldn't create the room. Check your connection and try again.",
@@ -1403,14 +1749,20 @@
 		"metrics": {
 			"ms": "{{n}} ms",
 			"noAnswer": "no answer",
+			"noAnswerWithin": "no answer in {{s}} s",
 			"unknown": "unknown",
 			"relays": "fastest relay · {{online}} of {{total}} online",
 			"deviceOf": "used on device of {{total}}",
 			"ofTotal": "{{used}} of {{total}}",
 			"deviceNoQuota": "used on device",
-			"storageUnknown": "—",
-			"storageServerHint": "used on file server",
-			"problems": "need attention"
+			"problems": "need attention",
+			"titleLink": "Connection",
+			"titleServices": "Services",
+			"titleDevice": "Space",
+			"titleProblems": "Attention",
+			"servicesOk": "{{ok}} of {{total}}",
+			"openJournal": "Log ›",
+			"openJournalAria": "Open the state log: {{area}}"
 		},
 		"engine": {
 			"crypto": "Cryptography",
@@ -1433,10 +1785,269 @@
 			"recordsEmpty": "No records yet",
 			"period": "{{from}} — {{to}}",
 			"download": "Download file",
+			"downloadChain": "Download notification and call log",
+			"chainHint": "The phone log of call and notification decisions is always on. Call tracing does not need to be enabled.",
 			"copy": "Copy to clipboard",
 			"copied": "Copied",
 			"share": "Share",
-			"clear": "Clear recording"
+			"clear": "Clear recording",
+			"disable": "Stop recording"
+		},
+		"selfCheck": {
+			"eventIdVector": "validateEventId: known test vector failed",
+			"eventIdTamper": "validateEventId: content tampering not detected",
+			"mergeIdempotent": "mergeEvent: idempotence broken",
+			"lwwTiebreak": "lwwWinner: wrong tie-break by id",
+			"enqueueMissing": "enqueue: entry not found in listPending",
+			"markSentPending": "markSent: entry still in listPending",
+			"nip06Priv": "mnemonicToPrivateKey: NIP-06 test vector mismatch (privKey)",
+			"nip06Pub": "getPublicKey: NIP-06 test vector mismatch (pubKey)",
+			"masterSecret": "deriveMasterSecret: result is not deterministic",
+			"dbKeyLength": "deriveDbKey: wrong key length",
+			"opaqueDTag": "opaqueDTag: check failed",
+			"keystoreRoundtrip": "keystore: decrypted key does not match the original",
+			"signVerify": "sign/verify: a valid event failed verification",
+			"verifyTamper": "verify: tampering not detected",
+			"nip44Roundtrip": "nip44: round-trip mismatch",
+			"nip59Kind": "nip59: wrap is not kind 1059",
+			"nip59Unwrap": "nip59: unwrap mismatch",
+			"batchVerify": "batchVerify: wrong result {{results}}",
+			"fileCrypto": "file-crypto: decrypted file differs byte by byte",
+			"connTimeout": "connection did not reach the expected state in time (now: “{{state}}”)",
+			"relayRejected": "relay rejected the publication (address not whitelisted?)",
+			"bootstrapCount": "bootstrap found {{found}} of 2 expected events",
+			"syncNotConfirmed": "sync did not confirm it caught up with the relay",
+			"okNip06": "NIP-06 test vector",
+			"okKeys": "key derivation and keystore",
+			"okWorker": "batchVerify (worker), file encryption"
+		},
+		"status": {
+			"checking": "checking…",
+			"okDetail": "ok ({{detail}})",
+			"error": "error: {{message}}",
+			"unsupported": "not supported",
+			"skippedDev": "skipped (dev build)",
+			"nativeShell": "not applicable (native app)",
+			"dbOpen": "open, tables: {{count}}",
+			"swState": {
+				"active": "active",
+				"installing": "installing",
+				"waiting": "waiting"
+			},
+			"swNotRegistered": "not registered",
+			"swRegistered": "registered ({{state}})",
+			"cacheReady": "{{name}}, cached files: {{count}}",
+			"cacheEmpty": "cache {{name}} exists but is empty",
+			"cacheTimeout": "cache was not created in time",
+			"notRun": "not run yet",
+			"connecting": "connecting…",
+			"publishing": "publishing profile and relay list…",
+			"bootstrap": "initial load…",
+			"syncing": "syncing…",
+			"transportOk": "ok (relay {{relay}}, events loaded: {{added}}, sync confirmed)"
+		},
+		"units": {
+			"b": "B",
+			"kb": "KB",
+			"mb": "MB",
+			"gb": "GB"
+		},
+		"delivery": {
+			"title": "Message delivery",
+			"hint": "A log of sending and receiving steps for direct messages plus a snapshot of the queues — to find out why a message got stuck. Message text is not recorded.",
+			"download": "Download log",
+			"snapshot": "State snapshot (JSON)",
+			"undeliverable": {
+				"one": "{{count}} message was never delivered (the buffer expired without a single success) — details in the state snapshot.",
+				"few": "{{count}} messages were never delivered (the buffer expired without a single success) — details in the state snapshot.",
+				"many": "{{count}} messages were never delivered (the buffer expired without a single success) — details in the state snapshot.",
+				"other": "{{count}} messages were never delivered (the buffer expired without a single success) — details in the state snapshot."
+			}
+		},
+		"copyReportDone": "Report copied",
+		"copyReportFailed": "Could not copy",
+		"connStatus": "Status: {{status}}",
+		"transport": {
+			"offline": "offline",
+			"switching": "switching relay",
+			"connecting": "connecting",
+			"reconnecting": "connection lost, reconnecting",
+			"logging-in": "signing in",
+			"login-interrupted": "sign-in interrupted, will retry automatically",
+			"syncing": "syncing",
+			"sending": "online, sending queue",
+			"online": "online"
+		},
+		"bootLogAt": "+{{s}} s",
+		"tabsAria": "Diagnostics sections",
+		"tabs": {
+			"overview": "Overview",
+			"journal": "State log"
+		},
+		"journal": {
+			"now": "Now",
+			"zone": "local time, {{zone}}",
+			"empty": "No transitions yet — they appear when something changes.",
+			"filterAria": "Which machines to show",
+			"all": "All",
+			"notChecked": "not checked yet",
+			"noPeers": "no one connected",
+			"entries": {
+				"one": "{{count}} transition",
+				"few": "{{count}} transitions",
+				"many": "{{count}} transitions",
+				"other": "{{count}} transitions"
+			},
+			"peers": {
+				"one": "{{count}} peer",
+				"few": "{{count}} peers",
+				"many": "{{count}} peers",
+				"other": "{{count}} peers"
+			},
+			"source": {
+				"relay": "Relay",
+				"login": "Sign-in",
+				"outbox": "Queue",
+				"status": "Overall",
+				"health": "Services"
+			},
+			"state": {
+				"relay": {
+					"disconnected": "not connected",
+					"switching": "switching",
+					"connecting": "connecting",
+					"connected": "connected",
+					"reconnecting": "reconnecting"
+				},
+				"login": {
+					"locked": "signed out",
+					"logging-in": "signing in",
+					"ready": "signed in",
+					"login-interrupted": "interrupted"
+				},
+				"outbox": {
+					"idle": "idle",
+					"sending": "sending",
+					"waiting-for-connection": "waiting for connection"
+				},
+				"health": {
+					"checking": "checking",
+					"ok": "working",
+					"bad": "not responding"
+				},
+				"quick": {
+					"opening": "connecting",
+					"live": "voice live",
+					"recovering": "recovering",
+					"broken": "broken",
+					"closed": "closed",
+					"quiet": "no mark",
+					"connecting": "“connecting…”",
+					"lost": "“can't hear you”"
+				}
+			},
+			"why": {
+				"relay": {
+					"attach": "new connection to the relay",
+					"switch": "relay changed or signing in again",
+					"stop": "signed out",
+					"up": "the relay answered",
+					"down": "connection dropped, trying again",
+					"closed": "socket closed ({{code}})",
+					"closedMeaning": "socket closed ({{code}}: {{meaning}})"
+				},
+				"login": {
+					"begin": "sign-in started",
+					"ready": "sign-in finished",
+					"failed": "sign-in did not finish — connection dropped or the relay did not answer",
+					"resume": "connection is back — continuing sign-in",
+					"reset": "session reset",
+					"failedTimeout": "sign-in did not finish — the relay did not answer in time",
+					"failedNetwork": "sign-in did not finish — the connection to the relay dropped",
+					"failedError": "sign-in did not finish — an error occurred (details in the report)"
+				},
+				"outbox": {
+					"sending": "sending the queue",
+					"waiting": "no connection — waiting, send attempts are not used up",
+					"linkUp": "connection is back — sending",
+					"done": "queue pass finished",
+					"stop": "session reset"
+				},
+				"health": {
+					"ok": "answered in {{ms}} ms",
+					"bad": "did not answer several times in a row",
+					"checking": "checking again"
+				},
+				"quick": {
+					"live": "voice is flowing",
+					"recovering": "the connection to this person is weakening — recovering",
+					"broken": "the connection broke — will reconnect after a pause",
+					"reopen": "reconnecting, attempt {{count}}",
+					"retry": "“retry” pressed",
+					"closed": "the person left or the call ended",
+					"view": {
+						"quiet": "no mark in the participant list",
+						"connecting": "participant list shows “connecting…”",
+						"lost": "participant list shows “can't hear you” and “retry”"
+					}
+				}
+			},
+			"closeCode": {
+				"c1000": "normal close",
+				"c1001": "server or tab going away",
+				"c1006": "dropped without close — network",
+				"c1008": "rejected by relay policy",
+				"c1011": "server error"
+			}
+		},
+		"serverStorage": "On the file server",
+		"advancedSummary": "Advanced",
+		"routes": {
+			"title": "Relay addresses",
+			"hint": "The app tries the main address first and switches to a backup one if it does not answer.",
+			"viaPrimary": "Connected via the main address",
+			"viaBackup": "Connected via a backup address",
+			"notConnected": "Not connected right now",
+			"primary": "main",
+			"backup": "backup",
+			"state": {
+				"active": "in use",
+				"ok": "works",
+				"cooldown": "paused after a failure",
+				"failed": "failed recently",
+				"unknown": "not checked yet"
+			},
+			"checkAll": "Check all addresses",
+			"resetMemory": "Forget remembered addresses",
+			"noReply": "no reply"
+		},
+		"config": {
+			"title": "Configuration",
+			"hint": "Settings for connecting to the server, checked with a digital signature.",
+			"status": {
+				"ok": "Signature verified",
+				"stale": "Signature expired, grace period",
+				"error": "Could not update, using the saved copy",
+				"unsigned": "Unsigned file (transition mode)",
+				"none": "No configuration received"
+			},
+			"source": {
+				"label": "Source",
+				"origin": "This site",
+				"mirror": "Mirror",
+				"cache": "Saved copy",
+				"seed": "Built into the app",
+				"flat": "Site file without signature",
+				"none": "None"
+			},
+			"version": "Version",
+			"issued": "Issued",
+			"expires": "Valid until",
+			"key": "Key",
+			"clockHint": "The device clock looks wrong. Check the date and time.",
+			"restartNote": "The new configuration will apply after restart.",
+			"refresh": "Update configuration",
+			"refreshing": "Updating…"
 		}
 	},
 	"storage": {
@@ -1573,7 +2184,84 @@
 			"uploading": "Uploading attachments · {{percent}}%",
 			"publishing": "Publishing…",
 			"sending": "Sending…",
-			"saving": "Saving…"
+			"saving": "Saving…",
+			"preparing": "Preparing… · {{percent}}%",
+			"sendingBytes": "Sending {{done}} / {{total}}",
+			"finishing": "Finishing…"
 		}
+	},
+	"download": {
+		"title": "Download Ugolok",
+		"versionLine": "Version {{version}}, released {{date}}",
+		"unavailable": "Install files for this server haven't been published yet. Ugolok works right in the browser — below is how to add it to your phone or computer.",
+		"filesMissing": "Files for this system haven't been published yet. Open Ugolok in the browser — it works without installing.",
+		"forYourDevice": "For your device",
+		"otherSystems": "Other systems",
+		"checksumTitle": "Verify files (SHA-256)",
+		"checksumHint": "To make sure a file hasn't been tampered with, compare its SHA-256 fingerprint with the one shown here.",
+		"button": {
+			"android": "Download for Android · {{size}}",
+			"windows": "Download for Windows · {{size}}",
+			"macos": "Download for Mac · {{size}}",
+			"linuxAppImage": "AppImage · {{size}}",
+			"linuxDeb": ".deb package · {{size}}"
+		},
+		"platform": {
+			"android": {
+				"title": "Android",
+				"note": "An APK file — Ugolok isn't on Google Play, it installs directly.",
+				"step1": "Tap “Download” and wait for it to finish.",
+				"step2": "Open the downloaded file from the notification or the Downloads folder.",
+				"step3": "If your phone asks, allow installs from this source and tap “Install”. If Google Play Protect warns about an unknown app, tap “Install anyway”."
+			},
+			"windows": {
+				"title": "Windows",
+				"note": "Windows 10 and 11, 64-bit.",
+				"step1": "Download the installer and run it.",
+				"step2": "If you see “Windows protected your PC”, click “More info”, then “Run anyway”. Windows shows this for any program without a paid signature.",
+				"step3": "Follow the installer — Ugolok will appear in the Start menu."
+			},
+			"macos": {
+				"title": "Mac",
+				"note": "Only for Macs with Apple silicon (M1 or newer).",
+				"step1": "Open the downloaded file and drag Ugolok into Applications.",
+				"step2": "On first launch your Mac will say it can't verify the developer — click “Done”.",
+				"step3": "Open System Settings → Privacy & Security, scroll down and click “Open Anyway”."
+			},
+			"linux": {
+				"title": "Linux",
+				"note": "64-bit (x86_64).",
+				"step1": "AppImage: allow the file to run (Properties → “Allow executing as program”, or chmod +x) and open it.",
+				"step2": "Debian, Ubuntu and similar: install the package with sudo apt install ./file-name.deb"
+			},
+			"ios": {
+				"title": "iPhone and iPad",
+				"note": "There's no separate app: Ugolok runs in Safari and goes on your home screen like a regular icon.",
+				"step1": "Open {{site}} in Safari.",
+				"step2": "Tap Share — the square with an arrow pointing up.",
+				"step3": "Choose “Add to Home Screen” and tap “Add”."
+			},
+			"web": {
+				"title": "In the browser",
+				"note": "Works without installing in Chrome, Edge, Firefox and Safari — on computers and phones.",
+				"installButton": "Install from browser",
+				"step1": "Just open {{site}} — nothing to install.",
+				"step2": "For an icon: in Chrome or Edge open the ⋮ menu and choose “Install app” (on a phone — “Add to Home screen”)."
+			}
+		}
+	},
+	"bootLog": {
+		"start": "started, build {{hash}}",
+		"dbOpen": "database opened, schema {{schema}}",
+		"swRegistered": "offline mode ready (service worker registered)",
+		"keysDecrypted": "keys decrypted",
+		"relayConnected": "relay: connected",
+		"relayLost": "relay: connection lost",
+		"syncDone": "sync complete",
+		"turnNoCreds": "TURN: no credentials, calls use STUN only",
+		"syncNoEose": "sync: relay did not answer within {{ms}} ms — treating as caught up",
+		"bootstrapNoEose": "initial load: relay did not answer within {{ms}} ms — continuing with events received ({{count}})",
+		"configLoadFailed": "platform settings failed to load, using built-in defaults: {{message}}",
+		"resumeSourcesFailed": "\"connection is back\" signals not attached: {{message}}"
 	}
 }

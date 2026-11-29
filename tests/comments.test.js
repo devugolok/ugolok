@@ -6,10 +6,11 @@ import { getPublicKey } from "../src/core/crypto/keys.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { createChannel, receiveChannelKeyGrant } from "../src/domain/content/channel.js";
 import { sendViewGrant, handleIncomingSubscribeRequest } from "../src/domain/content/channel-access.js";
-import { decryptChannelKeyGrant } from "../src/core/crypto/channel-key.js";
+import { decryptChannelKeyGrant, encryptChannelContent } from "../src/core/crypto/channel-key.js";
 import { addComment, receiveComment, getCommentsTree, countCommentsByPost, computeReachableCommentIds, compareComments } from "../src/domain/content/comments.js";
 import { toEncryptedRow, fromEncryptedRow } from "../src/core/store/encrypted-table.js";
 import { COMMENTS_PLAINTEXT_FIELDS } from "../src/core/store/table-fields.js";
+import { sign } from "../src/core/crypto/sign.js";
 
 const ALICE_PRIV = new Uint8Array(32).fill(1);
 const BOB_PRIV = new Uint8Array(32).fill(2);
@@ -230,6 +231,35 @@ test("compareComments: равный createdAt — tie-break по id (детер�
 	assert.equal(compareComments(a, a), 0);
 });
 
+test("P6: цикл parentId в дереве комментариев заканчивается", async () => {
+	const postId = "post-cycle";
+	const row = (id, parentId) =>
+		toEncryptedRow(
+			{ ownerPubkey: ALICE_PUB, id, postId, parentId, channelId: "ch", authorPubkey: ALICE_PUB, text: id, attachments: [], keyVersion: 1, createdAt: 1, deleted: false },
+			COMMENTS_PLAINTEXT_FIELDS,
+			DB_KEY,
+		);
+	await db.table("comments").put(row("a", postId));
+	await db.table("comments").put(row(postId, "a"));
+	const tree = await getCommentsTree(ALICE_PUB, DB_KEY, postId);
+	assert.equal(tree.length, 1);
+	assert.equal(tree[0].id, "a");
+	assert.equal(tree[0].replies.length, 1);
+	assert.equal(tree[0].replies[0].id, postId);
+	assert.deepEqual(tree[0].replies[0].replies, []);
+
+	await db.table("comments").clear();
+	await db.table("comments").put(row(postId, postId));
+	const self = await getCommentsTree(ALICE_PUB, DB_KEY, postId);
+	assert.equal(self.length, 1);
+	assert.deepEqual(self[0].replies, []);
+
+	await db.table("comments").clear();
+	await db.table("comments").put(row("x", "y"));
+	await db.table("comments").put(row("y", "x"));
+	assert.deepEqual(await getCommentsTree(ALICE_PUB, DB_KEY, postId), []);
+});
+
 test("getCommentsTree: порядок братьев стабилен при равном createdAt (регрессия — buildTree теперь использует compareComments)", async () => {
 	const { channelId } = await createChannel(ALICE_PUB, ALICE_PRIV, DB_KEY, { name: "К", description: "d", rules: "" }, ["friends"], capturingPublish([]));
 	const postId = "post-tie";
@@ -241,4 +271,49 @@ test("getCommentsTree: порядок братьев стабилен при р�
 
 	const tree = await getCommentsTree(ALICE_PUB, DB_KEY, postId);
 	assert.deepEqual(tree.map((c) => c.id), ["a-comment", "b-comment"]);
+});
+
+test("NAY-87: более старая копия комментария не затирает текст и createdAt", async () => {
+	const { channelId } = await setupChannelWithBobSubscribed();
+	const postId = "post-lww";
+	const published = [];
+	await addComment(BOB_PUB, BOB_PRIV, DB_KEY, channelId, postId, postId, "свежий текст", [], capturingPublish(published));
+	const event = published.find((e) => e.kind === 30062);
+	assert.equal(await receiveComment(ALICE_PUB, DB_KEY, event), true);
+	const older = sign({ kind: event.kind, content: event.content, tags: event.tags, created_at: event.created_at - 10 }, BOB_PRIV);
+	assert.equal(await receiveComment(ALICE_PUB, DB_KEY, older), false);
+	const tree = await getCommentsTree(ALICE_PUB, DB_KEY, postId);
+	assert.equal(tree[0].text, "свежий текст");
+	assert.equal(tree[0].createdAt, event.created_at);
+});
+
+test("NAY-89: правка комментария не сдвигает его место в треде", async () => {
+	const { channelId } = await setupChannelWithBobSubscribed();
+	const postId = "post-place";
+	const published = [];
+	const { commentId } = await addComment(BOB_PUB, BOB_PRIV, DB_KEY, channelId, postId, postId, "раз", [], capturingPublish(published));
+	const event = published.find((e) => e.kind === 30062);
+	assert.equal(await receiveComment(ALICE_PUB, DB_KEY, event), true);
+	const meta = fromEncryptedRow(await db.table("channelKeyMeta").get([BOB_PUB, channelId]), DB_KEY);
+	const keyRow = fromEncryptedRow(await db.table("channelKeys").get([BOB_PUB, channelId, meta.currentVersion]), DB_KEY);
+	const channelRow = await db.table("channels").get([BOB_PUB, channelId]);
+	const content = encryptChannelContent(JSON.stringify({ postId, parentId: postId, text: "два", attachments: [] }), keyRow.channelKey, meta.currentVersion);
+	const revised = sign(
+		{
+			kind: 30062,
+			content,
+			tags: [
+				["d", `${postId}:${commentId}`],
+				["h", channelRow.channelTopic],
+			],
+			created_at: event.created_at + 5,
+		},
+		BOB_PRIV,
+	);
+	assert.equal(await receiveComment(ALICE_PUB, DB_KEY, revised), true);
+	const tree = await getCommentsTree(ALICE_PUB, DB_KEY, postId);
+	assert.equal(tree[0].text, "два");
+	assert.equal(tree[0].createdAt, event.created_at);
+	assert.equal(await receiveComment(ALICE_PUB, DB_KEY, event), false);
+	assert.equal((await getCommentsTree(ALICE_PUB, DB_KEY, postId))[0].text, "два");
 });

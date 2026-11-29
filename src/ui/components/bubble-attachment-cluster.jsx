@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { feedTileRatio } from "../feed-tile-ratio.js";
 import { t } from "../signals/i18n.js";
 import FileKindIcon from "./file-kind-icon.jsx";
 import IconPlayerPlay from "../icons/player-play.jsx";
@@ -6,7 +7,7 @@ import { ImageAttachment, formatFileSize, AUDIO_WAVE_HEIGHTS, openWithOrigin } f
 import { truncateFileName } from "./bubble-attachment-plan.js";
 import { videoPosterStyle, videoPosterUrl } from "./video-poster-style.js";
 import { getMemoryCachedUrl } from "../attachment-memory-cache.js";
-import { extractVideoPoster } from "../media/extract-video-poster.js";
+import { extractVideoPoster, isDarkImageUrl } from "../media/extract-video-poster.js";
 import { resolveAttachmentPreviewUrl } from "../../domain/media/attachment-preview-resolver.js";
 import { uploadTarget } from "../../domain/files/servers.js";
 
@@ -30,20 +31,24 @@ function visibleCap(layout) {
 	return Infinity;
 }
 
-// Соотношение сторон одиночного вложения — CSS-переменная --media-ar (число), если размеры
-// известны (у вложений до появления превью их нет — тогда остаётся 16:10 из CSS). Ширина
-// плитки в ленте общего чата считается из него и потолка высоты, поэтому вертикальное
-// видео остаётся вертикальным, а не растягивается в полосу.
-function mediaRatioStyle(attachment) {
+// Соотношение сторон одиночного вложения — CSS-переменная --media-ar (число) и data-fit.
+// Серия правок 5 — та же норма, что в ленте канала (feed-tile-ratio.js): от 4:5 до 1.91:1
+// пропорция настоящая и картинка видна целиком; за пределами — граница нормы и вписывание
+// (data-fit="contain"). Размеров нет (вложения до появления превью) — 16:10 из CSS.
+function mediaRatioProps(attachment) {
 	const w = attachment?.width;
 	const h = attachment?.height;
-	if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return undefined;
-	return { "--media-ar": String(Math.round((w / h) * 1000) / 1000) };
+	if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return {};
+	const { ratio, fit } = feedTileRatio(w, h);
+	return { style: { "--media-ar": String(Math.round(ratio * 1000) / 1000) }, "data-fit": fit };
 }
 
 function VideoTile({ attachment, onOpen, moreCount = 0 }) {
 	const [previewUrl, setPreviewUrl] = useState(null);
 	const [cachedPoster, setCachedPoster] = useState(null);
+	// Превью от отправителя оказалось почти чёрным (старые Android-отправки до фикса постера) —
+	// не показываем его и, если видео уже в памяти, вырезаем кадр сами.
+	const [previewDark, setPreviewDark] = useState(false);
 	// Порядок: previewDigest (MEDIA-PERF-TZ-5.md §3, новые сообщения) — старый
 	// inline attachment.poster (сообщения до этой задачи, синхронно, без сети) —
 	// ленивая вырезка кадра из полного видео (см. ниже, только если НЕТ ни того,
@@ -53,16 +58,23 @@ function VideoTile({ attachment, onOpen, moreCount = 0 }) {
 	useEffect(() => {
 		if (!attachment.previewDigest || videoPosterUrl(attachment.poster)) return;
 		let cancelled = false;
-		resolveAttachmentPreviewUrl(attachment, { serverUrl: uploadTarget() }).then((url) => {
-			if (!cancelled && url) setPreviewUrl(url);
-		});
+		resolveAttachmentPreviewUrl(attachment, { serverUrl: uploadTarget() })
+			.then(async (url) => {
+				if (cancelled || !url) return;
+				if (await isDarkImageUrl(url)) {
+					if (!cancelled) setPreviewDark(true);
+					return;
+				}
+				if (!cancelled) setPreviewUrl(url);
+			})
+			.catch(() => {});
 		return () => {
 			cancelled = true;
 		};
 	}, [attachment.previewDigest, attachment.previewKey, attachment.poster]);
 
 	useEffect(() => {
-		if (attachment.previewDigest || videoPosterUrl(attachment.poster) || previewUrl || cachedPoster) return;
+		if ((attachment.previewDigest && !previewDark) || videoPosterUrl(attachment.poster) || previewUrl || cachedPoster) return;
 		const memUrl = attachment.manifestDigest ? getMemoryCachedUrl(attachment.manifestDigest) : null;
 		if (!memUrl) return;
 		let cancelled = false;
@@ -76,7 +88,7 @@ function VideoTile({ attachment, onOpen, moreCount = 0 }) {
 		return () => {
 			cancelled = true;
 		};
-	}, [attachment.manifestDigest, attachment.previewDigest, attachment.poster, attachment.mime, attachment.name, previewUrl, cachedPoster]);
+	}, [attachment.manifestDigest, attachment.previewDigest, attachment.poster, attachment.mime, attachment.name, previewUrl, cachedPoster, previewDark]);
 	const meta = attachment.duration ? formatDuration(attachment.duration) : formatFileSize(attachment.size);
 	return (
 		<button
@@ -155,7 +167,7 @@ function MediaCluster({ layout, visual, onOpen }) {
 	const shown = Number.isFinite(cap) ? visual.slice(0, cap) : visual;
 	const overflow = Math.max(0, visual.length - shown.length);
 	return (
-		<div class={`bubble-media bubble-media--${usedLayout}`} style={usedLayout === "single" ? mediaRatioStyle(shown[0]) : undefined}>
+		<div class={`bubble-media bubble-media--${usedLayout}`} {...(usedLayout === "single" ? mediaRatioProps(shown[0]) : {})}>
 			{shown.map((a, i) => (
 				<Tile key={i} attachment={a} onOpen={onOpen} moreCount={i === shown.length - 1 ? overflow : 0} />
 			))}

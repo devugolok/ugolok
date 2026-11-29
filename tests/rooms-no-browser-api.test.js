@@ -31,12 +31,14 @@ const PURE_CORE_FILES = [
 	"room-events.js",
 	"ring-column-blit.js",
 	"level-meter.js",
+	// К1 (2026-10-10) — сборка/разбор ссылки-приглашения, адрес сайта даёт вызывающий.
+	"room-invite.js",
 ];
 
 const BROWSER_API_PATTERN =
 	/\bwindow\.|\bdocument\.|\bnavigator\.|\bWebSocket\b|\bRTCPeerConnection\b|\bindexedDB\b|\blocalStorage\b|\bsessionStorage\b|\bMediaRecorder\b|\bAudioContext\b|\bfetch\(/;
 
-test("src/domain/rooms/: девять модулей чистого ядра (ROOMS-SPEC §1.1 + Этап 5) — ноль импортов/обращений к браузерным API", () => {
+test("src/domain/rooms/: модули чистого ядра (ROOMS-SPEC §1.1 + Этап 5 + К1) — ноль импортов/обращений к браузерным API", () => {
 	const offenders = [];
 	for (const name of PURE_CORE_FILES) {
 		const content = readFileSync(join(ROOMS_DIR, name), "utf8");

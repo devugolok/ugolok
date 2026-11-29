@@ -34,6 +34,7 @@ export async function runBootstrap(connection, pubkey, options = {}) {
   const subId = options.subId ?? "bootstrap";
   let addedCount = 0;
   let subscriber;
+  let timedOut = false;
 
   const inner = new Promise((resolve) => {
     subscriber = createSubscriber(connection, {
@@ -52,7 +53,8 @@ export async function runBootstrap(connection, pubkey, options = {}) {
   try {
     await withDeadline(inner, options.timeoutMs ?? BOOTSTRAP_EOSE_TIMEOUT_MS);
   } catch {
-    logWarn(`bootstrap: нет EOSE за ${options.timeoutMs ?? BOOTSTRAP_EOSE_TIMEOUT_MS}мс — продолжаю с ${addedCount} уже полученными событиями`);
+    timedOut = true;
+    logWarn(`bootstrap: нет EOSE за ${options.timeoutMs ?? BOOTSTRAP_EOSE_TIMEOUT_MS}мс — продолжаю с ${addedCount} уже полученными событиями`, { key: 'bootLog.bootstrapNoEose', params: { ms: options.timeoutMs ?? BOOTSTRAP_EOSE_TIMEOUT_MS, count: addedCount } });
   } finally {
     connection.removeMessageHandler?.(subscriber.handleMessage);
     try {
@@ -64,7 +66,13 @@ export async function runBootstrap(connection, pubkey, options = {}) {
 
   const lamportValue = await computeInitialLamportValue(pubkey);
   await persistLamportValue(pubkey, lamportValue);
-  await setSyncState(connection.getUrl(), Math.floor(Date.now() / 1000));
+  // Успешный EOSE — реле отдало хвост, курсор можно поставить на сейчас.
+  // Таймаут — нет. Реле отдаёт хранимое от новых к старым: самое свежее
+  // приходит первым и сдвинуло бы since вперёд ещё не пришедшего хвоста.
+  // Уже слитые события идемпотентны, следующий заход доберёт хвост с прежней метки.
+  if (!timedOut) {
+    await setSyncState(connection.getUrl(), Math.floor(Date.now() / 1000));
+  }
 
   return { addedCount, lamportValue };
 }

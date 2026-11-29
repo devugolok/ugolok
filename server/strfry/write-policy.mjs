@@ -3,6 +3,7 @@
 // (tests/whitelist-plugin.test.js). whitelist-plugin.mjs остаётся тонкой
 // обёрткой: читает файлы на каждое событие и печатает ответ.
 import { isClean } from "../../src/domain/discovery/wordfilter.js";
+import { discoveryExpiryProblem } from "../../src/domain/discovery/discovery-expiry.js";
 import { mergeLimits } from "./rate-limit.mjs";
 
 const DISCOVERY_KIND = 30073;
@@ -38,8 +39,11 @@ export function isMirrorSource(req) {
 // явный список kind'ов в peers.json.
 // 4/13/14/1059 — DM и gift wrap; 443–446, 10050, 10051 — MLS-сообщения,
 // welcome, key package, зеркало истории; 20075 — сигналинг звонков; 24242/22242
-// — авторизации Blossom/служебные; 29001 — объявления «Быстрой связи».
-export const NEVER_MIRROR_KINDS = new Set([4, 13, 14, 1059, 443, 444, 445, 446, 10050, 10051, 20075, 22242, 24242, 29001]);
+// — авторизации Blossom/служебные; 29001 — объявления «Быстрой связи»;
+// 30078 — закрытые данные приложения (решения по контактам: отказы, удаления,
+// блокировки — зашифрованы себе, но и метаданные «когда менялось» наружу не нужны).
+// 30080 — надгробия удалённых чатов, тоже зашифрованы себе.
+export const NEVER_MIRROR_KINDS = new Set([4, 13, 14, 1059, 443, 444, 445, 446, 10050, 10051, 20075, 22242, 24242, 29001, 30078, 30080]);
 
 function normalizeUrl(url) {
 	return String(url ?? "")
@@ -65,18 +69,72 @@ function mirrorKindAllowed(kind, peer, peers) {
 	return Array.isArray(kinds) && kinds.includes(kind);
 }
 
+function collectStrings(value, out) {
+	if (typeof value === "string") out.push(value);
+	else if (Array.isArray(value)) for (const item of value) collectStrings(item, out);
+	else if (value && typeof value === "object") for (const item of Object.values(value)) collectStrings(item, out);
+}
+
 function discoveryContentIsClean(event, stopwords) {
 	let content;
 	try {
 		content = JSON.parse(event.content);
 	} catch {
-		return true; // не наш формат — не дело этого фильтра решать
+		return isClean(String(event?.content ?? ""), stopwords);
 	}
-	const texts = [content?.bio];
-	if (Array.isArray(content?.channels)) {
-		for (const c of content.channels) texts.push(c?.name, c?.description, c?.rules);
-	}
-	return texts.every((text) => typeof text !== "string" || isClean(text, stopwords));
+	const texts = [];
+	collectStrings(content, texts);
+	return texts.every((text) => isClean(text, stopwords));
+}
+
+// Пачка журнала — одно d-имя uploads-YYYY-MM-DD-<8 hex>-<seq> и base64
+// шифротекста. Производный ключ по-прежнему не в whitelist (релей не связывает
+// пачку с аккаунтом), но открытый kind больше не принимает произвольный текст.
+const JOURNAL_D = /^uploads-\d{4}-\d{2}-\d{2}-[0-9a-f]{8}-\d+$/;
+const JOURNAL_B64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+export function journalShapeOK(event) {
+	const content = String(event?.content ?? "");
+	if (content.length < 40 || content.length > 65536) return false;
+	if (!JOURNAL_B64.test(content)) return false;
+	const tags = Array.isArray(event?.tags) ? event.tags : [];
+	if (tags.length !== 1 || tags[0]?.[0] !== "d") return false;
+	return JOURNAL_D.test(String(tags[0][1] ?? ""));
+}
+
+// Документ решений по контактам (kind 30078, d=ugolok/contact-decisions) —
+// только d-тег и NIP-44 шифротекст (base64). Никаких p-тегов: иначе реле
+// показывало бы, кого человек отклонил или заблокировал. Чужие d-имена kind
+// 30078 (NIP-78, другие приложения того же ключа) не трогаем.
+export const CONTACT_DECISIONS_KIND = 30078;
+export const CONTACT_DECISIONS_D = "ugolok/contact-decisions";
+export const CHAT_TOMBSTONE_KIND = 30080;
+const TOMBSTONE_D = /^[0-9a-f]{64}$/;
+const NIP44_B64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+export function isContactDecisionsEvent(event) {
+	if (event?.kind !== CONTACT_DECISIONS_KIND || !Array.isArray(event.tags)) return false;
+	return event.tags.some((t) => Array.isArray(t) && t[0] === "d" && t[1] === CONTACT_DECISIONS_D);
+}
+
+export function contactDecisionsShapeOK(event) {
+	const content = String(event?.content ?? "");
+	// NIP-44 v2: минимум 132 символа base64, максимум — 65535 байт текста.
+	if (content.length < 132 || content.length > 90000) return false;
+	if (!NIP44_B64.test(content)) return false;
+	const tags = Array.isArray(event?.tags) ? event.tags : [];
+	return tags.length === 1 && tags[0]?.[0] === "d" && tags[0]?.[1] === CONTACT_DECISIONS_D && tags[0].length === 2;
+}
+
+// Надгробия чатов (kind 30080): один непрозрачный d-тег (64 hex) и NIP-44
+// шифротекст. Открытый список контактов в тегах или в content не принимается.
+export function chatTombstoneShapeOK(event) {
+	if (event?.kind !== CHAT_TOMBSTONE_KIND) return false;
+	const content = String(event?.content ?? "");
+	if (content.length < 132 || content.length > 90000) return false;
+	if (!NIP44_B64.test(content)) return false;
+	const tags = Array.isArray(event?.tags) ? event.tags : [];
+	return tags.length === 1 && tags[0]?.[0] === "d" && TOMBSTONE_D.test(String(tags[0]?.[1] ?? "")) && tags[0].length === 2;
 }
 
 // ctx: { whitelist: Set<string>, peers: object|null, stopwords: string[]|() => string[] }.
@@ -124,7 +182,7 @@ export function decide(req, { whitelist, peers, stopwords, policy, limiter, now 
 		// AUDIT-EGOROD G1: лимиты только для тех, кого whitelist уже пустил, и
 		// только для клиентских сокетов (Import/Stored — операции оператора).
 		if (res.action === "accept" && limiter && (req.sourceType === "IP4" || req.sourceType === "IP6")) {
-			const limited = limiter.check({ ip: req.sourceInfo, pubkey, now: now ?? Date.now(), limits: mergeLimits(policy?.limits) });
+			const limited = limiter.check({ ip: req.sourceInfo, pubkey, kind: event.kind, now: now ?? Date.now(), limits: mergeLimits(policy?.limits) });
 			if (limited) {
 				res.action = "reject";
 				res.msg = `rate-limited: ${limited.reason}`;
@@ -132,7 +190,33 @@ export function decide(req, { whitelist, peers, stopwords, policy, limiter, now 
 		}
 	}
 
+	if (res.action === "accept" && event.kind === JOURNAL_KIND && !journalShapeOK(event)) {
+		res.action = "reject";
+		res.msg = "blocked: journal event has the wrong shape";
+		return res;
+	}
+
+	if (res.action === "accept" && isContactDecisionsEvent(event) && !contactDecisionsShapeOK(event)) {
+		res.action = "reject";
+		res.msg = "blocked: contact decisions event has the wrong shape";
+		return res;
+	}
+
+	if (res.action === "accept" && event.kind === CHAT_TOMBSTONE_KIND && !chatTombstoneShapeOK(event)) {
+		res.action = "reject";
+		res.msg = "blocked: chat tombstone event has the wrong shape";
+		return res;
+	}
+
 	if (res.action === "accept" && event.kind === DISCOVERY_KIND) {
+		// Видимая карточка — только с expiration = visibleUntil и не дальше суток
+		// (discovery-expiry.js). Скрывающее событие (visible:false) не ограничено.
+		const problem = discoveryExpiryProblem(event);
+		if (problem) {
+			res.action = "reject";
+			res.msg = `blocked: discovery visibility ${problem}`;
+			return res;
+		}
 		const words = typeof stopwords === "function" ? stopwords() : (stopwords ?? []);
 		if (!discoveryContentIsClean(event, words)) {
 			res.action = "reject";

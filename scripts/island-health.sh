@@ -5,7 +5,8 @@
 #                отвечает валидным JSON на тестовый запрос (иначе relay молча
 #                отвергал бы ВСЕ записи);
 #   blossom    — /stats отвечает 200;
-#   turncreds  — (prod) /turn-credentials отдаёт 200.
+#   turncreds  — (prod) /turn-credentials отвечает 200 (старый сервер) или 401
+#                (живой сервер требует подпись NIP-98). Обрыв — не то и не другое.
 # Повторяет проверки до HEALTH_TIMEOUT секунд (контейнеры стартуют не мгновенно).
 # Код выхода: 0 — здоров, 1 — нет (выкладка откатывается, см. deploy-env.sh).
 #
@@ -35,7 +36,11 @@ check_blossom() {
 }
 check_turn() {
 	[ -n "$TURN_PORT" ] || return 0
-	curl -fsS -m 5 -o /dev/null "http://127.0.0.1:$TURN_PORT/turn-credentials" 2>/dev/null
+	# curl -f считает 401 ошибкой. Без подписи новый сервер так и отвечает,
+	# и выкладка откатывала живой turncreds (прод, 2026-10-20).
+	local code
+	code="$(curl -sS -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$TURN_PORT/turn-credentials" 2>/dev/null || true)"
+	[ "$code" = "200" ] || [ "$code" = "401" ]
 }
 
 deadline=$(( $(date +%s) + HEALTH_TIMEOUT ))

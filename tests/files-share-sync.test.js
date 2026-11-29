@@ -198,3 +198,61 @@ test("досинхронизация: что владелец добавил/у�
 
 	assert.equal(await resyncShare(OWNER_PUB, OWNER_PRIV, dbKey, ctx.S, "n-не-расшарено", label(), capture([]), netOpts(ctx.fetchImpl)), null, "не расшаренная папка — null");
 });
+
+// Выбор пользователя после прогона 0.0.27 (b): только что загруженный файл перезаливается читателям прямо
+// с устройства — содержимое владельца с сервера НЕ скачивается. Без оригинала/при несовпадении — старый путь.
+async function routeWithLocal(localBytes, { tamper = false } = {}) {
+	const ctx = await setup();
+	const contentGets = [];
+	const baseFetch = ctx.fetchImpl;
+	const bytes = crypto.getRandomValues(new Uint8Array(2500));
+	const { manifestDigest, fileKey } = await putStream(bytes, { ...netOpts(baseFetch), name: "c.bin", mime: "application/octet-stream", chunkSize: 1000 });
+	const ownerManifest = await getManifest(manifestDigest, netOpts(baseFetch));
+	ctx.fetchImpl = async (url, opts = {}) => {
+		if (opts.method !== "PUT" && url.endsWith(ownerManifest.blobSha256)) contentGets.push(url);
+		return baseFetch(url, opts);
+	};
+	await saveFileKey(OWNER_PUB, dbKey, manifestDigest, fileKey);
+	const op = createFile(ctx.S, ctx.shareId, "c.bin", "n-c", manifestDigest, label(), null, bytesToHex(fileKey), "application/octet-stream");
+	const progress = [];
+	const local = localBytes === "same" ? bytes.slice() : localBytes;
+	if (tamper && local) local[0] ^= 1;
+	const readLocalOriginal = async (blob, size) => (blob === manifestDigest && local && local.length === size ? local : null);
+	await routeOpsToShares({
+		ownerPubkey: OWNER_PUB,
+		ownerPrivKey: OWNER_PRIV,
+		dbKey,
+		before: ctx.S,
+		ops: [op],
+		publish: capture(ctx.events),
+		opts: { ...netOpts(ctx.fetchImpl), readLocalOriginal, onRouteFileProgress: (p) => progress.push(p) },
+		grantsIndex: ctx.grantsIndex,
+	});
+	const { keyHex, version } = await readerKey(ctx.shareId);
+	const [readerOp] = JSON.parse(decryptSubtreeOp(ctx.events.at(-1).content, { [version]: keyHex }));
+	const manifest = await getManifest(readerOp.blob, netOpts(baseFetch));
+	const roundtrip = await getRange(manifest, deriveShareFileKey(keyHex, readerOp.plaintextDigest), 0, manifest.size, netOpts(baseFetch));
+	return { bytes, roundtrip, contentGets, progress };
+}
+
+test("(b) оригинал на устройстве: копия для читателя без скачивания файла владельца, читатель расшифровывает", async () => {
+	const { bytes, roundtrip, contentGets, progress } = await routeWithLocal("same");
+	assert.equal(contentGets.length, 0, "содержимое владельца с сервера не скачивалось");
+	assert.deepEqual(roundtrip, bytes);
+	assert.ok(progress.length >= 2 && progress.every((p) => p.name === "c.bin"), "прогресс называет файл");
+	assert.equal(progress[0].fraction, 0);
+	assert.equal(progress.at(-1).fraction, 1);
+});
+
+test("(b) оригинала нет (старый файл) — прежний путь: скачать с сервера и перезалить", async () => {
+	const { bytes, roundtrip, contentGets, progress } = await routeWithLocal(null);
+	assert.ok(contentGets.length > 0, "фолбэк скачивает содержимое");
+	assert.deepEqual(roundtrip, bytes);
+	assert.equal(progress.at(-1).fraction, 1);
+});
+
+test("(b) оригинал на устройстве изменился после загрузки — не доверяем ему, качаем с сервера", async () => {
+	const { bytes, roundtrip, contentGets } = await routeWithLocal("same", { tamper: true });
+	assert.ok(contentGets.length > 0);
+	assert.deepEqual(roundtrip, bytes, "читатель получает именно загруженную версию, а не изменённый локальный файл");
+});

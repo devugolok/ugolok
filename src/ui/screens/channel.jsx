@@ -1,4 +1,5 @@
 import { useState, useEffect, useId, useRef } from "preact/hooks";
+import { syncChannelJournalRead } from "../signals/journal.js";
 import { db } from "../../core/store/database.js";
 import { fromEncryptedRow } from "../../core/store/encrypted-table.js";
 import { publish } from "../signals/transport.js";
@@ -7,7 +8,7 @@ import { refreshUnreadChannelsCount } from "../signals/notifications.js";
 import { messagingActivity } from "../signals/chats.js";
 import { groups, refreshGroups } from "../signals/contacts.js";
 import { place, goTo, openChannel } from "../signals/place.js";
-import { editChannel, deleteChannel, subscribeToChannelAction, unsubscribeFromChannelAction } from "../../domain/content/channel.js";
+import { editChannel, deleteChannel, subscribeToChannelAction, unsubscribeFromChannelAction, countChannelSubscribers } from "../../domain/content/channel.js";
 import { addVisibilityGroup, removeVisibilityGroup, listChannelVisibilityGroupIds } from "../../domain/content/channel-visibility.js";
 import { loadPostsWindow, countChannelContent } from "../../core/sync/lazy-channel.js";
 import { countCommentsByPost } from "../../domain/content/comments.js";
@@ -23,14 +24,11 @@ import ChannelChat from "../components/channel-chat.jsx";
 import ChannelComposer from "../components/channel-composer.jsx";
 import ModerationPanel from "../components/moderation-panel.jsx";
 import Screen from "../components/screen.jsx";
-import ActionsMenu from "../components/actions-menu.jsx";
 import IconTrash from "../icons/trash.jsx";
 import IconPencil from "../icons/pencil.jsx";
-import IconGear from "../icons/gear.jsx";
-import IconShield from "../icons/shield.jsx";
 import { t, errorMessage } from "../signals/i18n.js";
 import { pushToast } from "../signals/toasts.js";
-import { ChannelLead, ChannelSubtitle, ChannelAbout, ChannelPostsTab } from "../components/channel-feed.jsx";
+import { ChannelLead, ChannelSubtitle, ChannelDetails, ChannelPostsTab } from "../components/channel-feed.jsx";
 import ChannelPostPage from "../components/channel-post-page.jsx";
 import BracketCount from "../components/bracket-count.jsx";
 import { uploadTarget } from "../../domain/files/servers.js";
@@ -198,18 +196,18 @@ function ChannelSettingsForm({ ownerPubkey, privKey, dbKey, channelId, channelRo
 					<div class="stack grow" style={{ "--gap": "var(--space-3xs)" }}>
 						<div class="row" style={{ "--gap": "var(--space-2xs)" }}>
 							<input ref={avatarInputRef} id="edit-channel-avatar" type="file" accept="image/*" style={{ display: "none" }} onChange={handleAvatarSelected} />
-							<button type="button" onClick={() => avatarInputRef.current?.click()}>
+							<button class="btn btn--secondary" type="button" onClick={() => avatarInputRef.current?.click()}>
 								{t("channel.settings.chooseAvatarButton")}
 							</button>
 						</div>
-						<small class="field__foot">{avatarError || t("channel.settings.avatarHint")}</small>
+						<small class="t-meta">{avatarError || t("channel.settings.avatarHint")}</small>
 					</div>
 				</div>
 
 				<div class="field stack" style={{ "--gap": "var(--space-3xs)" }}>
 					<label for="edit-channel-name">{t("channels.create.nameLabel")}</label>
 					<input id="edit-channel-name" type="text" value={name} maxLength={NAME_MAX_LENGTH} onInput={(e) => setName(e.currentTarget.value)} required />
-					<div class="field__foot bar" style={{ "--gap": "var(--space-s)" }}>
+					<div class="t-meta bar" style={{ "--gap": "var(--space-s)" }}>
 						<span class="grow">{t("channel.settings.nameHint")}</span>
 						<span class={`field__count${name.length >= NAME_MAX_LENGTH ? " field__count--over" : ""}`}>
 							{name.length} / {NAME_MAX_LENGTH}
@@ -220,7 +218,7 @@ function ChannelSettingsForm({ ownerPubkey, privKey, dbKey, channelId, channelRo
 				<div class="field stack" style={{ "--gap": "var(--space-3xs)" }}>
 					<label for="edit-channel-description">{t("channels.create.descriptionLabel")}</label>
 					<textarea id="edit-channel-description" value={description} maxLength={DESCRIPTION_MAX_LENGTH} onInput={(e) => setDescription(e.currentTarget.value)} rows={3} />
-					<div class="field__foot bar" style={{ "--gap": "var(--space-s)" }}>
+					<div class="t-meta bar" style={{ "--gap": "var(--space-s)" }}>
 						<span class="grow" />
 						<span class={`field__count${description.length >= DESCRIPTION_MAX_LENGTH ? " field__count--over" : ""}`}>
 							{description.length} / {DESCRIPTION_MAX_LENGTH}
@@ -231,7 +229,7 @@ function ChannelSettingsForm({ ownerPubkey, privKey, dbKey, channelId, channelRo
 				<div class="field stack" style={{ "--gap": "var(--space-3xs)" }}>
 					<label for="edit-channel-rules">{t("channels.create.rulesLabel")}</label>
 					<textarea id="edit-channel-rules" value={rules} maxLength={RULES_MAX_LENGTH} onInput={(e) => setRules(e.currentTarget.value)} rows={4} />
-					<div class="field__foot bar" style={{ "--gap": "var(--space-s)" }}>
+					<div class="t-meta bar" style={{ "--gap": "var(--space-s)" }}>
 						<span class="grow" />
 						<span class={`field__count${rules.length >= RULES_MAX_LENGTH ? " field__count--over" : ""}`}>
 							{rules.length} / {RULES_MAX_LENGTH}
@@ -247,7 +245,7 @@ function ChannelSettingsForm({ ownerPubkey, privKey, dbKey, channelId, channelRo
 					<input id="edit-channel-allow-chat-attachments" type="checkbox" checked={allowChatAttachments} onChange={(e) => setAllowChatAttachments(e.currentTarget.checked)} />
 					<span class="stack" style={{ "--gap": "var(--space-3xs)" }}>
 						<span class="opt__t">{t("channels.create.allowChatAttachmentsLabel")}</span>
-						<span class="opt__d">{t("channel.settings.allowChatAttachmentsHint")}</span>
+						<span class="t-meta">{t("channel.settings.allowChatAttachmentsHint")}</span>
 					</span>
 				</label>
 			</fieldset>
@@ -286,16 +284,16 @@ function ChannelSettingsForm({ ownerPubkey, privKey, dbKey, channelId, channelRo
 						<label for={`${instanceId}-confirm`}>{t("channel.settings.deleteTypeName", { name: channelRow.name })}</label>
 						<input id={`${instanceId}-confirm`} type="text" value={confirmText} onInput={(e) => setConfirmText(e.currentTarget.value)} />
 						<div class="row" style={{ "--gap": "var(--space-2xs)" }}>
-							<button type="button" class="btn--ghost" onClick={() => setConfirming(false)}>
+							<button type="button" class="btn btn--secondary" onClick={() => setConfirming(false)}>
 								{t("common.cancel")}
 							</button>
-							<button type="button" class="danger-zone__go" disabled={busy || confirmText !== channelRow.name} onClick={handleDelete}>
+							<button type="button" class="btn btn--danger-solid danger-zone__go" disabled={busy || confirmText !== channelRow.name} onClick={handleDelete}>
 								<IconTrash /> {t("channel.settings.deleteButton")}
 							</button>
 						</div>
 					</div>
 				) : (
-					<button type="button" class="danger-zone__go rigid" onClick={() => setConfirming(true)}>
+					<button type="button" class="btn btn--danger danger-zone__go rigid" onClick={() => setConfirming(true)}>
 						<IconTrash /> {t("channel.settings.deleteButton")}
 					</button>
 				)}
@@ -311,6 +309,25 @@ export default function ChannelDetail({ ownerPubkey, privKey, dbKey, channelId }
 	const [hasMore, setHasMore] = useState(false);
 	const [error, setError] = useState("");
 	const [subscribeBusy, setSubscribeBusy] = useState(false);
+	// Число подписчиков — всем, кто видит канал (см. countChannelSubscribers).
+	const [subscriberCount, setSubscriberCount] = useState(null);
+	const channelRole = channelRow?.role ?? null;
+	useEffect(() => {
+		if (!channelRole) {
+			setSubscriberCount(null);
+			return;
+		}
+		let cancelled = false;
+		countChannelSubscribers(ownerPubkey, dbKey, channelId)
+			.then((n) => {
+				if (!cancelled) setSubscriberCount(n);
+			})
+			.catch(() => {});
+		return () => {
+			cancelled = true;
+		};
+	}, [ownerPubkey, channelId, channelRole, messagingActivity.value]);
+	const [detailsOpen, setDetailsOpen] = useState(false);
 	const [commentCounts, setCommentCounts] = useState({});
 	const [reactionCountsByPost, setReactionCountsByPost] = useState({});
 	const [limiter] = useState(() => createRateLimiter());
@@ -366,7 +383,7 @@ export default function ChannelDetail({ ownerPubkey, privKey, dbKey, channelId }
 		if (freshPosts.length > 0) {
 			const lastCreatedAt = Math.max(...freshPosts.map((p) => p.createdAt));
 			markChannelAsRead(ownerPubkey, privKey, channelId, lastCreatedAt, publish)
-				.then(() => refreshUnreadChannelsCount(ownerPubkey, dbKey))
+				.then(() => Promise.all([refreshUnreadChannelsCount(ownerPubkey, dbKey), syncChannelJournalRead(ownerPubkey, dbKey, channelId, lastCreatedAt)]))
 				.catch(() => {});
 		}
 		const counts = await countCommentsByPost(ownerPubkey, freshPosts.map((p) => p.id));
@@ -513,63 +530,41 @@ export default function ChannelDetail({ ownerPubkey, privKey, dbKey, channelId }
 	// разделе, который открывают ежедневно. Права доступа — тот же isOwner,
 	// не изменились. Счётчик непрочитанного — бейджем внутри вкладки «Чат».
 	const tabsBar = (
-		<nav class="tabs reel" role="tablist" aria-label={t("channel.tabsAriaLabel")}>
+		<nav class="tabs tabs--fill" role="tablist" aria-label={t("channel.tabsAriaLabel")}>
 			<button type="button" class="tab" role="tab" aria-selected={tab === "posts"} onClick={() => setTab("posts")}>
 				{t("channel.tabs.posts")} <BracketCount value={tabCounts.posts} />
 			</button>
 			<button type="button" class="tab" role="tab" aria-selected={tab === "chat"} onClick={() => setTab("chat")}>
 				{t("channel.tabs.chat")} <BracketCount value={tabCounts.chat} />
-				{chatUnreadCount > 0 && <span class="tab__badge">{chatUnreadCount}</span>}
+				{chatUnreadCount > 0 && <span class="badge">{chatUnreadCount}</span>}
 			</button>
 		</nav>
 	);
 
 	return (
+		<>
 		<Screen
 			breadcrumb={{ label: t("nav.channels"), onBack: () => openChannel(null) }}
 			title={channelRow.name || t("channels.card.untitled")}
+			titleLink={() => setDetailsOpen(true)}
+			titleMore={t("channel.moreDetails")}
 			lead={<ChannelLead channelRow={channelRow} />}
-			subtitle={<ChannelSubtitle channelRow={channelRow} />}
-			headerExtra={<ChannelAbout channelRow={channelRow} />}
+			subtitle={<ChannelSubtitle channelRow={channelRow} subscriberCount={subscriberCount} />}
 			actions={
 				<>
 					{isOwner && tab === "posts" && (
-						<button type="button" class="btn--primary" onClick={() => setComposerOpen(true)} aria-label={t("channel.writePostButton")} title={t("channel.writePostButton")}>
+						<button type="button" class="btn btn--primary" onClick={() => setComposerOpen(true)} aria-label={t("channel.writePostButton")} title={t("channel.writePostButton")}>
 							<IconPencil /> <span class="btn-label">{t("channel.writePostButton")}</span>
 						</button>
 					)}
-					{/* CHANNEL-V2 часть B5 — «Скопировать ссылку» пропущен: готового
-					    формата внутренней ссылки на канал в проекте нет (ТЗ явно
-					    разрешает пропустить пункт в этом случае, не выдумывая формат).
-					    Меню остаётся только владельцу.
-					    HEADERS этап 3 — «Модерация» переехала сюда из полосы вкладок,
-					    тот же порядок слева направо, что был у вкладок (Модерация
-					    перед Настройками). */}
 					{channelRow.role === "available" && (
-						<button type="button" class="btn--primary" disabled={subscribeBusy} onClick={() => handleSubscribeToggle(true)}>
+						<button type="button" class="btn btn--primary" disabled={subscribeBusy} onClick={() => handleSubscribeToggle(true)}>
 							{t("channels.card.subscribeButton")}
 						</button>
 					)}
-					{channelRow.role === "subscriber" && (
-						<ActionsMenu label={t("channel.channelActionsAria", { name: channelRow.name })}>
-							<button type="button" disabled={subscribeBusy} onClick={() => handleSubscribeToggle(false)}>
-								{t("channels.card.unsubscribeButton")}
-							</button>
-						</ActionsMenu>
-					)}
-					{isOwner && (
-						<ActionsMenu label={t("channel.channelActionsAria", { name: channelRow.name })}>
-							<button type="button" onClick={() => setTab("moderation")}>
-								<IconShield /> {t("channel.tabs.moderation")}
-							</button>
-							<button type="button" onClick={() => setTab("settings")}>
-								<IconGear /> {t("channel.tabs.settings")}
-							</button>
-						</ActionsMenu>
-					)}
 				</>
 			}
-			slices={tabsBar}
+			tabs={tabsBar}
 			feed={tab === "posts" || tab === "chat"}
 			anchored={tab === "chat"}
 			footer={
@@ -585,13 +580,13 @@ export default function ChannelDetail({ ownerPubkey, privKey, dbKey, channelId }
 					/>
 				) : tab === "settings" && isOwner ? (
 					<div class="save-bar bar" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
-						<span class={`save-bar__state grow${settingsBar.dirty ? " save-bar__state--dirty" : ""}`}>
+						<span class={`t-hint grow${settingsBar.dirty ? " save-bar__state--dirty" : ""}`}>
 							{settingsBar.busy ? t("common.saving") : settingsBar.dirty ? t("channel.settings.dirtyNotice") : t("channel.settings.savedNotice")}
 						</span>
-						<button type="button" class="btn--ghost" onClick={settingsBar.onCancel} disabled={settingsBar.busy}>
+						<button type="button" class="btn btn--secondary" onClick={settingsBar.onCancel} disabled={settingsBar.busy}>
 							{t("common.cancel")}
 						</button>
-						<button type="submit" form={settingsBar.formId} class="btn--primary" disabled={!settingsBar.canSave}>
+						<button type="submit" form={settingsBar.formId} class="btn btn--primary" disabled={!settingsBar.canSave}>
 							{settingsBar.busy ? t("common.saving") : t("common.save")}
 						</button>
 					</div>
@@ -663,5 +658,28 @@ export default function ChannelDetail({ ownerPubkey, privKey, dbKey, channelId }
 				</section>
 			)}
 		</Screen>
+		{detailsOpen && (
+			<ChannelDetails
+				channelRow={channelRow}
+				subscriberCount={subscriberCount}
+				isOwner={isOwner}
+				isSubscriber={channelRow.role === "subscriber"}
+				subscribeBusy={subscribeBusy}
+				onClose={() => setDetailsOpen(false)}
+				onModeration={() => {
+					setTab("moderation");
+					setDetailsOpen(false);
+				}}
+				onSettings={() => {
+					setTab("settings");
+					setDetailsOpen(false);
+				}}
+				onUnsubscribe={() => {
+					setDetailsOpen(false);
+					handleSubscribeToggle(false);
+				}}
+			/>
+		)}
+		</>
 	);
 }

@@ -17,6 +17,8 @@ import android.net.NetworkRequest
 import android.net.Uri
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
+import java.net.URLEncoder
 import androidx.lifecycle.ProcessLifecycleOwner
 import org.json.JSONArray
 import org.json.JSONObject
@@ -45,7 +47,11 @@ class UgolokPushService : Service() {
         const val ACTION_STOP = "tech.ugolok.app.push.STOP"
         const val EXTRA_TOPICS_JSON = "topics_json"
 
-        private const val CHANNEL_MESSAGES = "push_messages"
+        // Живой прогон 12.11.2026 (NAY-75): канал push_messages на телефоне
+        // остался тихим. Важность и звук Android не поднимает у уже созданного
+        // канала — тот же приём, что push_calls_v2. Старый id удаляется.
+        private const val CHANNEL_MESSAGES = "push_messages_v2"
+        private const val CHANNEL_MESSAGES_LEGACY = "push_messages"
         // Живой баг (найден live-тестом, 2026-10-04): звук канала уведомлений
         // Android фиксирует НАВСЕГДА при первом createNotificationChannel() —
         // повторные вызовы с другими параметрами (даже после обновления кода)
@@ -57,7 +63,11 @@ class UgolokPushService : Service() {
         // починить уже установленным пользователям — новый id канала, не
         // патч существующего (см. createChannels() ниже — createNotificationChannel
         // для "v2" создаст канал с нуля с правильным звуком).
-        private const val CHANNEL_CALLS = "push_calls_v2"
+        // NAY-75: на телефоне канал v2 уже был, звук в логе sound=true, но
+        // рингтона человек не слышал. Повторный setSound существующий канал
+        // не меняет, поэтому новый id. URI — системный рингтон, не
+        // content-адрес файла, который уведомлению может быть нельзя проиграть.
+        private const val CHANNEL_CALLS = "push_calls_v3"
         // Живая жалоба (2026-10-04): «Уголок на связи» вечно висит в шторке и на экране
         // блокировки, а текст мигает «переподключение…» ⇄ «на связи». Настройки канала
         // (важность, видимость на экране блокировки, значок) Android фиксирует при первом
@@ -71,12 +81,77 @@ class UgolokPushService : Service() {
         private const val MESSAGE_NOTIF_ID = 9002 // П2.4: один и тот же id — повторные push заменяют, не плодят новые
         private const val CALL_NOTIF_ID = 9003
 
-        // RING_TIMEOUT из src/domain/calls/call-fsm.js (30000мс) — то же значение,
+        @JvmStatic
+        fun cancelIncomingCallNotification(context: Context) {
+            context.getSystemService(NotificationManager::class.java)?.cancel(CALL_NOTIF_ID)
+        }
+
+        fun reshowIncomingCall(context: Context, accountId: String) {
+            showIncomingCallBanner(context, accountId, fresh = false)
+        }
+
+        // fresh=false — повтор после отмены пальца: shownAt не сдвигается,
+        // звук возвращается только пока исходные 60 с ещё не вышли.
+        internal fun showIncomingCallBanner(context: Context, accountId: String, fresh: Boolean) {
+            if (fresh) {
+                val warm = MainActivity.hasLive()
+                if (!CallAcceptGate.onShown(accountId, warm)) {
+                    PushChainLog.append(context, "call-notif skip-ongoing")
+                    return
+                }
+                MainActivity.armIncomingCall()
+                PushChainLog.append(context, "lock-armed activity=$warm")
+            } else if (!CallAcceptGate.ringLive()) {
+                return
+            }
+            val timeoutMs = if (fresh) CALL_RING_TIMEOUT_MS else CallAcceptGate.ringRemainingMs()
+            if (timeoutMs <= 0L) return
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            val showIntent = incomingCallPending(context, accountId, false)
+            val acceptIntent = incomingCallPending(context, accountId, true)
+            val dismissIntent = PendingIntent.getBroadcast(
+                context, CALL_NOTIF_ID,
+                Intent(context, PushDismissReceiver::class.java).putExtra(PushDismissReceiver.EXTRA_NOTIF_ID, CALL_NOTIF_ID),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val fullScreenAllowed = nm.areNotificationsEnabled() &&
+                (android.os.Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent())
+            val caller = Person.Builder().setName("Уголок").setImportant(true).build()
+            val builder = NotificationCompat.Builder(context, CHANNEL_CALLS)
+                .setContentTitle("Уголок — Вам звонят")
+                .setContentText("Входящий звонок")
+                .setSmallIcon(android.R.drawable.sym_call_incoming)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setAutoCancel(true)
+                .setOngoing(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setTimeoutAfter(timeoutMs)
+                .setContentIntent(showIntent)
+                .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, dismissIntent, acceptIntent))
+            if (fullScreenAllowed) builder.setFullScreenIntent(showIntent, true)
+            PushChainLog.append(context, "call-notif fullscreen=$fullScreenAllowed fresh=$fresh")
+            nm.notify(CALL_NOTIF_ID, builder.build())
+        }
+
+        // Два разных requestCode: иначе FLAG_UPDATE_CURRENT затирает extra «принять».
+        private fun incomingCallPending(context: Context, accountId: String, accept: Boolean): PendingIntent {
+            val intent = Intent(context, IncomingCallActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(UgolokPushPlugin.EXTRA_ROUTE, UgolokPushPlugin.ROUTE_CALL)
+                putExtra(UgolokPushPlugin.EXTRA_ACCOUNT_ID, accountId)
+                putExtra(IncomingCallActivity.EXTRA_ACCEPT, accept)
+            }
+            val requestCode = CALL_NOTIF_ID xor (if (accept) 0xA11 else 0x510)
+            return PendingIntent.getActivity(context, requestCode, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
+
+        // RING_TIMEOUT из src/domain/calls/call-fsm.js (60000мс) — то же значение,
         // синхронизированное вручную, что уже использует agent/internal/pushbridge/
         // coalesce.go::CallSessionGap на стороне моста. Нет автосвязи Kotlin↔JS↔Go
         // между модулями сборки — если таймер звонка когда-нибудь изменят,
         // здесь тоже нужно поправить руками.
-        private const val CALL_RING_TIMEOUT_MS = 30_000L
+        internal const val CALL_RING_TIMEOUT_MS = 60_000L
 
         private const val MIN_BACKOFF_MS = 2_000L
         private const val MAX_BACKOFF_MS = 60_000L
@@ -89,6 +164,9 @@ class UgolokPushService : Service() {
         private const val PREFS = "ugolok_push_prefs"
         private const val PREF_TOPICS_JSON = "topics_json"
         private const val PREF_LAST_CONNECTED_AT = "last_connected_at"
+        // id последнего сообщения ntfy. При обрыве SSE подписываемся с since=,
+        // чтобы добрать пропущенные «m»/«c», а не молчать до следующего события.
+        private const val PREF_LAST_NTFY_ID = "last_ntfy_id"
 
         // Состояние для UgolokPushPlugin.status() (П2.5) — читается синхронно с
         // JS-стороны через PluginCall, поэтому просто статические поля процесса,
@@ -116,6 +194,7 @@ class UgolokPushService : Service() {
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val reconnectLock = Object()
     @Volatile private var reconnectRequested = false
+    @Volatile private var activeConn: HttpURLConnection? = null
 
     // П2.4 «m → если интерфейс приложения сейчас на экране — ничего не
     // показывать». ProcessLifecycleOwner — состояние ВСЕГО процесса приложения
@@ -182,6 +261,14 @@ class UgolokPushService : Service() {
     }
 
     private fun triggerReconnect() {
+        // Иначе воркер сидит в readLine до readTimeout (до 120 с, а в Doze и
+        // дольше) и не добирает пропущенное. disconnect с другого потока
+        // прерывает блокирующее чтение.
+        try {
+            activeConn?.disconnect()
+        } catch (_: Exception) {
+            // соединение уже закрыто
+        }
         synchronized(reconnectLock) {
             reconnectRequested = true
             reconnectLock.notifyAll()
@@ -236,6 +323,8 @@ class UgolokPushService : Service() {
                 } catch (e: Exception) {
                     // тихо: сеть нестабильна по определению на мобильном устройстве,
                     // это не ошибка приложения — реконнект ниже сам всё восстановит.
+                    // Текст исключения не пишем: в нём бывает адрес сервера.
+                    PushChainLog.append(this@UgolokPushService, "sse-fail")
                 }
                 if (!running.get()) break
                 val backoff = minOf(MIN_BACKOFF_MS * (1L shl minOf(attempt, 6)), MAX_BACKOFF_MS)
@@ -284,7 +373,7 @@ class UgolokPushService : Service() {
         if (current.isEmpty()) return
         val base = current.first().endpoint.substringBeforeLast("/")
         val combinedTopics = current.joinToString(",") { it.topic }
-        val url = URL("$base/$combinedTopics/sse")
+        val url = URL(sseUrl(base, combinedTopics))
 
         val conn = url.openConnection() as HttpURLConnection
         conn.requestMethod = "GET"
@@ -292,44 +381,79 @@ class UgolokPushService : Service() {
         conn.connectTimeout = 15_000
         conn.readTimeout = READ_TIMEOUT_MS
         conn.doInput = true
-        conn.connect()
+        activeConn = conn
+        try {
+            PushChainLog.append(this, "sse-connect")
+            conn.connect()
+            val code = conn.responseCode
+            PushChainLog.append(this, "sse-http $code")
+            if (code != 200) {
+                return
+            }
 
-        if (conn.responseCode != 200) {
-            conn.disconnect()
-            return
-        }
+            prefs.edit().putLong(PREF_LAST_CONNECTED_AT, System.currentTimeMillis()).apply()
 
-        prefs.edit().putLong(PREF_LAST_CONNECTED_AT, System.currentTimeMillis()).apply()
-
-        BufferedReader(InputStreamReader(conn.inputStream)).use { reader ->
-            while (running.get()) {
-                val line = reader.readLine() ?: break
-                if (!line.startsWith("data:")) continue
-                val json = line.removePrefix("data:").trim()
-                if (json.isEmpty()) continue
-                try {
-                    val obj = JSONObject(json)
-                    if (obj.optString("event") == "message") onEvent(obj)
-                } catch (e: Exception) {
-                    // строка не JSON/битый keepalive-комментарий — пропускаем, не рвём поток
+            BufferedReader(InputStreamReader(conn.inputStream)).use { reader ->
+                while (running.get()) {
+                    val line = reader.readLine() ?: break
+                    if (!line.startsWith("data:")) continue
+                    val json = line.removePrefix("data:").trim()
+                    if (json.isEmpty()) continue
+                    try {
+                        val obj = JSONObject(json)
+                        if (obj.optString("event") == "message") onEvent(obj)
+                    } catch (e: Exception) {
+                        // строка не JSON/битый keepalive-комментарий — пропускаем, не рвём поток
+                    }
                 }
             }
+        } finally {
+            if (activeConn === conn) activeConn = null
+            conn.disconnect()
         }
-        conn.disconnect()
+    }
+
+    // since=<id> у ntfy исключительный: последнее уже виденное сообщение
+    // повторно не приходит, всё что после него — приходит.
+    private fun sseUrl(base: String, topics: String): String {
+        val since = prefs.getString(PREF_LAST_NTFY_ID, null)?.trim().orEmpty()
+        if (since.isEmpty()) return "$base/$topics/sse"
+        return "$base/$topics/sse?since=" + URLEncoder.encode(since, "UTF-8")
     }
 
     private fun onEvent(msg: JSONObject) {
+        val id = msg.optString("id")
+        if (id.isNotBlank()) prefs.edit().putString(PREF_LAST_NTFY_ID, id).apply()
+
         val topic = msg.optString("topic")
         val body = msg.optString("message") // ИП1: ровно "m" или "c", ничего больше — не проверяем содержимое сверх этого
         val match = topics.find { it.topic == topic } ?: return
 
         when (body) {
             "m" -> {
-                if (!isAppForeground) showMessageNotification()
+                if (!isAppForeground) {
+                    PushChainLog.append(this, "m-show")
+                    showMessageNotification()
+                } else {
+                    PushChainLog.append(this, "m-skip-foreground")
+                }
             }
             "c" -> {
+                // Догон после долгого обрыва не должен звонить по давно
+                // законченному вызову. Свежий «c» (и без поля time) — звонит.
+                val timeSec = msg.optLong("time", 0L)
+                if (timeSec > 0L) {
+                    val ageMs = System.currentTimeMillis() - timeSec * 1000L
+                    if (ageMs > CALL_RING_TIMEOUT_MS) {
+                        PushChainLog.append(this, "c-skip-stale")
+                        return
+                    }
+                }
                 if (isNewCallSession(System.currentTimeMillis())) {
+                    PushChainLog.append(this, "c-show")
                     showCallNotification(match.accountId)
+                } else {
+                    PushChainLog.append(this, "c-skip-dup")
                 }
             }
         }
@@ -339,19 +463,34 @@ class UgolokPushService : Service() {
 
     private fun createChannels() {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL_MESSAGES, "Сообщения", NotificationManager.IMPORTANCE_DEFAULT))
-
-        val callChannel = NotificationChannel(CHANNEL_CALLS, "Звонки", NotificationManager.IMPORTANCE_HIGH)
-        val ringtone = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_RINGTONE)
-        if (ringtone != null) {
-            callChannel.setSound(
-                ringtone,
+        nm.deleteNotificationChannel(CHANNEL_MESSAGES_LEGACY)
+        val messageChannel = NotificationChannel(CHANNEL_MESSAGES, "Сообщения", NotificationManager.IMPORTANCE_HIGH)
+        val messageSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        if (messageSound != null) {
+            messageChannel.setSound(
+                messageSound,
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build(),
             )
         }
+        messageChannel.enableVibration(true)
+        messageChannel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        nm.createNotificationChannel(messageChannel)
+
+        nm.deleteNotificationChannel("push_calls")
+        nm.deleteNotificationChannel("push_calls_v2")
+        val callChannel = NotificationChannel(CHANNEL_CALLS, "Звонки", NotificationManager.IMPORTANCE_HIGH)
+        callChannel.setSound(
+            android.provider.Settings.System.DEFAULT_RINGTONE_URI,
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build(),
+        )
+        callChannel.enableVibration(true)
+        callChannel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         nm.createNotificationChannel(callChannel)
 
         // Служебный канал: IMPORTANCE_MIN (без звука, без значка в строке состояния,
@@ -368,12 +507,14 @@ class UgolokPushService : Service() {
         nm.createNotificationChannel(background)
     }
 
-    private fun openAppIntent(route: String?): PendingIntent {
+    private fun openAppIntent(route: String?, accountId: String? = null): PendingIntent {
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             if (route != null) putExtra(UgolokPushPlugin.EXTRA_ROUTE, route)
+            if (!accountId.isNullOrBlank()) putExtra(UgolokPushPlugin.EXTRA_ACCOUNT_ID, accountId)
         }
-        return PendingIntent.getActivity(this, route?.hashCode() ?: 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val requestCode = (route ?: "app").hashCode() xor (accountId?.hashCode() ?: 0)
+        return PendingIntent.getActivity(this, requestCode, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
     // Статичное и тихое: один и тот же текст всегда (см. комментарий в startWorker), не
@@ -394,51 +535,29 @@ class UgolokPushService : Service() {
             .setContentIntent(openAppIntent(null))
             .build()
 
-    // П2.4 «m»: без отправителя и текста (В1) — заменяет, не плодит (фикс. id).
-    // Заголовок нейтральный, не "Новое сообщение" — "m" приходит и для заявок
-    // в контакты/канал (тот же p-тег gift wrap, push-мост не может их
-    // различить, см. matcher.go), конкретная формулировка была бы неточной.
+    // П2.4 «m»: без текста переписки (В1, мост шлёт только букву «m») —
+    // заменяет, не плодит (фикс. id). «Новое сообщение» было бы неточно:
+    // та же буква приходит и на заявку в контакты. Тело всё равно нужно,
+    // иначе в шторке пустая строка (NAY-75).
     private fun showMessageNotification() {
         val notif = NotificationCompat.Builder(this, CHANNEL_MESSAGES)
-            .setContentTitle("Новое уведомление")
+            .setContentTitle("Уголок")
+            .setContentText("Есть новое. Текст переписки здесь не показывается.")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("Есть новое. Текст переписки здесь не показывается."))
             .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
+            // Текста переписки здесь нет. PRIVATE прятал строку на блокировке,
+            // и человек видел пустое «Уголок: Новое уведомление» (NAY-75).
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(openAppIntent(UgolokPushPlugin.ROUTE_MESSAGE))
             .build()
         getSystemService(NotificationManager::class.java).notify(MESSAGE_NOTIF_ID, notif)
     }
 
     private fun showCallNotification(accountId: String) {
-        val nm = getSystemService(NotificationManager::class.java)
-        val openIntent = openAppIntent(UgolokPushPlugin.ROUTE_CALL)
-        val dismissIntent = PendingIntent.getBroadcast(
-            this, CALL_NOTIF_ID,
-            Intent(this, PushDismissReceiver::class.java).putExtra(PushDismissReceiver.EXTRA_NOTIF_ID, CALL_NOTIF_ID),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-
-        val fullScreenAllowed = nm.areNotificationsEnabled() &&
-            (android.os.Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent())
-
-        val builder = NotificationCompat.Builder(this, CHANNEL_CALLS)
-            .setContentTitle("Уголок — Вам звонят")
-            .setSmallIcon(android.R.drawable.sym_call_incoming)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_CALL)
-            .setAutoCancel(true)
-            .setTimeoutAfter(CALL_RING_TIMEOUT_MS)
-            .setContentIntent(openIntent)
-            .addAction(0, "Открыть", openIntent)
-            .addAction(0, "Отклонить", dismissIntent)
-
-        // Разрешение на полноэкранные уведомления может быть отозвано (Android
-        // 14+, П2.4) — тогда обычное высокоприоритетное уведомление со звуком
-        // (уже даёт CHANNEL_CALLS), не полноэкранный intent.
-        if (fullScreenAllowed) {
-            builder.setFullScreenIntent(openIntent, true)
-        }
-
-        nm.notify(CALL_NOTIF_ID, builder.build())
+        showIncomingCallBanner(this, accountId, fresh = true)
     }
 
     private fun parseTopics(json: String): List<PushTopic> {

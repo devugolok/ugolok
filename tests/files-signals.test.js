@@ -10,6 +10,7 @@ import {
 	treeState,
 	currentFolderId,
 	currentEntries,
+	systemNodeName,
 	breadcrumbPath,
 	clipboard,
 	clipboardHasContent,
@@ -51,13 +52,15 @@ after(() => {
 	db.close();
 });
 
-test("initFiles: пустое хранилище -> корень содержит только системные Корзину/lost+found", async () => {
+// Живой тест 2026-10-21: пустая служебная lost+found в корне не показывается;
+// имена системных узлов — по локали (systemNodeName), не зашитые в CRDT.
+test("initFiles: пустое хранилище -> в корне только Корзина (пустая lost+found скрыта)", async () => {
 	assert.equal(currentFolderId.value, ROOT_ID);
-	const names = currentEntries.value.map((e) => e.displayName).sort();
-	assert.deepEqual(names, ["lost+found", "Корзина"]);
+	assert.deepEqual(currentEntries.value.map((e) => e.id), ["$trash"]);
+	assert.deepEqual(currentEntries.value.map((e) => e.displayName), [systemNodeName("$trash", "Корзина")]);
 	assert.deepEqual(
 		breadcrumbPath.value.map((p) => p.name),
-		["Файлы"],
+		[systemNodeName(ROOT_ID)],
 	);
 });
 
@@ -126,7 +129,8 @@ test("openFolder/breadcrumbPath: навигация внутрь и хлебны
 	assert.equal(currentFolderId.value, op.id);
 	assert.deepEqual(
 		breadcrumbPath.value.map((p) => p.name),
-		["Файлы", "A"],
+		// Имя корня — по локали окружения (на CI — en): берём его из systemNodeName.
+		[systemNodeName(ROOT_ID, "Файлы"), "A"],
 	);
 });
 
@@ -170,6 +174,43 @@ test("undo: отменяет последнее действие (rename)", asyn
 	assert.equal(canUndo.value, true);
 	await undo();
 	assert.equal(treeState.value.nodes.get(a.id).name.value, "A");
+});
+
+test("P9: undo не возвращается, пока часы файлов не записаны", async () => {
+	const a = await createFolder("A");
+	await renameNode(a.id, "Новое имя");
+	const clock = db.table("clock");
+	const origPut = clock.put.bind(clock);
+	let releaseGate;
+	const gate = new Promise((resolve) => {
+		releaseGate = resolve;
+	});
+	let putStarted = false;
+	clock.put = (row) => {
+		putStarted = true;
+		return gate.then(() => origPut(row));
+	};
+	try {
+		const pending = undo();
+		for (let i = 0; i < 20 && !putStarted; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+		assert.equal(putStarted, true);
+		let settled = false;
+		pending.then(() => {
+			settled = true;
+		}, () => {
+			settled = true;
+		});
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		assert.equal(settled, false);
+		releaseGate();
+		await pending;
+		const row = await db.table("clock").get([OWNER, "files-lamport"]);
+		assert.equal(typeof row.value, "number");
+		assert.equal(treeState.value.nodes.get(a.id).name.value, "A");
+	} finally {
+		clock.put = origPut;
+		releaseGate();
+	}
 });
 
 test("copySelection/pasteHere: копия появляется в целевой папке, оригинал остаётся", async () => {

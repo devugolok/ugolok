@@ -9,11 +9,10 @@ const DEFAULT_BATCH_WINDOW_MS = 200;
 // (QUICK-CONNECT-TZ / ревью 2026-09-19).
 const DEFAULT_PUBLISH_TIMEOUT_MS = 8000;
 
-// Не DomainError/i18n — publisher.js самый нижний слой транспорта (core/),
-// причина классифицируется полем .code, читается вызывающим кодом/трассировкой
-// (delivery-trace.js), не показывается пользователю напрямую нигде в проекте
-// на сегодня (chat.js's doSendMessage ловит любой reject публикации одинаково —
-// AC-09 outbox-путь, ему важен только факт неуспеха, не текст).
+// Не DomainError/i18n — publisher.js самый нижний слой транспорта (core/).
+// Причина — поле .code (timeout | disconnected), его читает трассировка.
+// Текст .message русский и для журнала. Экрану его показывает errorMessage()
+// по .code, двумя разными фразами (ui/signals/i18n.js). Сырой message в UI не класть.
 function publisherError(code, message) {
   const err = new Error(message);
   err.name = "PublisherError";
@@ -74,8 +73,18 @@ export function createPublisher(connection, options = {}) {
       // значит "живой на TCP-уровне" (H2 — сокет технически ещё открыт,
       // "OK" просто никогда не придёт).
       const deadline = setTimeout(() => {
+        if (!pending.has(event.id)) return;
         pending.delete(event.id);
         reject(publisherError("timeout", `publisher: таймаут ожидания OK (${timeoutMs}мс), eventId=${event.id}`));
+        // OK не пришёл: сокет часто ещё «open», но реле его не читает (NAY-77,
+        // два SEND_OFFER подряд по 8 с на одном connected). Без этого ретрай
+        // пишет в тот же мёртвый сокет. Закрытие — снаружи, publisher сам
+        // соединение не держит.
+        try {
+          options.onTimeout?.();
+        } catch {
+          // сбой закрытия сокета не меняет уже отклонённую публикацию
+        }
       }, timeoutMs);
       if (typeof deadline?.unref === "function") deadline.unref();
       pending.set(event.id, { resolve, reject, deadline });

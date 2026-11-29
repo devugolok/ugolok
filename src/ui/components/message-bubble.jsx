@@ -2,6 +2,7 @@ import { useState, useEffect } from "preact/hooks";
 import { signal } from "@preact/signals";
 import AttachmentView from "./attachment-view.jsx";
 import { t, currentLocale } from "../signals/i18n.js";
+import { formatInLocalZone } from "../format-clock.js";
 import MarkdownView from "./markdown-view.jsx";
 import StickerView from "./sticker-view.jsx";
 import { parseStickerKey } from "../../domain/content/sticker.js";
@@ -49,8 +50,8 @@ function ReceiptTicks({ kind }) {
 }
 
 function formatTimestamp(sentAt) {
-	if (typeof sentAt !== "number") return null;
-	return new Date(sentAt * 1000).toLocaleTimeString(currentLocale.value, { hour: "2-digit", minute: "2-digit" });
+	if (typeof sentAt !== "number" || !Number.isFinite(sentAt)) return null;
+	return formatInLocalZone(sentAt * 1000, currentLocale.value, { hour: "2-digit", minute: "2-digit" });
 }
 
 // На сенсорных экранах (hover: none) наведения нет, а кнопки «Изменить»/«Удалить» всё время
@@ -60,9 +61,9 @@ function formatTimestamp(sentAt) {
 const toolsOpenId = signal(null);
 const TAP_IGNORE = "a, button, input, textarea, video, audio, img, summary, .bubble-media, .bubble-chips, .bubble-tools";
 
-// Цитата ответа над текстом: имя автора исходного сообщения + выдержка (или стикер/«вложение»). Клик — перейти к исходному,
+// Цитата ответа над текстом (её же рисует комментарий канала, comment-node.jsx): имя автора исходного сообщения + выдержка (или стикер/«вложение»). Клик — перейти к исходному,
 // если оно ещё в ленте. Выдержка хранится в самом сообщении, поэтому цитата читается, даже если оригинал удалили.
-function ReplyQuote({ replyTo, authorName, onJump }) {
+export function ReplyQuote({ replyTo, authorName, onJump }) {
 	const stickerKey = parseStickerKey(replyTo.excerpt);
 	return (
 		<button type="button" class="reply-quote" onClick={() => onJump?.(replyTo.msgId)} aria-label={t("message.replyQuoteAria", { name: authorName })}>
@@ -128,13 +129,14 @@ export default function MessageBubble({ message, isOwn, extraTools, formatTime =
 	const timestamp = formatTime(message.sentAt);
 	const plan = planBubbleAttachments(message.attachments);
 	const open = (a) => onOpenAttachment?.(message, a);
+	const hasAttach = plan.visual.length + plan.files.length + plan.audios.length + plan.voices.length > 0;
 
 	if (mode === "editing") {
 		return (
 			<div class={bubbleClass} style={bubbleStyle}>
 				<textarea value={editText} maxLength={maxLength} rows={2} onInput={(e) => setEditText(e.currentTarget.value)} />
 				<footer class="row" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
-					<button
+					<button class="btn btn--primary"
 						type="button"
 						disabled={editText.length === 0}
 						onClick={() => {
@@ -144,7 +146,7 @@ export default function MessageBubble({ message, isOwn, extraTools, formatTime =
 					>
 						{t("common.save")}
 					</button>
-					<button
+					<button class="btn btn--secondary"
 						type="button"
 						onClick={() => {
 							setMode(null);
@@ -195,11 +197,18 @@ export default function MessageBubble({ message, isOwn, extraTools, formatTime =
 			{senderName && <small class="message-bubble-sender">{senderName}</small>}
 			{message.replyTo && <ReplyQuote replyTo={message.replyTo} authorName={replyAuthorName?.(message.replyTo.senderPubkey) ?? ""} onJump={onJumpToMessage} />}
 			<BubbleAttachmentCluster plan={plan} onOpen={open} />
-			{message.text && (parseStickerKey(message.text) ? <StickerView text={message.text} /> : <MarkdownView source={message.text} profile="lite" />)}
 			<BubbleFileChips plan={plan} onOpen={open} />
 			{plan.voices.map((a, i) => (
 				<AttachmentView key={`voice-${i}`} attachment={a} />
 			))}
+			{message.text &&
+				(hasAttach ? (
+					<div class="bubble-caption">{parseStickerKey(message.text) ? <StickerView text={message.text} /> : <MarkdownView source={message.text} profile="lite" />}</div>
+				) : parseStickerKey(message.text) ? (
+					<StickerView text={message.text} />
+				) : (
+					<MarkdownView source={message.text} profile="lite" />
+				))}
 			<footer class="row message-bubble-meta" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
 				{reactionSummary.length > 0 && (
 					<span class="reaction-row row" style={{ "--gap": "var(--space-3xs)", "--align": "center" }}>
@@ -231,7 +240,7 @@ export default function MessageBubble({ message, isOwn, extraTools, formatTime =
 					<>
 						<button
 							type="button"
-							class="btn--ghost btn--danger"
+							class="btn btn--danger"
 							onClick={() => {
 								setMode(null);
 								onDeleteForMe(message.msgId);
@@ -242,7 +251,7 @@ export default function MessageBubble({ message, isOwn, extraTools, formatTime =
 						{isOwn && typeof onDeleteForBoth === "function" && (
 							<button
 								type="button"
-								class="btn--ghost btn--danger"
+								class="btn btn--danger-solid"
 								onClick={() => {
 									setMode(null);
 									onDeleteForBoth(message.msgId);
@@ -251,7 +260,7 @@ export default function MessageBubble({ message, isOwn, extraTools, formatTime =
 								{t("message.deleteForBothButton")}
 							</button>
 						)}
-						<button type="button" onClick={() => setMode(null)}>
+						<button class="btn btn--secondary" type="button" onClick={() => setMode(null)}>
 							{t("common.cancel")}
 						</button>
 					</>

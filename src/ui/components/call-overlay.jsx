@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { callState, localMediaStream, remoteMediaStream, acceptCall, rejectCall, hangupCall, dismissEndedCall } from "../signals/call.js";
+import { callState, localMediaStream, remoteMediaStream, acceptCall, rejectCall, hangupCall, dismissEndedCall, micProblem, micProblemFor, micUnavailableMessage } from "../signals/call.js";
+import IconMicrophoneSlash from "../icons/microphone-slash.jsx";
 import { profiles } from "../signals/contacts.js";
 import IconPhoneCall from "../icons/phone-call.jsx";
+import IconPhoneHangup from "../icons/phone-hangup.jsx";
+import IconCross from "../icons/cross.jsx";
 import { RINGTONE_DATA_URI } from "../../domain/calls/ringtone-asset.js";
 import { t } from "../signals/i18n.js";
 import { isTraceEnabled, record as traceRecord } from "../../core/diag/call-trace.js";
 import { RESTART_PHASE1_END_MS } from "../../domain/calls/call-fsm.js";
+import { createCallLevelMeter, levelToHeight } from "../../domain/calls/call-level-meter.js";
+import { getPlatform } from "../../platform/index.js";
 
 // Этап 48, п.6 — persistent-компонент уровня app.jsx (тот же архитектурный
 // принцип, что ToastHost, этап 47): входящий звонок обязан быть виден с ЛЮБОГО
@@ -17,57 +22,84 @@ function displayName(pubkey) {
 	return profiles.value[pubkey]?.name?.trim() || `${pubkey.slice(0, 8)}…`;
 }
 
-// Волновая визуализация (предложение пользователя) — Web Audio AnalyserNode,
-// нативный API, без библиотек (бюджет NF-11 не страдает).
-function Waveform({ stream }) {
-	const canvasRef = useRef(null);
+// Серия правок 5 — фото собеседника (profile.picture из kind:0, тот же
+// источник, что PersonAvatar в nav-groups.jsx) вместо одной буквы; нет фото
+// или не загрузилось — буква, как раньше.
+function PeerAvatar({ pubkey, className }) {
+	const picture = profiles.value[pubkey]?.picture;
+	const [broken, setBroken] = useState(false);
+	if (picture && !broken) return <img class={className} src={picture} alt="" onError={() => setBroken(true)} />;
+	return (
+		<div class={`${className} row`} style={{ "--align": "center", justifyContent: "center" }} aria-hidden="true">
+			{(displayName(pubkey) || "?").trim().charAt(0).toUpperCase()}
+		</div>
+	);
+}
 
+// Один общий индикатор на двоих (выбор пользователя 2026-10-21): показывает того, кто говорит
+// сейчас — громче из своего микрофона и собеседника, с удержанием ~400 мс
+// (domain/calls/call-level-meter.js). Раньше брался только поток собеседника, свой голос не
+// виден никогда, а AudioContext без resume() мог молчать (живой прогон 0.0.27, Android).
+// Свой голос — приглушённым цветом (--muted), собеседник — акцентом. Размер прежний, 120×28.
+const WAVE_BARS = 24;
+
+function Waveform({ local, remote }) {
+	const canvasRef = useRef(null);
+	const meterRef = useRef(null);
+
+	// Один контекст на всё время показа плашки; закрывается при размонтировании.
 	useEffect(() => {
-		if (!stream || !canvasRef.current) return;
-		const AudioContextImpl = window.AudioContext || window.webkitAudioContext;
-		if (!AudioContextImpl) return;
-		const audioCtx = new AudioContextImpl();
-		const source = audioCtx.createMediaStreamSource(stream);
-		const analyser = audioCtx.createAnalyser();
-		analyser.fftSize = 64;
-		source.connect(analyser);
-		const data = new Uint8Array(analyser.frequencyBinCount);
-		const barColor = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#4a90d9";
+		const meter = createCallLevelMeter();
+		meterRef.current = meter;
+		if (!meter) return undefined;
+		const rootStyle = getComputedStyle(document.documentElement);
+		const colors = {
+			remote: rootStyle.getPropertyValue("--accent").trim() || "currentColor",
+			local: rootStyle.getPropertyValue("--muted").trim() || "currentColor",
+		};
+		const history = new Array(WAVE_BARS).fill(0);
+		let lastSource = "remote";
 		let raf;
 
 		function draw() {
-			analyser.getByteFrequencyData(data);
 			const canvas = canvasRef.current;
-			if (!canvas) return;
-			const ctx = canvas.getContext("2d");
-			ctx.clearRect(0, 0, canvas.width, canvas.height);
-			const barWidth = canvas.width / data.length;
-			ctx.fillStyle = barColor;
-			for (let i = 0; i < data.length; i++) {
-				const barHeight = Math.max(1, (data[i] / 255) * canvas.height);
-				ctx.fillRect(i * barWidth, canvas.height - barHeight, Math.max(1, barWidth - 1), barHeight);
+			const { source, level } = meter.sample(performance.now());
+			if (source) lastSource = source;
+			history.push(levelToHeight(level));
+			history.shift();
+			if (canvas) {
+				const g = canvas.getContext("2d");
+				g.clearRect(0, 0, canvas.width, canvas.height);
+				g.fillStyle = colors[lastSource];
+				const barWidth = canvas.width / WAVE_BARS;
+				for (let i = 0; i < WAVE_BARS; i++) {
+					const h = Math.max(2, history[i] * canvas.height);
+					g.fillRect(i * barWidth, (canvas.height - h) / 2, Math.max(1, barWidth - 1), h);
+				}
 			}
 			raf = requestAnimationFrame(draw);
 		}
 		draw();
 
-		// TZ-diag-trace.md §2.6 — состояние AudioContext раз в 10с. Это контекст
-		// АНАЛИЗАТОРА волны (визуализация), не путь воспроизведения (RemoteAudio
-		// ниже — обычный <audio>) — тем не менее тот же движок, тот же браузерный
-		// suspend/resume, и единственный AudioContext, до которого дотягивается
-		// звонковый UI. Подписка создаётся, только если флаг уже включён.
+		// TZ-diag-trace.md §2.6 — состояние AudioContext раз в 10с (контекст индикатора, не путь
+		// воспроизведения: RemoteAudio ниже — обычный <audio>). Только при включённой трассировке.
 		let audioStateInterval = null;
 		if (isTraceEnabled()) {
-			audioStateInterval = setInterval(() => traceRecord("audio-context", { state: audioCtx.state }), 10000);
+			audioStateInterval = setInterval(() => traceRecord("audio-context", { state: meter.state }), 10000);
 		}
 
 		return () => {
 			cancelAnimationFrame(raf);
 			if (audioStateInterval) clearInterval(audioStateInterval);
-			source.disconnect();
-			audioCtx.close().catch(() => {});
+			meter.close();
+			meterRef.current = null;
 		};
-	}, [stream]);
+	}, []);
+
+	// Смена потоков (ICE-рестарт, новый трек собеседника) — перепривязка анализаторов, без нового контекста.
+	useEffect(() => {
+		meterRef.current?.setStreams({ local, remote });
+	}, [local, remote]);
 
 	return <canvas ref={canvasRef} width={120} height={28} class="call-waveform" aria-hidden="true" />;
 }
@@ -111,7 +143,12 @@ function RingtoneAudio() {
 	useEffect(() => {
 		const el = audioRef.current;
 		if (!el) return;
-		el.play().catch(() => {}); // автоплей может потребовать жеста — тот же принцип, что RemoteAudio
+		// Свой рингтон заиграл — системное уведомление больше не нужно,
+		// иначе два звука разом. Если автоплей запрещён, уведомление
+		// остаётся единственным рингтоном до ответа (NAY-75).
+		el.play().then(() => {
+			Promise.resolve(getPlatform().push.dismissIncomingCall?.()).catch(() => {});
+		}).catch(() => {});
 		return () => {
 			el.pause();
 		};
@@ -170,6 +207,19 @@ function ReconnectPanel({ since }) {
 	);
 }
 
+// Постоянный значок «микрофон выключен» (тост с объяснением пропадает за ~5 с).
+function MicOffBadge({ call }) {
+	const problem = micProblemFor(call, micProblem.value);
+	if (!problem) return null;
+	const { body } = micUnavailableMessage(problem.role, problem.micError);
+	return (
+		<span class="call-mic-off row" style={{ "--gap": "var(--space-3xs)", "--align": "center" }} role="note" title={body}>
+			<IconMicrophoneSlash aria-hidden="true" />
+			<span>{t("call.mic.indicator")}</span>
+		</span>
+	);
+}
+
 export default function CallOverlay() {
 	const call = callState.value;
 	const connectedAtRef = useRef(null);
@@ -201,10 +251,11 @@ export default function CallOverlay() {
 	// висела бесконечно — крестик даёт закрыть сразу, не дожидаясь автовозврата.
 	if (call.name === "ENDED") {
 		return (
-			<div class="call-overlay call-overlay-ended row" style={{ "--gap": "var(--space-s)", "--align": "center", justifyContent: "center" }} role="status" aria-live="polite">
-				<p>{call.reason ? t("call.endedWithReason", { reason: callEndReasonLabel(call.reason) }) : t("call.ended")}</p>
-				<button type="button" class="call-overlay-ended-close" onClick={dismissEndedCall} aria-label={t("common.close")}>
-					×
+			<div class="call-overlay call-overlay-ended row" style={{ "--gap": "var(--space-s)", "--align": "center" }} role="status" aria-live="polite">
+				<IconPhoneHangup class="icon call-ended-icon rigid" aria-hidden="true" />
+				<p class="grow">{call.reason ? t("call.endedWithReason", { reason: callEndReasonLabel(call.reason) }) : t("call.ended")}</p>
+				<button type="button" class="call-overlay-ended-close rigid" onClick={dismissEndedCall} aria-label={t("common.close")} title={t("common.close")}>
+					<IconCross aria-hidden="true" />
 				</button>
 			</div>
 		);
@@ -223,25 +274,35 @@ export default function CallOverlay() {
 				aria-label={incoming ? t("call.incomingAria") : t("call.outgoingAria")}
 			>
 				<RingtoneAudio />
-				<div class="call-overlay-avatar row" style={{ "--align": "center", justifyContent: "center" }} aria-hidden="true">
-					{(displayName(call.peerPubkey) || "?").trim().charAt(0).toUpperCase()}
+				{/* Серия правок 5 — карточка вызова: фото с расходящимися кольцами,
+				    подпись «входящий/вызываем» над крупным именем, круглые кнопки
+				    с трубкой и подписью под ними. */}
+				<div class="call-ring-avatar" aria-hidden="true">
+					<span class="call-ring-pulse" />
+					<span class="call-ring-pulse call-ring-pulse--late" />
+					<PeerAvatar pubkey={call.peerPubkey} className="call-overlay-avatar" />
 				</div>
-				<p class="call-overlay-title">
-					{incoming ? t("call.incomingFrom", { name: displayName(call.peerPubkey) }) : t("call.callingTo", { name: displayName(call.peerPubkey) })}
-				</p>
-				<div class="row" style={{ "--gap": "var(--space-s)", justifyContent: "center" }}>
+				<div class="stack call-ring-text" style={{ "--gap": "var(--space-3xs)", "--align": "center" }}>
+					<p class="call-ring-eyebrow">{incoming ? t("call.incomingAria") : t("call.callingLabel")}</p>
+					<p class="call-overlay-title">{displayName(call.peerPubkey)}</p>
+					<MicOffBadge call={call} />
+				</div>
+				<div class="call-ring-actions row" style={{ "--gap": "var(--space-xl)", justifyContent: "center" }}>
 					{incoming ? (
 						<>
-							<button type="button" class="call-btn-accept" onClick={acceptCall}>
-								{t("contacts.acceptButton")}
+							<button type="button" class="call-ring-btn call-ring-btn--reject" onClick={rejectCall}>
+								<span class="call-ring-btn__circle"><IconPhoneHangup aria-hidden="true" /></span>
+								<span class="call-ring-btn__label">{t("contacts.rejectButton")}</span>
 							</button>
-							<button type="button" class="call-btn-reject" onClick={rejectCall}>
-								{t("contacts.rejectButton")}
+							<button type="button" class="call-ring-btn call-ring-btn--accept" onClick={acceptCall}>
+								<span class="call-ring-btn__circle"><IconPhoneCall aria-hidden="true" /></span>
+								<span class="call-ring-btn__label">{t("contacts.acceptButton")}</span>
 							</button>
 						</>
 					) : (
-						<button type="button" class="call-btn-reject" onClick={hangupCall}>
-							{t("contacts.cancelRequestButton")}
+						<button type="button" class="call-ring-btn call-ring-btn--reject" onClick={hangupCall}>
+							<span class="call-ring-btn__circle"><IconPhoneHangup aria-hidden="true" /></span>
+							<span class="call-ring-btn__label">{t("contacts.cancelRequestButton")}</span>
 						</button>
 					)}
 				</div>
@@ -252,7 +313,11 @@ export default function CallOverlay() {
 	if (call.name === "CONNECTING") {
 		return (
 			<div class="call-overlay call-overlay-ringing stack" style={{ "--gap": "var(--space-s)", "--align": "center" }} role="status" aria-live="polite">
-				<p class="call-overlay-title">{t("call.connectingTo", { name: displayName(call.peerPubkey) })}</p>
+				<div class="call-ring-avatar" aria-hidden="true">
+					<PeerAvatar pubkey={call.peerPubkey} className="call-overlay-avatar" />
+				</div>
+				<p class="call-ring-eyebrow">{t("call.connectingTo", { name: displayName(call.peerPubkey) })}</p>
+				<MicOffBadge call={call} />
 			</div>
 		);
 	}
@@ -262,16 +327,15 @@ export default function CallOverlay() {
 	const reconnecting = call.name === "RECONNECTING";
 	return (
 		<div class={`call-bar row${reconnecting ? " call-bar-reconnecting" : ""}`} style={{ "--gap": "var(--space-s)", "--align": "center" }} role="status" aria-live="polite">
-			<div class="call-bar-avatar row" style={{ "--align": "center", justifyContent: "center" }} aria-hidden="true">
-				{(displayName(call.peerPubkey) || "?").trim().charAt(0).toUpperCase()}
-			</div>
+			<PeerAvatar pubkey={call.peerPubkey} className="call-bar-avatar" />
 			<div class="stack" style={{ "--gap": "var(--space-3xs)" }}>
 				<strong>{reconnecting ? t("call.reconnectingTitle") : t("call.connectedWith", { name: displayName(call.peerPubkey) })}</strong>
 				{reconnecting && reconnectingSinceRef.current && <ReconnectPanel since={reconnectingSinceRef.current} />}
+				<MicOffBadge call={call} />
 				{!reconnecting && connectedAtRef.current && (
 					<span class="row" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
 						<CallDuration startedAt={connectedAtRef.current} />
-						<Waveform stream={remoteMediaStream.value || localMediaStream.value} />
+						<Waveform local={localMediaStream.value} remote={remoteMediaStream.value} />
 					</span>
 				)}
 			</div>
@@ -306,6 +370,7 @@ const CALL_END_REASON_KEYS = {
 	connection_lost: "call.reason.connectionLost",
 	peer_gone: "call.reason.peerGone",
 	safety_cap: "call.reason.safetyCap",
+	mic_unavailable: "call.reason.micUnavailable",
 };
 
 function callEndReasonLabel(reason) {

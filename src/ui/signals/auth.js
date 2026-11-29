@@ -1,4 +1,5 @@
 import { signal } from "@preact/signals";
+import { cancelBackgroundDownloads } from "../../domain/files/background-download.js";
 import { deriveMasterSecret, deriveDbKey } from "../../core/crypto/derivation.js";
 import { clearMemoryCache } from "../attachment-memory-cache.js";
 import { closeMedia } from "./media.js";
@@ -7,6 +8,7 @@ import { clearPlaintextCache } from "../../domain/media/plaintext-cache.js";
 import { clearPlayerCaches } from "../../domain/files/player-bridge.js";
 import { setFilesBlobsOwner } from "../../domain/files/blob-cache.js";
 import { logInfo } from "../../core/diag/boot-log.js";
+import { setTurnAuthKey } from "../../domain/settings/bootstrap-endpoints.js";
 
 export const currentUser = signal(null);
 export const privKeySig = signal(null);
@@ -28,7 +30,7 @@ export function login(id, loginName, privKeyBytes, now = Date.now()) {
   masterSecretSig.value = deriveMasterSecret(privKeyBytes);
   dbKeySig.value = deriveDbKey(masterSecretSig.value);
   setFilesBlobsOwner(id);
-  logInfo("ключи расшифрованы");
+  logInfo("ключи расшифрованы", { key: "bootLog.keysDecrypted" });
   touch(now);
 }
 
@@ -39,6 +41,9 @@ export function lock() {
   clearManifestCache();
   clearPlaintextCache();
   setFilesBlobsOwner(null);
+  cancelBackgroundDownloads();
+  // Ключ сеанса больше не подписывает запросы учёток TURN, креды сбрасываются.
+  setTurnAuthKey(null);
   for (const fn of lockHooks) {
     try {
       fn();
@@ -50,6 +55,12 @@ export function lock() {
   privKeySig.value = null;
   masterSecretSig.value = null;
   dbKeySig.value = null;
+  import("../../platform/index.js")
+    .then(({ getPlatform }) => {
+      const note = getPlatform().push.noteSession;
+      if (typeof note === "function") note({ unlocked: false });
+    })
+    .catch(() => {});
 }
 
 export function touch(now = Date.now()) {

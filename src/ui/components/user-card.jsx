@@ -5,8 +5,10 @@
 // из discoveryProfiles), и в списки "Контактов" (данные из profiles),
 // не связывая эти два источника (DISCOVERY.md, часть C).
 //
-// Раскладка — .ucard (custom.css, grid-template-areas). Здесь только
+// Раскладка — .ucard (styles/screens/people.css, grid-template-areas). Здесь только
 // зоны и модификаторы, ни одного инлайнового размера.
+
+import Avatar from "./avatar.jsx";
 
 /**
  * @param {object}   p
@@ -58,17 +60,7 @@ export default function UserCard({
 	// aria-hidden: имя рядом уже озвучено, буква — не информация.
 	const avatar = (
 		<figure class="ucard__avatar">
-			{avatarUrl ? (
-				<img src={avatarUrl} alt="" class="ucard__photo" />
-			) : (
-				<div
-					aria-hidden="true"
-					class="ucard__photo ucard__photo--empty row"
-					style={{ "--align": "center", justifyContent: "center" }}
-				>
-					{(name || "?").trim().charAt(0).toUpperCase()}
-				</div>
-			)}
+			<Avatar src={avatarUrl} name={name} />
 		</figure>
 	);
 

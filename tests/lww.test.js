@@ -12,11 +12,11 @@ function randomEvent() {
 	return ev(id, created_at);
 }
 
-test("L4: при равных created_at побеждает больший id (AC-18, обязательный тест из TECH.md §17.5)", () => {
+test("L4: при равных created_at побеждает меньший id (NIP-01, как strfry)", () => {
 	const a = ev("aaa", 500);
 	const b = ev("bbb", 500);
-	assert.equal(lwwWinner(a, b), b);
-	assert.equal(lwwWinner(b, a), b);
+	assert.equal(lwwWinner(a, b), a);
+	assert.equal(lwwWinner(b, a), a);
 });
 
 test("разные created_at: побеждает больший created_at независимо от id", () => {
@@ -50,9 +50,9 @@ test("L3 (ассоциативность): lwwWinner(lwwWinner(a,b),c) === lwwWi
 	}
 });
 
-test("pickLatest: побеждает событие с максимальным (created_at, id) среди массива", () => {
+test("pickLatest: при равном created_at побеждает меньший id", () => {
 	const events = [ev("m", 100), ev("z", 300), ev("a", 300), ev("x", 50)];
-	assert.equal(pickLatest(events), events[1]); // created_at=300, id "z" > "a"
+	assert.equal(pickLatest(events), events[2]); // created_at=300, id "a" < "z"
 });
 
 test("pickLatest: массив из одного элемента возвращает его же", () => {
@@ -81,9 +81,9 @@ test("isNewerVersion: incoming.createdAt меньше -> false (не откат�
 	assert.equal(isNewerVersion(row("old", 100), row("new", 200)), false);
 });
 
-test("isNewerVersion: равный createdAt, больший id -> true (тайбрейк, тот же порядок, что lwwWinner)", () => {
-	assert.equal(isNewerVersion(row("zzz", 500), row("aaa", 500)), true);
-	assert.equal(isNewerVersion(row("aaa", 500), row("zzz", 500)), false);
+test("isNewerVersion: равный createdAt, меньший id вытесняет больший (NIP-01)", () => {
+	assert.equal(isNewerVersion(row("aaa", 500), row("zzz", 500)), true);
+	assert.equal(isNewerVersion(row("zzz", 500), row("aaa", 500)), false);
 });
 
 test("isNewerVersion: identical (тот же createdAt и id) -> true (идемпотентный повторный приём — безопасно применить снова)", () => {

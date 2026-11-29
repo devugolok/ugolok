@@ -3,7 +3,7 @@ import { test, before, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
 import { db } from "../src/core/store/database.js";
 import { createRelayConnection } from "../src/core/transport/relay-pool.js";
-import { setSyncState } from "../src/core/sync/bootstrap.js";
+import { getSyncState, setSyncState } from "../src/core/sync/bootstrap.js";
 import { startIncrementalSync } from "../src/core/sync/incremental-sync.js";
 
 class FakeWebSocket {
@@ -225,4 +225,26 @@ test("stop(): отправляет CLOSE, дальнейшие события д
 	ws._emit(["EVENT", "incremental-sync", ev("after-stop")]);
 	await new Promise((r) => setTimeout(r, 100));
 	assert.equal(onEventCalls.length, 0, "после stop() события той же подписки не должны обрабатываться");
+});
+
+test("NAY-87: курсор lastSeen не двигается до EOSE, таймаут оставляет прежний, поздний EOSE пишет его", async () => {
+	const url = "ws://test-relay";
+	await setSyncState(url, 111);
+	const { conn, ws } = setupConnected(url);
+	const controller = await startIncrementalSync(conn, PUBKEY, {
+		verifyBatch: acceptAllVerify,
+		caughtUpTimeoutMs: 40,
+	});
+	ws._emit(["EVENT", "incremental-sync", ev("partial", { created_at: 50 })]);
+	await new Promise((r) => setTimeout(r, 80));
+	assert.equal(await getSyncState(url), 111, "батч и таймаут без EOSE не двигают курсор");
+	ws._emit(["EOSE", "incremental-sync"]);
+	await new Promise((r) => setTimeout(r, 50));
+	const afterEose = await getSyncState(url);
+	assert.ok(afterEose > 111, "поздний EOSE записывает курсор");
+	await setSyncState(url, 1);
+	ws._emit(["EVENT", "incremental-sync", ev("live-after", { created_at: Math.floor(Date.now() / 1000) })]);
+	await new Promise((r) => setTimeout(r, 250));
+	assert.ok((await getSyncState(url)) > 1, "после EOSE живой батч двигает курсор");
+	controller.stop();
 });

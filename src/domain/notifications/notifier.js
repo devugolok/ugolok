@@ -96,6 +96,12 @@ export function resolveNotificationLevel(settings, category, subcategory, entity
 		return notifications.inbox ?? "off";
 	}
 
+	// Папку открыли мне (общая папка) — глобально, без per-entity; по умолчанию «всплывающее»
+	// (в сохранённых настройках поля ещё нет — не «off», иначе у всех прежних аккаунтов молчало бы).
+	if (category === "files") {
+		return notifications.files ?? "popup";
+	}
+
 	return "off";
 }
 

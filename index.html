@@ -12,8 +12,41 @@
 
 		<!-- Цвета интерфейса браузера (адресная строка на Android, заголовок PWA) -->
 		<meta name="color-scheme" content="dark light" />
-		<meta name="theme-color" content="#1E1916" media="(prefers-color-scheme: dark)" />
-		<meta name="theme-color" content="#FBEEDC" media="(prefers-color-scheme: light)" />
+		<meta name="theme-color" content="#1e1007" media="(prefers-color-scheme: dark)" />
+		<meta name="theme-color" content="#f5f3ea" media="(prefers-color-scheme: light)" />
+
+		<!-- Первый кадр без основного CSS и JS. Числа — копия токенов стартовой:
+		     светлые бумага/олива/чернила из NAY-81, тёмные из палитры кофе.
+		     var() сюда нельзя: бандл CSS приходит после #app. -->
+		<style>
+			html, .boot-shell { background: #f5f3ea; color: #311f17; }
+			body { margin: 0; }
+			.boot-shell {
+				position: fixed; inset: 0; z-index: 1; display: flex; flex-direction: column;
+				align-items: center; justify-content: center; gap: 1rem; padding: 2rem;
+				font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; text-align: center;
+			}
+			.boot-shell__mark { width: 3rem; height: 3rem; color: #405435; }
+			.boot-shell__name { margin: 0; font-size: 1.5rem; font-weight: 650; letter-spacing: -0.02em; }
+			.boot-shell__bar { width: min(12rem, 70vw); height: 0.35rem; border-radius: 99px; background: rgba(64, 84, 53, 0.22); overflow: hidden; }
+			.boot-shell__fill { display: block; width: 35%; height: 100%; border-radius: inherit; background: #405435; animation: boot-slide 1.2s ease-in-out infinite; }
+			@keyframes boot-slide { 0% { transform: translateX(-120%); } 100% { transform: translateX(320%); } }
+			.boot-shell__stage { margin: 0; font-size: 0.95rem; opacity: 0.75; }
+			.boot-shell__stale { margin: 0; max-width: 22rem; font-size: 0.9rem; }
+			.boot-shell__stale[hidden] { display: none; }
+			.boot-shell button { margin-top: 0.75rem; padding: 0.55rem 1rem; border: 0; border-radius: 0.75rem; background: #405435; color: #fff; font: inherit; cursor: pointer; }
+			.boot-intro { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; visibility: hidden; }
+			@media (prefers-color-scheme: dark) {
+				html, .boot-shell { background: #1e1007; color: #f2e6d2; }
+				.boot-shell__mark { color: #f29a43; }
+				.boot-shell__bar { background: rgba(242, 154, 67, 0.22); }
+				.boot-shell__fill { background: #f29a43; }
+				.boot-shell button { background: #f29a43; color: #130b05; }
+			}
+			@media (prefers-reduced-motion: reduce) {
+				.boot-shell__fill { animation: none; width: 100%; opacity: 0.4; }
+			}
+		</style>
 
 		<!-- Иконки -->
 		<link rel="icon" href="/favicon.ico" sizes="48x48" />
@@ -103,20 +136,79 @@
 		</script>
 	</head>
 	<body>
-		<!-- Текст для краулеров без JS и для первых секунд загрузки (раньше — заглушка
-		     noscript с H1 и «Загрузка…»: Яндекс и роботы без JS видели пустую страницу).
-		     main.jsx делает root.replaceChildren() перед render — приложение этот блок
-		     целиком убирает. Тексты — из description и справки «О проекте», ссылки —
-		     на статические страницы справки (scripts/help-pages.mjs). -->
+		<!-- Первый кадр — брендированная оболочка (стили в <head>). Описание проекта
+		     остаётся в HTML для поиска и агентов, но спрятано от глаз, пока грузится JS.
+		     При выключенном JS его показывает <noscript>. main.jsx убирает #app перед render. -->
 		<div id="app">
-			<style>
-				.boot-intro{max-width:40rem;margin:0 auto;padding:2rem 1rem;color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.6}
-				.boot-intro h1{font-size:1.8rem;line-height:1.25}
-				.boot-intro .boot-status{color:var(--muted)}
-				.boot-intro a{color:var(--accent)}
-			</style>
+			<div class="boot-shell" id="boot-shell" role="status" aria-live="polite" aria-busy="true">
+				<svg class="boot-shell__mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+					<path fill="currentColor" fill-rule="evenodd" d="M4 26V11a6 6 0 0 1 6-6h12a6 6 0 0 1 6 6v9a6 6 0 0 1-6 6ZM11.5 22.6 7.78 18.9A2.76 2.76 0 0 1 11.5 15.18a2.76 2.76 0 0 1 3.72 3.72Z" />
+				</svg>
+				<p class="boot-shell__name">Уголок</p>
+				<div class="boot-shell__bar" aria-hidden="true"><span class="boot-shell__fill"></span></div>
+				<p class="boot-shell__stage" id="boot-stage">Открываем…</p>
+				<div class="boot-shell__stale" id="boot-stale" hidden>
+					<p>Страница открывается дольше обычного. Можно подождать или попробовать снова.</p>
+					<button type="button" id="boot-retry">Попробовать снова</button>
+				</div>
+			</div>
+			<script>
+				(function () {
+					var stage = document.getElementById("boot-stage");
+					var stale = document.getElementById("boot-stale");
+					var retry = document.getElementById("boot-retry");
+					function setStage(text) {
+						if (stage) stage.textContent = text;
+					}
+					if (retry) {
+						retry.addEventListener("click", function () {
+							location.reload();
+						});
+					}
+					function markParsed() {
+						setStage("Запускаем…");
+					}
+					if (document.readyState === "loading") {
+						document.addEventListener("DOMContentLoaded", markParsed);
+					} else {
+						markParsed();
+					}
+					setTimeout(function () {
+						if (!document.getElementById("boot-shell") || !stale) return;
+						stale.removeAttribute("hidden");
+						setStage("Всё ещё открываем…");
+					}, 8000);
+				})();
+			</script>
+			<noscript>
+				<style>
+					.boot-shell { display: none !important; }
+					.boot-js-off, .boot-intro {
+						font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+						max-width: 40rem;
+						margin: 0 auto;
+						line-height: 1.6;
+					}
+					.boot-js-off { padding: 2rem 1rem 0; }
+					.boot-intro {
+						position: static;
+						width: auto;
+						height: auto;
+						padding: 1rem 1rem 2rem;
+						overflow: visible;
+						clip-path: none;
+						white-space: normal;
+						visibility: visible;
+					}
+					.boot-intro h1 { font-size: 1.8rem; line-height: 1.25; }
+					.boot-intro a { color: #311f17; }
+					@media (prefers-color-scheme: dark) {
+						.boot-intro a { color: #feb16a; }
+					}
+				</style>
+				<p class="boot-js-off"><strong>Чтобы войти в чаты и звонки, включите JavaScript.</strong> Без него Уголок в браузере не запускается. Ниже — что это за проект и ссылки на справку.</p>
+			</noscript>
 			<main class="boot-intro">
-				<p class="boot-status" role="status">Загрузка…</p>
 				<h1>Уголок — уютный мессенджер, который живёт на вашем сервере</h1>
 				<p>Децентрализованный мессенджер на протоколе Nostr: личные чаты со сквозным шифрованием, каналы, файлы и звонки. Без номера телефона, на собственном сервере.</p>
 				<h2>Что умеет Уголок</h2>

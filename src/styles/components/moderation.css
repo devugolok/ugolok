@@ -1,0 +1,81 @@
+/* Панель модерации канала (moderation-panel.jsx): счётчики, фильтры,
+   карточки жалоб.
+   Вынесено из экранов (шаг 6) как есть. */
+/* F1 — статистика модерации. */
+.mod-stat {
+	flex-basis: 8rem;
+	background-color: var(--surface);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius);
+}
+.mod-stat__n {
+	display: block;
+	font-size: var(--step-2);
+	font-weight: var(--weight-bold);
+	font-family: var(--font-display);
+	line-height: 1;
+	font-variant-numeric: tabular-nums;
+}
+.mod-stat--alert {
+	border-color: var(--warn-edge);
+	background-color: var(--warn-surface);
+}
+.mod-stat--alert .mod-stat__n {
+	color: var(--warn-ink);
+}
+
+/* F3 — карточка жалобы. Непрочитанное отличается полосой слева, не
+   opacity: прежний opacity:0.7 гасил и текст жалобы — то есть ровно то,
+   что модератор читает. Контраст важнее эффекта "потускнело". */
+.mod-report {
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius);
+	border-inline-start: 3px solid var(--warn);
+	background-color: var(--surface);
+}
+.mod-report--viewed {
+	border-inline-start-color: var(--border);
+	background: none;
+}
+.mod-report__reason {
+	font-weight: var(--weight-bold);
+	font-size: var(--step--1);
+}
+.mod-report__new {
+	font-size: var(--step--2);
+	color: var(--accent-contrast);
+	background-color: var(--accent);
+	border-radius: var(--radius-full);
+	padding-inline: var(--space-2xs);
+}
+/* Текст жалобы — чужой и, возможно, враждебный: моноширинно и в рамке,
+   чтобы его нельзя было спутать с интерфейсом. */
+.mod-report__quote {
+	margin-block: 0;
+	margin-inline: 0;
+	padding-block: var(--space-2xs);
+	padding-inline-start: var(--space-s);
+	border-inline-start: 2px solid var(--border);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	font-family: var(--font-mono);
+	font-size: var(--step--2);
+}
+.mod-report__flow {
+	color: var(--muted);
+	font-size: var(--step--2);
+	min-inline-size: 0;
+}
+/* Список жалоб на узком экране шире вьюпорта (строка «от → к» не
+   сжимается). Оболочка режет переполнение, поэтому крутим сам список. */
+.mod-reports-scroll {
+	overflow-x: auto;
+	max-inline-size: 100%;
+}
+.mod-reports-scroll .mod-report__flow {
+	flex-wrap: nowrap;
+}
+.mod-reports-scroll .identity-inline {
+	flex: none;
+	min-inline-size: max-content;
+}

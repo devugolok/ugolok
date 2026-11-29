@@ -47,6 +47,9 @@ test("DISCOVERY_KIND: 30073", () => {
 });
 
 const FAR_FUTURE = Math.floor(Date.now() / 1000) + 86400;
+// Реальное событие 30073 всегда несёт created_at и expiration = visibleUntil
+// (discovery-expiry.js) — голый { content } без них теперь отклоняется.
+const withExpiry = (event) => ({ created_at: Math.floor(Date.now() / 1000), tags: [["d", "discovery"], ["expiration", String(FAR_FUTURE)]], ...event });
 
 test("buildDiscoveryEvent: kind 30073, d-tag='discovery', content — ОТКРЫТЫЙ JSON (не шифруется)", () => {
 	const event = buildDiscoveryEvent(ALICE_PRIV, { visible: true, showChannels: true, channels: [{ id: "c1", name: "Кулинария", description: "рецепты" }], visibleUntil: FAR_FUTURE, bio: "привет" });
@@ -119,7 +122,7 @@ test("buildDiscoveryEvent: name/description/rules канала обрезают�
 });
 
 test("parseDiscoveryEvent: showRules парсится, rules парсится и обрезается до 600", () => {
-	const event = { content: JSON.stringify({ visible: true, showChannels: true, showRules: true, visibleUntil: FAR_FUTURE, channels: [{ id: "c1", name: "n", description: "d", rules: "п".repeat(700) }] }) };
+	const event = withExpiry({ content: JSON.stringify({ visible: true, showChannels: true, showRules: true, visibleUntil: FAR_FUTURE, channels: [{ id: "c1", name: "n", description: "d", rules: "п".repeat(700) }] }) });
 	const parsed = parseDiscoveryEvent(event);
 	assert.equal(parsed.showRules, true);
 	assert.equal(parsed.channels[0].rules.length, 600);
@@ -128,14 +131,14 @@ test("parseDiscoveryEvent: showRules парсится, rules парсится и
 // §2 — "rules — необязательное: событие старого клиента без поля валидно,
 // rules становится ''". Валидация элемента channels НЕ должна требовать rules.
 test("parseDiscoveryEvent: событие СТАРОГО формата без rules/showRules — валидно, rules становится '', showRules — false", () => {
-	const event = { content: JSON.stringify({ visible: true, showChannels: true, visibleUntil: FAR_FUTURE, channels: [{ id: "c1", name: "n", description: "d" }] }) };
+	const event = withExpiry({ content: JSON.stringify({ visible: true, showChannels: true, visibleUntil: FAR_FUTURE, channels: [{ id: "c1", name: "n", description: "d" }] }) });
 	const parsed = parseDiscoveryEvent(event);
 	assert.equal(parsed.showRules, false);
 	assert.equal(parsed.channels[0].rules, "");
 });
 
 test("parseDiscoveryEvent: защита от мусора чужого клиента — не бросает, коэрсит к безопасным значениям", () => {
-	const malicious = { content: JSON.stringify({ visible: "yes", showChannels: 1, channels: "не массив", visibleUntil: FAR_FUTURE }) };
+	const malicious = withExpiry({ content: JSON.stringify({ visible: "yes", showChannels: 1, channels: "не массив", visibleUntil: FAR_FUTURE }) });
 	const parsed = parseDiscoveryEvent(malicious);
 	assert.equal(parsed.visible, true);
 	assert.equal(parsed.showChannels, true);
@@ -170,7 +173,7 @@ test("parseDiscoveryEvent: bio длиннее лимита — обрезает�
 });
 
 test("parseDiscoveryEvent: элементы channels фильтруются — только валидные {id,name,description}, мусорные записи отбрасываются", () => {
-	const malicious = { content: JSON.stringify({ visible: true, showChannels: true, channels: [{ id: "c1", name: "ok", description: "d" }, "мусор", { id: 123 }, null], visibleUntil: FAR_FUTURE }) };
+	const malicious = withExpiry({ content: JSON.stringify({ visible: true, showChannels: true, channels: [{ id: "c1", name: "ok", description: "d" }, "мусор", { id: 123 }, null], visibleUntil: FAR_FUTURE }) });
 	const parsed = parseDiscoveryEvent(malicious);
 	assert.deepEqual(parsed.channels, [{ id: "c1", name: "ok", description: "d", rules: "" }]);
 });

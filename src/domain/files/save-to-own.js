@@ -13,7 +13,8 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { getManifest, getRange, putStream } from "./content.js";
 import { recordBlobs } from "../uploads/journal.js";
 import { saveFileKey } from "./store.js";
-import { liveChildrenOf, nameOwnerInDir } from "./tree.js";
+import { nameOwnerInDir, walkLiveNodes } from "./tree.js";
+import { copiedTimes } from "./node-times.js";
 
 export async function saveToOwn(recipientPubkey, dbKey, mountState, sourceNodeId, destTreeState, destParentId, newIds, resolveFileKey, label, opts = {}) {
 	// onProgress здесь — ФАЙЛОВЫЙ прогресс (filesDone/filesTotal, СВОЙ
@@ -34,18 +35,13 @@ export async function saveToOwn(recipientPubkey, dbKey, mountState, sourceNodeId
 		}
 	}
 
-	const subtreeIds = [];
-	const stack = [sourceNodeId];
-	while (stack.length > 0) {
-		const cur = stack.pop();
-		subtreeIds.push(cur);
-		for (const id of liveChildrenOf(mountState, cur)) stack.push(id);
-	}
+	const subtreeIds = walkLiveNodes(mountState, [sourceNodeId]).map((item) => item.id);
 
 	const filesTotal = subtreeIds.filter((id) => mountState.nodes.get(id).kind === "file").length;
 	let filesDone = 0;
 
 	const ops = [];
+	const now = Date.now(); // «сохранить себе» — элемент попал в мои файлы сейчас (addedAt)
 	for (const id of subtreeIds) {
 		const node = mountState.nodes.get(id);
 		const newId = newIds.get(id);
@@ -53,7 +49,7 @@ export async function saveToOwn(recipientPubkey, dbKey, mountState, sourceNodeId
 		const name = id === sourceNodeId ? rootName : node.name.value;
 
 		if (node.kind === "dir") {
-			ops.push({ type: "create", id: newId, kind: "dir", blob: null, parentId, name, origin: node.origin.value, label });
+			ops.push({ type: "create", id: newId, kind: "dir", blob: null, parentId, name, origin: node.origin.value, label, ...copiedTimes(node, now) });
 			continue;
 		}
 
@@ -74,7 +70,7 @@ export async function saveToOwn(recipientPubkey, dbKey, mountState, sourceNodeId
 		// себе, поэтому провезти его прямо в create-Op безопасно: без этого другие
 		// устройства получателя видели бы файл в дереве, но не смогли бы его
 		// расшифровать (найдено живой проверкой, тот же класс, что этап 55 — каналы).
-		ops.push({ type: "create", id: newId, kind: "file", blob: manifestDigest, parentId, name, origin: node.origin.value, label, fileKey: bytesToHex(newFileKey) });
+		ops.push({ type: "create", id: newId, kind: "file", blob: manifestDigest, parentId, name, origin: node.origin.value, label, fileKey: bytesToHex(newFileKey), ...copiedTimes(node, now) });
 	}
 
 	return ops;

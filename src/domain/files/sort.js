@@ -19,7 +19,11 @@ const COMPARATORS = {
 	size: (a, b) => (a.size ?? a.blob?.size ?? 0) - (b.size ?? b.blob?.size ?? 0),
 	// type — расширение из имени (без манифеста): «jpg» < «pdf»; без расширения — в начале.
 	type: (a, b) => collator.compare(extOf(a.displayName), extOf(b.displayName)),
+	// added — addedAt (мс), разрешённый вызывающим (ui/file-dates.js); без даты — см. ниже.
+	added: (a, b) => (a.addedAt ?? 0) - (b.addedAt ?? 0),
 };
+
+const hasAdded = (e) => typeof e.addedAt === "number" && e.addedAt > 0;
 
 // entries: [{id, displayName, kind, blob, ...}] — узлы ОДНОЙ папки (уже
 // отфильтрованные вызывающей стороной, project().children даёт список id,
@@ -32,6 +36,8 @@ export function sortEntries(entries, sortKey = "name", direction = "asc") {
 			const kindCmp = COMPARATORS.kind(a, b);
 			if (kindCmp !== 0) return kindCmp; // папки всегда впереди, вне зависимости от критерия
 		}
+		// Без даты — всегда в конце, в обе стороны: «нет даты» не самое старое и не самое новое.
+		if (sortKey === "added" && hasAdded(a) !== hasAdded(b)) return hasAdded(a) ? -1 : 1;
 		const primary = cmp(a, b);
 		if (primary !== 0) return sign * primary;
 		// Разрыв связей по id — ТОТАЛЬНЫЙ порядок, не зависит от direction

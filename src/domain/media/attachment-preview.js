@@ -19,10 +19,11 @@ export const PREVIEW_MAX_DIMENSION = 640; // px
 export const PREVIEW_JPEG_QUALITY = 0.72;
 const PREVIEW_MIME = "image/jpeg";
 
-// bytes — ПОЛНЫЙ исходный файл картинки (та же посылка, что thumbnails.js:
-// картинки малы, decode целиком оправдан).
-export async function createImagePreviewBytes(bytes, mime, maxDimension = PREVIEW_MAX_DIMENSION) {
-	const sourceBlob = new Blob([bytes], { type: mime });
+// source — исходная картинка: File/Blob (путь заливки с диска — браузер
+// декодирует прямо из файла, без второго чтения целиком в память JS) или
+// Uint8Array (аватары и прочие пути, где байты уже в руках).
+export async function createImagePreviewBytes(source, mime, maxDimension = PREVIEW_MAX_DIMENSION) {
+	const sourceBlob = source instanceof Uint8Array ? new Blob([source], { type: mime }) : source;
 	const bitmap = await createImageBitmap(sourceBlob);
 	try {
 		const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
@@ -47,8 +48,9 @@ export async function createImagePreviewBytes(bytes, mime, maxDimension = PREVIE
 export async function generateAttachmentPreview({ bytes, file, mime }) {
 	try {
 		if (typeof mime === "string" && mime.startsWith("image/")) {
-			if (!bytes) return null;
-			const preview = await createImagePreviewBytes(bytes, mime);
+			const source = file ?? bytes;
+			if (!source) return null;
+			const preview = await createImagePreviewBytes(source, mime);
 			return { bytes: preview.bytes, mime: preview.mime, width: preview.width, height: preview.height };
 		}
 		if (typeof mime === "string" && mime.startsWith("video/") && file) {

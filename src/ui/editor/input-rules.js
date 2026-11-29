@@ -1,14 +1,17 @@
 import { inputRules, wrappingInputRule, textblockTypeInputRule, InputRule } from "prosemirror-inputrules";
 import { schema } from "./schema.js";
 
+// match[0] может начинаться с пробела перед маркером ((?:^|\s) в выражении) — он остаётся в тексте:
+// раньше удалялось всё от start до слова, и «hello **word**» склеивалось в «helloword».
 function markInputRule(regexp, markType) {
 	return new InputRule(regexp, (state, match, start, end) => {
 		const tr = state.tr;
-		const textStart = start + match[0].indexOf(match[1]);
+		const markerStart = start + match[0].search(/\S/);
+		const textStart = markerStart + match[0].slice(markerStart - start).indexOf(match[1]);
 		const textEnd = textStart + match[1].length;
 		if (textEnd < end) tr.delete(textEnd, end);
-		if (textStart > start) tr.delete(start, textStart);
-		tr.addMark(start, start + match[1].length, markType.create());
+		if (textStart > markerStart) tr.delete(markerStart, textStart);
+		tr.addMark(markerStart, markerStart + match[1].length, markType.create());
 		tr.removeStoredMark(markType);
 		return tr;
 	});

@@ -103,7 +103,11 @@ test("syncDeviceMembership: существующий участник (Bob) по
 
 	const commitEvents = published.filter((e) => e.kind === 445);
 	assert.equal(commitEvents.length, 1, "должен опубликовать РОВНО один коммит для существующего участника (Bob)");
-	assert.deepEqual(commitEvents[0].tags, [["h", groupIdHex]]);
+	// notify-webhook: каждое 445 несёт ["un", <32 hex>] — тег «своего» события (self-tag.js).
+	assert.deepEqual(commitEvents[0].tags[0], ["h", groupIdHex]);
+	assert.equal(commitEvents[0].tags.length, 2);
+	assert.equal(commitEvents[0].tags[1][0], "un");
+	assert.match(commitEvents[0].tags[1][1], /^[0-9a-f]{32}$/);
 
 	// Боб получает коммит через уже существующий receiveGroupMessageEvent (chat.js, этап 24) —
 	// без правки chat.js: коммит — это просто ещё один kind 445, ветка result.kind==="control".
@@ -208,9 +212,13 @@ test("syncDeviceMembership: новый сиблинг + один активны�
 	assert.equal(rumor.kind, 444);
 	assert.equal(rumor.pubkey, ALICE_PUB, "sibling-Welcome отправлен от МОЕГО ЖЕ identity, не от Боба");
 	assert.deepEqual(
-		rumor.tags,
-		[["contact", BOB_PUB]],
+		rumor.tags[0],
+		["contact", BOB_PUB],
 		"contactPubkey обязан быть тегом — rumor.pubkey===я не годится диспетчеру, чтобы понять, с кем этот чат (DESIGN.md, раздел 1b)",
+	);
+	assert.ok(
+		rumor.tags.every((t) => t[0] === "contact" || (t[0] === "gen" && Number(t[1]) >= 1)),
+		"кроме contact — только поколение чата (gen), если оно уже есть",
 	);
 	const welcomeWireBytes = Uint8Array.from(atob(rumor.content), (c) => c.charCodeAt(0));
 	const siblingState = await joinFromWelcome(siblingKeyPackage, welcomeWireBytes);
@@ -268,16 +276,14 @@ test("syncDeviceMembership: повреждённое объявление одн
 	};
 
 	await syncDeviceMembership(ALICE_PUB, ALICE_PRIV, DB_KEY, publish, async () => [
-		{ wireBytes: new Uint8Array([1, 2, 3, 4]), deviceId: "broken-device" }, // мусорные байты — addMember должен упасть
+		{ wireBytes: new Uint8Array([1, 2, 3, 4]), deviceId: "broken-device" }, // мусор без credential владельца
 		{ wireBytes: goodSibling.wireBytes, deviceId: "good-device" },
 	]);
 
 	assert.equal(published.length, 2, "хороший сиблинг всё равно должен быть добавлен (коммит + Welcome)");
 	const knownGood = await db.table("knownDevices").get([ALICE_PUB, "good-device"]);
-	assert.equal(knownGood.addedGroupIds.length, 1, "хороший сиблинг добавлен, несмотря на сбой на сломанном");
-	const knownBroken = await db.table("knownDevices").get([ALICE_PUB, "broken-device"]);
-	assert.ok(knownBroken, "сломанный сиблинг всё равно записан как известный (сбой был в addMember, не раньше)");
-	assert.deepEqual(knownBroken.addedGroupIds, [], "но НЕ отмечен как добавленный в группу — сбой не замаскирован");
+	assert.equal(knownGood.addedGroupIds.length, 1, "хороший сиблинг добавлен, несмотря на мусор рядом");
+	assert.equal(await db.table("knownDevices").get([ALICE_PUB, "broken-device"]), undefined, "мусор без credential владельца сиблингом не становится");
 });
 
 // Этап 72 — handleDeviceAnnounce: единая точка входа для ЖИВОЙ (реактивной)
@@ -301,7 +307,11 @@ test("handleDeviceAnnounce: НОВОЕ устройство КОНТАКТА (н
 
 	const commitEvents = published.filter((e) => e.kind === 445);
 	assert.equal(commitEvents.length, 1, "коммит для уже существующего устройства Боба (bob-device-1)");
-	assert.deepEqual(commitEvents[0].tags, [["h", groupIdHex]]);
+	// notify-webhook: каждое 445 несёт ["un", <32 hex>] — тег «своего» события (self-tag.js).
+	assert.deepEqual(commitEvents[0].tags[0], ["h", groupIdHex]);
+	assert.equal(commitEvents[0].tags.length, 2);
+	assert.equal(commitEvents[0].tags[1][0], "un");
+	assert.match(commitEvents[0].tags[1][1], /^[0-9a-f]{32}$/);
 
 	// bob-device-1 (уже участник) получает коммит через обычный приёмный путь и продвигает эпоху.
 	const { result: commitResult, updatedBobSerializedState } = await asBob(groupIdHex, bob1StateBeforeAdd, () =>
@@ -341,6 +351,11 @@ test("handleDeviceAnnounce: НОВОЕ устройство КОНТАКТА (н
 		receiveGroupMessageEvent(BOB_PUB, BOB_PRIV, DB_KEY, aliceMessageEvent, async () => ({ ok: true })),
 	);
 	assert.deepEqual(byBob1, { text: "всем привет", lamportTs: 5, contactPubkey: ALICE_PUB });
+
+	// bob-device-2 — другая база. Приём bob-device-1 уже положил строку с этим
+	// id под тем же ownerPubkey в общую тестовую таблицу. На настоящем втором
+	// устройстве её нет: иначе приём считает событие уже доставленным и не расшифровывает.
+	await db.table("messages").where("id").equals(aliceMessageEvent.id).filter((row) => row.ownerPubkey === BOB_PUB).delete();
 
 	const { result: byBob2 } = await asBob(groupIdHex, serializeState(bob2State), () =>
 		receiveGroupMessageEvent(BOB_PUB, BOB_PRIV, DB_KEY, aliceMessageEvent, async () => ({ ok: true })),
@@ -459,4 +474,48 @@ test("handleDeviceAnnounce АДВЕРСАРНО: гонка — два пара�
 	const welcomeWireBytes = Uint8Array.from(atob(rumor.content), (c) => c.charCodeAt(0));
 	const bob2State = await joinFromWelcome(bob2KeyPackage, welcomeWireBytes);
 	assert.ok(bob2State, "устройство контакта реально в группе, несмотря на гонку");
+});
+
+test("R4: пакет с чужим credential, объявленный от Боба, не коммитится и не пишется в knownContactDevices", async () => {
+	await establishAliceToBob();
+	const carolPub = bytesToHex(getPublicKey(new Uint8Array(32).fill(3)));
+	const carolPackage = await createOwnKeyPackage(carolPub, "carol-device");
+	const published = [];
+	const publish = async (event) => {
+		published.push(event);
+		return { ok: true };
+	};
+	await handleDeviceAnnounce(ALICE_PUB, ALICE_PRIV, DB_KEY, publish, BOB_PUB, "bob-device-2", carolPackage.wireBytes);
+	assert.equal(published.length, 0);
+	assert.equal(await db.table("knownContactDevices").get([ALICE_PUB, BOB_PUB, "bob-device-2"]), undefined);
+});
+
+test("R4: пакет Боба с eventPubkey Алисы не добавляется как её сиблинг", async () => {
+	await establishAliceToBob();
+	const bobPackage = await createOwnKeyPackage(BOB_PUB, "bob-as-alice");
+	const published = [];
+	const publish = async (event) => {
+		published.push(event);
+		return { ok: true };
+	};
+	await syncDeviceMembership(ALICE_PUB, ALICE_PRIV, DB_KEY, publish, async () => [
+		{ wireBytes: bobPackage.wireBytes, deviceId: "bob-as-alice", eventPubkey: ALICE_PUB },
+	]);
+	assert.equal(published.length, 0);
+	assert.equal(await db.table("knownDevices").get([ALICE_PUB, "bob-as-alice"]), undefined);
+});
+
+test("R11: пакет Боба без eventPubkey не добавляется как сиблинг Алисы", async () => {
+	await establishAliceToBob();
+	const bobPackage = await createOwnKeyPackage(BOB_PUB, "bob-no-event");
+	const published = [];
+	const publish = async (event) => {
+		published.push(event);
+		return { ok: true };
+	};
+	await syncDeviceMembership(ALICE_PUB, ALICE_PRIV, DB_KEY, publish, async () => [
+		{ wireBytes: bobPackage.wireBytes, deviceId: "bob-no-event" },
+	]);
+	assert.equal(published.length, 0);
+	assert.equal(await db.table("knownDevices").get([ALICE_PUB, "bob-no-event"]), undefined);
 });

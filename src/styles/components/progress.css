@@ -1,0 +1,115 @@
+/* Прогресс загрузки и скачивания вложений: полоска под вложением
+   (media-progress) и таблица загрузки нескольких файлов (upload-progress).
+   Вынесено из экранов (шаг 6) как есть. */
+/* Загрузка вложения: полоса и проценты. */
+.upload-progress {
+	appearance: none;
+	flex: 1 1 6rem;
+	inline-size: auto;
+	block-size: 0.5rem;
+	border: 0;
+	border-radius: var(--radius-full);
+	background-color: var(--surface-raised);
+	overflow: hidden;
+	accent-color: var(--accent);
+}
+.upload-progress::-webkit-progress-bar {
+	background-color: var(--surface-raised);
+}
+.upload-progress::-webkit-progress-value {
+	background-color: var(--accent);
+	border-radius: var(--radius-full);
+	transition: inline-size var(--transition-speed) var(--transition-ease);
+}
+.upload-progress::-moz-progress-bar {
+	background-color: var(--accent);
+	border-radius: var(--radius-full);
+}
+
+/* Индикатор ожидания медиа (components/media/media-progress.jsx): этап, полоса, цифры. */
+.media-progress {
+	min-inline-size: 12rem;
+	max-inline-size: 22rem;
+	font-size: var(--step--1);
+}
+.media-progress__stage {
+	font-weight: var(--weight-medium);
+}
+.media-progress__bar {
+	display: block;
+	inline-size: 100%;
+	block-size: 0.375rem;
+	border-radius: var(--radius-full);
+	background-color: color-mix(in oklch, currentColor, transparent 80%);
+	overflow: hidden;
+}
+.media-progress__fill {
+	display: block;
+	block-size: 100%;
+	border-radius: inherit;
+	background-color: var(--accent);
+	transition: inline-size 0.25s ease-out;
+}
+/* Процента нет (ожидание сервера, подготовка) — бегущий отрезок вместо выдуманной цифры. */
+.media-progress__bar.is-indeterminate .media-progress__fill {
+	inline-size: 35%;
+	animation: media-progress-slide 1.2s ease-in-out infinite;
+}
+.media-progress__details {
+	font-size: var(--step--2);
+	opacity: 0.85;
+	font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+	.media-progress__bar.is-indeterminate .media-progress__fill { animation: none; inline-size: 100%; opacity: 0.4; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.media-progress__fill { transition: none; }
+}
+
+/* Загрузка нескольких файлов — своя строка-прогресс на файл (files.jsx:
+   handleFilesSelected, concurrency:2). Раньше был один общий текстовый
+   статус, который гоняли между собой до 2 параллельных job'а — мелькал.
+   Таблица: имя | прогресс-бар, по готовности строка молча превращается
+   в галочку; вся панель исчезает, когда партия долита (uploadFiles=null). */
+.upload-progress-panel {
+	padding: var(--space-s);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-md);
+	background-color: var(--surface);
+}
+.upload-progress-table {
+	width: 100%;
+	border-collapse: collapse;
+}
+.upload-progress-table__name {
+	padding-block: var(--space-3xs);
+	padding-inline-end: var(--space-s);
+	max-width: 0; /* инлайновые таблицы: 0 + width:100% на колонке — ячейка сжимается, не распирает таблицу длинным именем */
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--step--1);
+}
+.upload-progress-table__bar {
+	padding-block: var(--space-3xs);
+	inline-size: 8rem;
+}
+.upload-progress-bar {
+	inline-size: 100%;
+	block-size: 0.4rem;
+	border-radius: var(--radius-full);
+	background-color: var(--border);
+	overflow: hidden;
+}
+.upload-progress-bar__fill {
+	block-size: 100%;
+	background-color: var(--accent);
+	transition: inline-size var(--transition-speed) var(--transition-ease);
+}
+.upload-progress-table__done {
+	color: var(--good);
+}
+.upload-progress-table__error {
+	color: var(--bad);
+}

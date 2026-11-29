@@ -153,14 +153,47 @@ function decodeGroupMessage(wireBytes) {
   return decoded;
 }
 
-export async function createOwnKeyPackage(nostrPubkeyHex, deviceId) {
+// Совпадает с проверкой ts-mls (validateLeafNodeKeyPackage): окно включительное,
+// notBefore/notAfter — bigint-секунды. Мусор и пакет без lifetime — не живой.
+// Один такой пакет не должен попадать в addMembers: тот отклоняет весь commit.
+// Hex до двоеточия в credential. Подпись события 443 проверяется отдельно:
+// внутрь годного события можно положить чужой identity.
+export function keyPackageCredentialPubkey(wireBytes) {
+  let identityBytes;
+  try {
+    identityBytes = decodeKeyPackage(wireBytes)?.leafNode?.credential?.identity;
+  } catch {
+    return null;
+  }
+  if (!identityBytes) return null;
+  const match = CREDENTIAL_IDENTITY_RE.exec(new TextDecoder().decode(identityBytes));
+  return match ? match[1] : null;
+}
+
+export function isKeyPackageLive(wireBytes, nowSec = Math.floor(Date.now() / 1000)) {
+  let lifetime;
+  try {
+    lifetime = decodeKeyPackage(wireBytes)?.leafNode?.lifetime;
+  } catch {
+    return false;
+  }
+  if (!lifetime || typeof lifetime.notBefore !== "bigint" || typeof lifetime.notAfter !== "bigint") return false;
+  const now = BigInt(nowSec);
+  return lifetime.notBefore <= now && now <= lifetime.notAfter;
+}
+
+export async function createOwnKeyPackage(nostrPubkeyHex, deviceId, lifetime) {
   assertNostrPubkeyHex(nostrPubkeyHex);
   const cipherSuite = await getImpl();
   const credential = {
     credentialType: defaultCredentialTypes.basic,
     identity: encodeCredentialIdentity(nostrPubkeyHex, deviceId),
   };
-  const { publicPackage, privatePackage } = await generateKeyPackage({ credential, cipherSuite });
+  const { publicPackage, privatePackage } = await generateKeyPackage({
+    credential,
+    cipherSuite,
+    ...(lifetime ? { lifetime } : {}),
+  });
   const wireBytes = encode(mlsMessageEncoder, {
     keyPackage: publicPackage,
     wireformat: wireformats.mls_key_package,
@@ -245,6 +278,86 @@ export async function addMembers(sessionState, theirKeyPackagesWireBytesArray) {
     };
   } finally {
     // SM-1
+    commitResult?.consumed.forEach(zeroOutUint8Array);
+  }
+}
+
+// Мультиустройство (FEATURE-SPECS/MULTIDEVICE.md, вариант A). Листья дерева группы с
+// разобранным credential ("pubkey:deviceId"). Индекс листа = индекс узла / 2 (RFC 9420,
+// массивное представление дерева: листья на чётных позициях, родительские узлы на нечётных).
+const LEAF_NODE_TYPE = 1;
+const textDecoder = new TextDecoder();
+
+export function listMemberDevices(sessionState) {
+  const out = [];
+  const tree = sessionState?.ratchetTree ?? [];
+  for (let i = 0; i < tree.length; i += 2) {
+    const node = tree[i];
+    if (!node || node.nodeType !== LEAF_NODE_TYPE || !node.leaf) continue;
+    const identity = node.leaf.credential?.identity;
+    if (!(identity instanceof Uint8Array)) continue;
+    const match = CREDENTIAL_IDENTITY_RE.exec(textDecoder.decode(identity));
+    if (!match) continue;
+    out.push({ leafIndex: i / 2, pubkey: match[1], deviceId: match[2], signaturePublicKey: node.leaf.signaturePublicKey });
+  }
+  return out;
+}
+
+export function ownLeafIndex(sessionState) {
+  const idx = sessionState?.privatePath?.leafIndex;
+  return typeof idx === "number" ? idx : Number(idx);
+}
+
+// deviceId из credential KeyPackage ("pubkey:deviceId") — нужен там, где пакет уже лежит
+// в базе, а отдельного поля deviceId нет (собственный ownKeyPackage).
+export function keyPackageDeviceId(wireBytes) {
+  try {
+    const identity = decodeKeyPackage(wireBytes).leafNode.credential.identity;
+    const match = CREDENTIAL_IDENTITY_RE.exec(textDecoder.decode(identity));
+    return match ? match[2] : null;
+  } catch {
+    return null;
+  }
+}
+
+export function keyPackageSignatureKey(wireBytes) {
+  try {
+    return decodeKeyPackage(wireBytes).leafNode.signaturePublicKey;
+  } catch {
+    return null;
+  }
+}
+
+// Remove(старых листьев) + Add(новых пакетов) ОДНИМ commit'ом. ts-mls отказывается
+// добавлять identity, которая уже есть в группе ("уже участник") — поэтому устройство,
+// потерявшее своё MLS-состояние (новый браузерный профиль с тем же deviceId), нельзя
+// просто добавить заново: сначала нужно убрать его мёртвый лист. Атомарно — чтобы между
+// Remove и Add не было эпохи, в которой устройство уже выкинуто, но ещё не добавлено.
+export async function commitMembershipChange(sessionState, { addKeyPackages = [], removeLeafIndices = [] }) {
+  if (addKeyPackages.length === 0 && removeLeafIndices.length === 0) {
+    throw new Error("mls-session: commitMembershipChange без изменений");
+  }
+  const own = ownLeafIndex(sessionState);
+  if (removeLeafIndices.some((i) => i === own)) {
+    throw new Error("mls-session: нельзя удалить собственный лист");
+  }
+  const context = await getContext();
+  const proposals = [
+    ...removeLeafIndices.map((removed) => ({ proposalType: defaultProposalTypes.remove, remove: { removed } })),
+    ...addKeyPackages.map((wireBytes) => ({ proposalType: defaultProposalTypes.add, add: { keyPackage: decodeKeyPackage(wireBytes) } })),
+  ];
+  let commitResult;
+  try {
+    commitResult = await createCommit({ context, state: sessionState, extraProposals: proposals, ratchetTreeExtension: true });
+    if (addKeyPackages.length > 0 && !commitResult.welcome) {
+      throw new Error("mls-session: commit не произвёл welcome для новых участников");
+    }
+    return {
+      newSessionState: commitResult.newState,
+      welcomeWireBytes: commitResult.welcome ? encode(mlsMessageEncoder, commitResult.welcome) : null,
+      commitWireBytes: encode(mlsMessageEncoder, commitResult.commit),
+    };
+  } finally {
     commitResult?.consumed.forEach(zeroOutUint8Array);
   }
 }

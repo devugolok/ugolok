@@ -2,8 +2,9 @@
 // kind-событие НЕ кладётся — этого слоя достаточно для стартового экрана
 // и звонков с этого устройства.
 import { BUILD_DEFAULT_RELAYS, getBuildBlossomServers, BUILD_DEFAULT_ICE_SERVERS } from '../../config.js';
-import { getRuntimeConfig } from './runtime-config.js';
+import { getRuntimeConfig, ensureRuntimeConfig } from './runtime-config.js';
 import { logWarn } from '../../core/diag/boot-log.js';
+import { sign } from '../../core/crypto/sign.js';
 
 export const BOOTSTRAP_ENDPOINTS_KEY = 'ugolok.bootstrapEndpoints.v1';
 
@@ -239,6 +240,64 @@ export function resetBootstrapEndpoints(storage) {
 			// ignore
 		}
 	}
+	clearCustomServer(storage);
+}
+
+// «Другой сервер» со стартового экрана: человек ввёл ОДИН адрес, клиент взял с него
+// config.json и применил набор целиком (relay, Blossom, ICE пишутся в
+// bootstrapEndpoints). Здесь хранится остальное, что в тот набор не входит: откуда взяли
+// и адрес выдачи TURN-кредов. Раз выбран свой сервер, TURN-кредов официального сервера
+// на нём быть не должно (они выданы под другой домен) — поэтому без своего адреса
+// звонки идут как есть, без выдачи кредов (не-configured).
+export const CUSTOM_SERVER_KEY = 'ugolok.customServer.v1';
+
+export function readCustomServer(storage) {
+	const store = getStorage(storage);
+	if (!store) return null;
+	try {
+		const raw = store.getItem(CUSTOM_SERVER_KEY);
+		if (!raw) return null;
+		const parsed = JSON.parse(raw);
+		if (!parsed || typeof parsed.origin !== 'string' || !parsed.origin) return null;
+		return {
+			origin: parsed.origin,
+			name: typeof parsed.name === 'string' ? parsed.name : '',
+			turnCredentialsUrl: typeof parsed.turnCredentialsUrl === 'string' ? parsed.turnCredentialsUrl : '',
+		};
+	} catch {
+		return null;
+	}
+}
+
+export function writeCustomServer({ origin, name = '', turnCredentialsUrl = '' }, storage) {
+	const store = getStorage(storage);
+	const value = { origin, name, turnCredentialsUrl };
+	if (store) {
+		try {
+			store.setItem(CUSTOM_SERVER_KEY, JSON.stringify(value));
+		} catch {
+			// quota / private mode
+		}
+	}
+	return value;
+}
+
+export function clearCustomServer(storage) {
+	const store = getStorage(storage);
+	if (!store) return;
+	try {
+		store.removeItem(CUSTOM_SERVER_KEY);
+	} catch {
+		// ignore
+	}
+}
+
+// Адрес выдачи TURN-кредов с учётом выбранного «другого сервера». Выбран свой —
+// только его адрес (или пусто), иначе — config.json этого сайта.
+export function effectiveTurnCredentialsUrl(storage) {
+	const custom = readCustomServer(storage);
+	if (custom) return custom.turnCredentialsUrl;
+	return getRuntimeConfig().turnCredentialsUrl ?? '';
 }
 
 // Этап 6 (TZ-cicd-hardening) — временные TURN-креды с officiального
@@ -246,7 +305,7 @@ export function resetBootstrapEndpoints(storage) {
 // Кэш в памяти до expiry-60с — вкладка живёт часами, повторный fetch на
 // КАЖДЫЙ звонок не нужен, пока креды ещё не протухли.
 let cachedTurnCreds = null; // { iceServers, expiryMs } | null
-let lastTurnStatus = "not-configured"; // "ok" | "unavailable" | "not-configured"
+let lastTurnStatus = "not-configured"; // "ok" | "unavailable" | "not-configured" | "no-key"
 let turnFailedUntilMs = 0;
 const TURN_NEGATIVE_CACHE_MS = 45000;
 const TURN_FETCH_TIMEOUT_MS = 3000;
@@ -282,6 +341,60 @@ export function isTurnCredsStale(now = Date.now(), thresholdFraction = 0.5) {
 // Возвращает массив RTCIceServer (только TURN-записи, по одной на uri) или
 // null при любой ошибке (сеть/таймаут/битый ответ/эндпоинт не настроен) —
 // вызывающая сторона (resolveCallIceServers) отвечает за откат на STUN-only.
+let turnAuthKey = null;
+
+const turnAuthKeyListeners = new Set();
+
+// Ключ сеанса. Без него эндпоинт учёток TURN отвечает 401 (NIP-98), поэтому
+// без ключа запрос не уходит вовсе (fetchTurnCredentials). Ключ появляется
+// только в конце connect() (transport.js → configureCallRuntime), а панель
+// статуса сервисов монтируется раньше — она подписывается и перепроверяет
+// TURN сразу, как ключ пришёл (onTurnAuthKeyChange).
+export function setTurnAuthKey(key) {
+	const next = key || null;
+	const changed = next !== turnAuthKey;
+	turnAuthKey = next;
+	resetTurnCredentialsCache();
+	if (!changed) return;
+	for (const fn of turnAuthKeyListeners) {
+		try {
+			fn(!!next);
+		} catch {
+			// подписчик не должен ломать вход
+		}
+	}
+}
+
+export function hasTurnAuthKey() {
+	return !!turnAuthKey;
+}
+
+export function onTurnAuthKeyChange(fn) {
+	turnAuthKeyListeners.add(fn);
+	return () => turnAuthKeyListeners.delete(fn);
+}
+
+function turnAuthHeader(url, privateKey) {
+	const event = sign({
+		kind: 27235,
+		created_at: Math.floor(Date.now() / 1000),
+		content: "",
+		tags: [["u", url], ["method", "GET"]],
+	}, privateKey);
+	const json = JSON.stringify(event);
+	const base64 = typeof btoa === "undefined" ? Buffer.from(json, "utf8").toString("base64") : btoa(json);
+	return "Nostr " + base64;
+}
+
+function absoluteRequestUrl(url) {
+	try {
+		const base = typeof location !== "undefined" ? location.href : undefined;
+		return new URL(url, base).href;
+	} catch {
+		return url;
+	}
+}
+
 export async function fetchTurnCredentials(url, options = {}) {
 	const now = options.now ?? Date.now();
 	if (cachedTurnCreds && now < cachedTurnCreds.expiryMs) {
@@ -290,13 +403,20 @@ export async function fetchTurnCredentials(url, options = {}) {
 	if (now < turnFailedUntilMs) return null;
 	const fetchImpl = options.fetchImpl ?? globalThis.fetch;
 	if (!url || typeof fetchImpl !== 'function') return null;
+	// Без ключа сервер всё равно ответит 401: не бьём сеть и не ставим
+	// отрицательный кэш — иначе ранняя проба (до конца входа) запирала бы
+	// TURN на 45с уже после того, как ключ появился.
+	const privateKey = options.privateKey ?? turnAuthKey;
+	if (!privateKey) return null;
 	const timeoutMs = options.timeoutMs ?? TURN_FETCH_TIMEOUT_MS;
 	let timer;
 	const timeout = new Promise((_, reject) => {
 		timer = setTimeout(() => reject(new Error('fetchTurnCredentials: таймаут')), timeoutMs);
 	});
 	try {
-		const res = await Promise.race([fetchImpl(url, { cache: 'no-store' }), timeout]);
+		const signedUrl = absoluteRequestUrl(url);
+		const headers = { Authorization: turnAuthHeader(signedUrl, privateKey) };
+		const res = await Promise.race([fetchImpl(url, { cache: 'no-store', headers }), timeout]);
 		if (!res || !res.ok) {
 			turnFailedUntilMs = now + TURN_NEGATIVE_CACHE_MS;
 			return null;
@@ -359,9 +479,13 @@ export function iceServersFromResolved(resolved) {
 export async function resolveCallIceServers(options = {}) {
 	const started = typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
 	const took = () => Math.round((typeof performance !== "undefined" && performance.now ? performance.now() : Date.now()) - started);
+	// Звонок/комната может начаться раньше, чем кто-то загрузил config.json
+	// (гость по ссылке-приглашению — мимо главной) — без него не узнать
+	// turnCredentialsUrl, и TURN ушёл бы без кредов. Один раз, дальше из кэша.
+	if (!effectiveTurnCredentialsUrl() && !readCustomServer()) await ensureRuntimeConfig(options.configLoad);
 	const boot = readBootstrapEndpoints();
 	const baseIce = boot.iceServers.length ? boot.iceServers : BUILD_DEFAULT_ICE_SERVERS;
-	const turnCredentialsUrl = getRuntimeConfig().turnCredentialsUrl;
+	const turnCredentialsUrl = effectiveTurnCredentialsUrl();
 	if (!turnCredentialsUrl) {
 		lastTurnStatus = "not-configured";
 		return { iceServers: baseIce, turn: "not-configured", urlCount: baseIce.length, tookMs: took() };
@@ -369,13 +493,25 @@ export async function resolveCallIceServers(options = {}) {
 	// TZ-recovery-policy.md §2.3 — вызывается media-controller.js's doIceRestart
 	// перед КАЖДОЙ попыткой рестарта: если больше половины TTL уже прошло,
 	// сбросить кэш и запросить свежие креды, а не ждать полного истечения.
-	if (options.refreshIfStale && isTurnCredsStale(options.now)) {
+	// Пустой сбор ICE: кэш «креды ещё живы» или отрицательный кэш 45 с
+	// оставляли бы вторую попытку с тем же ответом. forceRefresh бьёт оба.
+	if (options.forceRefresh) {
+		cachedTurnCreds = null;
+		turnFailedUntilMs = 0;
+	} else if (options.refreshIfStale && isTurnCredsStale(options.now)) {
 		resetTurnCredentialsCache();
+	}
+	if (!(options.privateKey ?? turnAuthKey) && !(cachedTurnCreds && (options.now ?? Date.now()) < cachedTurnCreds.expiryMs)) {
+		// До входа/разблокировки: TURN не «сломан», а ещё не может быть
+		// запрошен. Звонить в этот момент всё равно нечем — STUN-only.
+		lastTurnStatus = "no-key";
+		const iceServers = stripIceCredentials(baseIce);
+		return { iceServers, turn: "no-key", urlCount: iceServers.length, tookMs: took() };
 	}
 	const turnServers = await fetchTurnCredentials(turnCredentialsUrl, options);
 	if (!turnServers) {
 		lastTurnStatus = "unavailable";
-		logWarn('TURN: креды недоступны, только STUN');
+		logWarn('TURN: креды недоступны, только STUN', { key: 'bootLog.turnNoCreds' });
 		const iceServers = stripIceCredentials(baseIce);
 		return { iceServers, turn: "unavailable", urlCount: iceServers.length, tookMs: took() };
 	}

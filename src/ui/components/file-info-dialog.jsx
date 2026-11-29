@@ -1,9 +1,14 @@
 import { useEffect, useState } from "preact/hooks";
 import { acquireMediaUrl, mediaElementSrc } from "../../domain/media/adapters/media-url.js";
 import { formatFileSize } from "./attachment-view.jsx";
-import { t, errorMessage } from "../signals/i18n.js";
+import { t, errorMessage, isBlobGone, currentLocale } from "../signals/i18n.js";
+import { markBlobGone, uploadedAtByHash } from "../signals/uploads.js";
+import { formatFullDate } from "../format-until.js";
+import { entryAddedAt, entryModifiedAt } from "../file-dates.js";
 import FileKindIcon, { fileIconModifier } from "./file-kind-icon.jsx";
 import IconCross from "../icons/cross.jsx";
+import IconDownload from "../icons/download.jsx";
+import { downloadMediaRef } from "../download-media.js";
 import { uploadTarget } from "../../domain/files/servers.js";
 
 
@@ -26,6 +31,23 @@ function typeLabel(mime) {
 export default function FileInfoDialog({ entry, mediaRef, onClose }) {
 	const [src, setSrc] = useState(null);
 	const [error, setError] = useState("");
+	const [downloading, setDownloading] = useState(false);
+
+	async function handleDownload() {
+		if (downloading || !mediaRef) return;
+		setDownloading(true);
+		setError("");
+		try {
+			await downloadMediaRef(mediaRef);
+		} catch (err) {
+			if (isBlobGone(err) && entry?.blob) {
+				markBlobGone(entry.blob);
+				setError(t("files.goneHidden", { name: entry.displayName || mediaRef?.name || "" }));
+			} else setError(errorMessage(err));
+		} finally {
+			setDownloading(false);
+		}
+	}
 
 	useEffect(() => {
 		function onKey(e) {
@@ -45,7 +67,12 @@ export default function FileInfoDialog({ entry, mediaRef, onClose }) {
 				if (!cancelled) setSrc(mediaElementSrc(handle));
 			})
 			.catch((err) => {
-				if (!cancelled) setError(errorMessage(err));
+				if (cancelled) return;
+				// Байтов на сервере нет — файл убирается из «Файлов» (markBlobGone).
+				if (isBlobGone(err) && entry?.blob) {
+					markBlobGone(entry.blob);
+					setError(t("files.goneHidden", { name: entry.displayName || mediaRef?.name || "" }));
+				} else setError(errorMessage(err));
 			});
 		return () => {
 			cancelled = true;
@@ -55,6 +82,11 @@ export default function FileInfoDialog({ entry, mediaRef, onClose }) {
 	const name = entry?.displayName || mediaRef?.name || "";
 	const mime = entry?.mime || mediaRef?.mime;
 	const size = mediaRef?.size;
+	// «Добавлен» — когда попал в Уголок; «Изменён (оригинал)» — File.lastModified при загрузке.
+	const addedMs = entryAddedAt(entry, uploadedAtByHash.value);
+	const modifiedMs = entryModifiedAt(entry);
+	const addedAt = addedMs !== null ? formatFullDate(addedMs, currentLocale.value) : "";
+	const modifiedAt = modifiedMs !== null ? formatFullDate(modifiedMs, currentLocale.value) : "";
 
 	return (
 		<div
@@ -62,28 +94,9 @@ export default function FileInfoDialog({ entry, mediaRef, onClose }) {
 			aria-modal="true"
 			aria-label={t("files.fileInfoTitle")}
 			onClick={onClose}
-			style={{
-				position: "fixed",
-				inset: 0,
-				background: "rgba(0, 0, 0, 0.5)",
-				display: "flex",
-				alignItems: "center",
-				justifyContent: "center",
-				zIndex: 1000,
-				padding: "var(--space-m)",
-			}}
+			class="modal-backdrop"
 		>
-			<div
-				onClick={(e) => e.stopPropagation()}
-				class="stack"
-				style={{
-					background: "var(--surface, canvas)",
-					borderRadius: "var(--radius)",
-					padding: "var(--space-m)",
-					maxWidth: "24rem",
-					width: "100%",
-				}}
-			>
+			<div onClick={(e) => e.stopPropagation()} class="modal-card">
 				<div class="row" style={{ "--align": "center", "--gap": "var(--space-s)" }}>
 					<h2 class="grow">{t("files.fileInfoTitle")}</h2>
 					<button type="button" class="icon-btn" onClick={onClose} aria-label={t("files.fileInfoCloseAria")}>
@@ -98,6 +111,8 @@ export default function FileInfoDialog({ entry, mediaRef, onClose }) {
 							{typeLabel(mime)}
 							{size != null ? ` · ${formatFileSize(size)}` : ""}
 						</small>
+						{addedAt && <small class="file-row-status">{t("files.addedAt", { date: addedAt })}</small>}
+						{modifiedAt && <small class="file-row-status">{t("files.modifiedOriginalAt", { date: modifiedAt })}</small>}
 					</div>
 				</div>
 				{error && (
@@ -106,9 +121,9 @@ export default function FileInfoDialog({ entry, mediaRef, onClose }) {
 					</p>
 				)}
 				{src ? (
-					<a href={src} download={name}>
-						{t("attachment.download")}
-					</a>
+					<button type="button" class="btn btn--secondary" onClick={handleDownload} disabled={downloading} aria-busy={downloading ? "true" : undefined}>
+						<IconDownload aria-hidden="true" /> {downloading ? t("attachment.downloading") : t("attachment.download")}
+					</button>
 				) : (
 					!error && <p>{t("common.loading")}</p>
 				)}

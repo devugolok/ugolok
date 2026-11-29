@@ -49,10 +49,10 @@ export default function ModerationActions({ viewerPubkey, viewerPrivKey, channel
 
 	return (
 		<>
-			<button type="button" onClick={handleReport}>
+			<button class="btn btn--secondary" type="button" onClick={handleReport}>
 				<IconFlag /> {t("moderation.reportButton")}
 			</button>
-			<button type="button" class="btn--ghost btn--warn" onClick={handleIgnore}>
+			<button type="button" class="btn btn--secondary" onClick={handleIgnore}>
 				<IconLockClosed /> {t("moderation.ignoreButton")}
 			</button>
 		</>

@@ -28,8 +28,29 @@ class UgolokPushPlugin : Plugin() {
 
     companion object {
         const val EXTRA_ROUTE = "ugolok_push_route"
+        const val EXTRA_ACCOUNT_ID = "ugolok_push_account"
         const val ROUTE_MESSAGE = "message"
         const val ROUTE_CALL = "call"
+
+        @JvmStatic
+        var openedForCall: Boolean = false
+
+        @Volatile
+        private var instance: UgolokPushPlugin? = null
+
+        @JvmStatic
+        fun live(): UgolokPushPlugin? = instance
+
+        @JvmStatic
+        fun clearOpenedForCall() {
+            openedForCall = false
+        }
+
+        @Volatile
+        private var pendingRoute: String? = null
+
+        @Volatile
+        private var pendingAccountId: String? = null
 
         private const val PREFS = "ugolok_push_prefs"
         private const val PREF_ENABLED = "enabled"
@@ -42,10 +63,30 @@ class UgolokPushPlugin : Plugin() {
 
     override fun load() {
         super.load()
+        instance = this
         // Холодный старт по нажатию на push-уведомление (П3.6: если процесс был
         // завершён ОС, это первый и единственный шанс узнать route — Activity
         // ещё не существовала, чтобы поймать onNewIntent).
         consumeRouteFromIntent(activity?.intent)
+        CallAcceptGate.flushPendingEvents()
+    }
+
+    override fun handleOnDestroy() {
+        if (instance === this) instance = null
+        super.handleOnDestroy()
+    }
+
+    fun deliverCallAccept(accountId: String) {
+        val data = JSObject()
+        data.put("accountId", accountId)
+        data.put("accepted", true)
+        notifyListeners("callAccept", data, true)
+    }
+
+    fun deliverCallCommand(command: String) {
+        val data = JSObject()
+        data.put("command", command)
+        notifyListeners("callCommand", data, true)
     }
 
     override fun handleOnNewIntent(intent: Intent) {
@@ -54,11 +95,69 @@ class UgolokPushPlugin : Plugin() {
     }
 
     private fun consumeRouteFromIntent(intent: Intent?) {
-        val route = intent?.getStringExtra(EXTRA_ROUTE) ?: return
+        val route = intent?.getStringExtra(EXTRA_ROUTE)
+        openedForCall = route == ROUTE_CALL
+        if (route == null) return
+        val accountId = intent.getStringExtra(EXTRA_ACCOUNT_ID)
         intent.removeExtra(EXTRA_ROUTE) // не разослать тот же route повторно при следующем onNewIntent/resume
+        intent.removeExtra(EXTRA_ACCOUNT_ID)
+        if (route == ROUTE_CALL) {
+            // «Принять» — это callAccept и takePendingCall, не второй pushOpen.
+            return
+        }
+        pendingRoute = route
+        pendingAccountId = accountId
         val data = JSObject()
         data.put("route", route)
+        if (!accountId.isNullOrBlank()) data.put("accountId", accountId)
         notifyListeners("pushOpen", data)
+    }
+
+    // JS на стартовом экране забирает звонок, которым приложение открыли.
+    // Слушатель pushOpen к этому моменту ещё мог не существовать.
+    @PluginMethod
+    fun takePendingCall(call: PluginCall) {
+        val accountId = CallAcceptGate.takeForJs()
+        if (accountId.isNullOrBlank()) {
+            call.resolve()
+            return
+        }
+        val data = JSObject()
+        data.put("accountId", accountId)
+        data.put("accepted", true)
+        call.resolve(data)
+    }
+
+    @PluginMethod
+    fun noteSession(call: PluginCall) {
+        val unlocked = call.getBoolean("unlocked") ?: false
+        CallAcceptGate.noteSession(unlocked, context)
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun notifyCallUi(call: PluginCall) {
+        val phase = call.getString("phase") ?: ""
+        val title = (call.getString("title") ?: "").take(80)
+        CallAcceptGate.applyJsPhase(phase, title)
+        if (phase.isNotBlank()) PushChainLog.append(context, "call-ui $phase")
+        call.resolve()
+    }
+
+    // Снять входящий, когда свой рингтон уже играет или трубку взяли.
+    // Пока звонок только будит экран, уведомление остаётся — это и есть звук.
+    @PluginMethod
+    fun dismissIncomingCall(call: PluginCall) {
+        UgolokPushService.cancelIncomingCallNotification(context)
+        call.resolve()
+    }
+
+    // Журнал решений пуша для Диагностики. Топиков и текста там нет.
+    @PluginMethod
+    fun readChainLog(call: PluginCall) {
+        val result = JSObject()
+        result.put("text", PushChainLog.read(context))
+        call.resolve(result)
     }
 
     @PluginMethod

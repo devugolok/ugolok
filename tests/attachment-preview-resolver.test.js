@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { uploadMessageAttachment } from "../src/domain/messaging/attachments.js";
 import { resolveAttachmentPreviewUrl } from "../src/domain/media/attachment-preview-resolver.js";
+import { clearManifestCache } from "../src/domain/files/content.js";
 
 const ALICE_PRIV = new Uint8Array(32).fill(1);
 const SERVER_URL = "https://blossom.test";
@@ -65,6 +66,7 @@ test("resolveAttachmentPreviewUrl: с previewDigest — резолвит пре�
 	assert.equal(typeof descriptor.previewDigest, "string");
 
 	fetched.length = 0; // сбрасываем — интересует только то, что запросил РЕЗОЛВЕР, не заливка
+	clearManifestCache(); // резолвит получатель: манифестов, запомненных при заливке, у него нет
 	const url = await resolveAttachmentPreviewUrl(descriptor, { serverUrl: SERVER_URL, fetchImpl });
 
 	assert.equal(typeof url, "string");

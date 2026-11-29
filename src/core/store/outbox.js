@@ -54,17 +54,42 @@ export async function listPending(dbKey) {
   return own.filter((r) => (r.nextAttemptAt ?? 0) <= now);
 }
 
-export async function markSent(seq) {
+// Один писатель на записи в БД: два markFailed читали один retryCount и оба
+// писали +1. Сеть (drain и publishDurably) лок не держит, иначе markSent
+// ждёт весь проход публикации. Второй drain в это время не стартует свой
+// проход: повтор того же id на реле идемпотентен, но два прохода не нужны.
+let writer = Promise.resolve();
+
+function withOutboxWriter(fn) {
+  const run = writer.then(fn, fn);
+  writer = run.then(
+    () => {},
+    () => {},
+  );
+  return run;
+}
+
+async function markSentNow(seq) {
+  const record = await db.outbox.get(seq);
+  // Уже отправленное не переписываем: drain публикует без лока, и повторный
+  // markSent той же строки не должен двигать sentAt.
+  if (!record || record.status === "sent") return;
   await db.outbox.update(seq, { status: "sent", sentAt: Date.now() });
+}
+
+export function markSent(seq) {
+  return withOutboxWriter(() => markSentNow(seq));
 }
 
 // Возвращает { finalFailure, eventId } — finalFailure=true ТОЛЬКО когда
 // MAX_ATTEMPTS исчерпан ЭТИМ провалом (вызывающий код, drainOutboxSafely,
 // именно тогда переводит messages.status в "failed" и включает кнопку
 // "повторить" — не на каждый отдельный провал, см. AUDIT-BRIEFING §4.6).
-export async function markFailed(seq) {
+async function markFailedNow(seq) {
   const record = await db.outbox.get(seq);
-  if (!record) return { finalFailure: false };
+  // Гонка: снимок drain ещё pending, а publishDurably или чат уже пометили
+  // строку sent. Провал этой публикации не должен вернуть её в pending.
+  if (!record || record.status === "sent") return { finalFailure: false };
   const retryCount = record.retryCount + 1;
   if (retryCount >= MAX_ATTEMPTS) {
     await db.outbox.update(seq, { status: "failed", retryCount });
@@ -74,17 +99,24 @@ export async function markFailed(seq) {
   return { finalFailure: false, eventId: record.eventId };
 }
 
-export async function drain(publishFn, dbKey) {
-  await purgeSent().catch(() => {});
-  let records = await listPending(dbKey);
+export function markFailed(seq) {
+  return withOutboxWriter(() => markFailedNow(seq));
+}
+
+async function drainNow(publishFn, dbKey) {
+  const records = await withOutboxWriter(async () => {
+    await purgeSent().catch(() => {});
+    return listPending(dbKey);
+  });
   let sentCount = 0;
   let failedCount = 0; // ОКОНЧАТЕЛЬНЫЕ провалы (MAX_ATTEMPTS исчерпан) в этом проходе — не единичные неудачи
   const finallyFailedEventIds = [];
 
-  for (let record of records) {
+  for (const record of records) {
     // publishFn может бросить (сетевой сбой посреди batch), не только
     // вернуть {ok:false} — drain не должен останавливаться из-за одной
     // упавшей записи, иначе все записи ПОСЛЕ неё зависнут в pending навсегда.
+    // Публикация вне лока: markSent/markFailed берут его только на запись.
     let ok = false;
     try {
       ok = (await publishFn(record)).ok;
@@ -106,6 +138,20 @@ export async function drain(publishFn, dbKey) {
   return { sentCount, failedCount, finallyFailedEventIds };
 }
 
+let drainJob = null;
+
+export function drain(publishFn, dbKey) {
+  if (drainJob) {
+    return drainJob.then(() => ({ sentCount: 0, failedCount: 0, finallyFailedEventIds: [] }));
+  }
+  let job;
+  job = drainNow(publishFn, dbKey).finally(() => {
+    if (drainJob === job) drainJob = null;
+  });
+  drainJob = job;
+  return job;
+}
+
 // AUDIT-EGOROD A2/D2. Публикация «с гарантией повтора» для событий, которые не
 // чат-сообщения (журнал файлов, настройки): раньше они уходили «выстрелил и
 // забыл» — закрытая вкладка, обрыв связи или отказ relay терял правку для ВСЕХ
@@ -116,10 +162,10 @@ export async function drain(publishFn, dbKey) {
 // подписанный event → тот же id: relay-повторы безопасны (идемпотентно).
 // Возвращает результат publish ({ok, ...}); исключение сети превращается в {ok:false}.
 export async function publishDurably(event, publish, dbKey) {
-  const seq = await enqueue(event, dbKey);
+  const seq = await withOutboxWriter(() => enqueue(event, dbKey));
   try {
     const result = await publish(event);
-    if (result?.ok) await markSent(seq);
+    if (result?.ok) await withOutboxWriter(() => markSentNow(seq));
     return result;
   } catch (e) {
     return { ok: false, reason: e?.message ?? String(e) };

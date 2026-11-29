@@ -291,6 +291,11 @@ test("АДВЕРСАРНО (73.6): два конкурентных syncDeviceMem
 	);
 	assert.equal(byBob.text, "после гонки", "Боб расшифровывает сообщение ПОСЛЕ гонки — эпоха не расходится");
 
+	// A2 — другое устройство и другая база. sendMessage уже положил строку A1
+	// в общую тестовую таблицу; на настоящем A2 её нет. Иначе приём принимает
+	// событие за эхо своего kind 445 и не расшифровывает.
+	await db.table("messages").where("id").equals(liveEvent.id).filter((row) => row.ownerPubkey === ALICE_PUB).delete();
+
 	const { result: bySibling } = await asRowResult(ALICE_PUB, BOB_PUB, groupIdHex, serializeState(siblingState), () =>
 		receiveGroupMessageEvent(ALICE_PUB, ALICE_PRIV, DB_KEY, liveEvent, async () => ({ ok: true })),
 	);

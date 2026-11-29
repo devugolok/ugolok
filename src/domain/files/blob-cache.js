@@ -14,8 +14,42 @@ export function getFilesBlobsOwner() {
 	return ownerPubkey;
 }
 
+// Отправитель только что залил файл — его шифротекст уже в руках. Раньше
+// собственный пузырь отправителя тут же качал всё обратно (замер 2026-10-21:
+// 11,5 МБ видео за 3,6 с сразу после отправки, плюс картинка и голосовое).
+// seedCipherChunks кладёт чанки в тот же постоянный кэш, что и чтение с
+// Blossom; чтение, пришедшее во время записи, ждёт её (pendingSeeds), а не
+// уходит в сеть. Файлы крупнее SEED_MAX_BYTES не кладутся: вытеснили бы кэш.
+export const SEED_MAX_BYTES = 64 * 1024 * 1024;
+const pendingSeeds = new Map(); // digest -> Promise
+
+// parts — шифротекст по чанкам, по порядку: Blob или Uint8Array.
+export function seedCipherChunks(digest, parts) {
+	if (!ownerPubkey || !digest || !Array.isArray(parts) || parts.length === 0) return Promise.resolve(false);
+	const total = parts.reduce((sum, part) => sum + (part?.size ?? part?.length ?? 0), 0);
+	if (total > SEED_MAX_BYTES) return Promise.resolve(false);
+	const owner = ownerPubkey;
+	const promise = (async () => {
+		for (let i = 0; i < parts.length; i++) {
+			const part = parts[i];
+			const bytes = part instanceof Uint8Array ? part : new Uint8Array(await part.arrayBuffer());
+			if (ownerPubkey !== owner) return false; // вышли из аккаунта посреди записи
+			await putCachedCipherChunk(digest, i, bytes);
+		}
+		return true;
+	})()
+		.catch(() => false)
+		.finally(() => {
+			if (pendingSeeds.get(digest) === promise) pendingSeeds.delete(digest);
+		});
+	pendingSeeds.set(digest, promise);
+	return promise;
+}
+
 export async function getCachedCipherChunk(digest, chunkIndex) {
 	if (!ownerPubkey) return undefined;
+	const pending = pendingSeeds.get(digest);
+	if (pending) await pending;
 	const row = await db.table("files_blobs").get([ownerPubkey, digest, chunkIndex]);
 	if (!row) return undefined;
 	db.table("files_blobs").update([ownerPubkey, digest, chunkIndex], { lastAccess: Date.now() }).catch(() => {});

@@ -3,10 +3,8 @@ import { sendContactRequestAction } from "../signals/contacts.js";
 import IconPersonAdd from "../icons/person-add.jsx";
 import { t, errorMessage } from "../signals/i18n.js";
 
-// Вынесена из contacts.jsx (экран "Контакты") — та же форма теперь нужна
-// ВТОРЫМ местом (модальное окно "Добавить контакт", см. add-contact-modal.jsx,
-// вызывается из сайдбара). Одна точка правды для busy/error-логики и разметки,
-// не два независимых копипаста, которые разъедутся при следующей правке.
+// Форма заявки в контакты (экран "Контакты"). Раньше была ещё и модальным
+// окном из меню — пункт убран: меню ведёт на экраны, не открывает окна.
 //
 // Пользователь — кнопка "Добавить" переименована в "Отправить запрос":
 // нажатие не добавляет контакт немедленно, только отправляет заявку (её ещё
@@ -55,7 +53,7 @@ export default function AddContactForm({ autoFocus, onSent }) {
 			<label class="contact-add-label" for={inputId}>
 				{t("contacts.addContactHeading")}
 			</label>
-			<form class="row contacts-add-form" style={{ "--gap": "0", "--align": "stretch" }} onSubmit={handleAddContact}>
+			<form class="row contacts-add-form" style={{ "--align": "stretch" }} onSubmit={handleAddContact}>
 				<div class="row grow contact-add-field" style={{ "--gap": "var(--space-2xs)", "--align": "center" }}>
 					<IconPersonAdd aria-hidden="true" />
 					<input
@@ -67,7 +65,7 @@ export default function AddContactForm({ autoFocus, onSent }) {
 						onInput={(e) => setNpubInput(e.currentTarget.value)}
 					/>
 				</div>
-				<button type="submit" disabled={busy}>
+				<button class="btn btn--primary" type="submit" disabled={busy}>
 					{t("contacts.sendRequestButton")}
 				</button>
 			</form>

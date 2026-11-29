@@ -26,13 +26,11 @@ function convertInline(nodes, marks) {
 				result.push(...convertInline(node.children, marks.concat([schema.marks.link.create({ href: node.url })])));
 				break;
 			case "break":
-				result.push(schema.text(" ", marks));
+				result.push(schema.nodes.hard_break.create(null, null, marks));
 				break;
-			case "image": {
-				const alt = node.alt || "";
-				if (alt) result.push(schema.text(alt, marks));
+			case "image":
+				result.push(schema.nodes.image.create({ src: node.url ?? "", alt: node.alt || "", title: node.title ?? null }, null, marks));
 				break;
-			}
 			default: {
 				const fallback = textFallback(node);
 				if (fallback) result.push(schema.text(fallback, marks));

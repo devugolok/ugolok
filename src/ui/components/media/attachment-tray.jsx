@@ -1,5 +1,5 @@
 import QuotaNotice from "../quota-notice.jsx";
-import { useEffect, useMemo } from "preact/hooks";
+import { useEffect, useMemo, useRef } from "preact/hooks";
 import { t } from "../../signals/i18n.js";
 import FileKindIcon from "../file-kind-icon.jsx";
 import IconCross from "../../icons/cross.jsx";
@@ -67,9 +67,19 @@ function TrayThumb({ item, onRemove }) {
 	);
 }
 
-export default function AttachmentTray({ items, errors, onRemove, layout = null, onLayoutChange }) {
+// Подпись — текст того же сообщения, не новое поле в протоколе: оба собеседника
+// уже хранят и показывают text рядом с вложениями. Поле стоит на экране отправки,
+// когда файл уже выбран. Раньше здесь были только миниатюры.
+export default function AttachmentTray({ items, errors, onRemove, layout = null, onLayoutChange, caption, onCaptionChange, captionMaxLength, captionRef, onCaptionKeyDown, captionDisabled = false }) {
 	const setLayout = onLayoutChange || (() => {});
 	const visuals = visualCount(items);
+	const showCaption = items.length > 0 && typeof onCaptionChange === "function";
+	const prevCount = useRef(0);
+
+	useEffect(() => {
+		if (prevCount.current === 0 && items.length > 0) captionRef?.current?.focus();
+		prevCount.current = items.length;
+	}, [items.length, captionRef]);
 
 	return (
 		<div class="attach-tray stack" style={{ "--gap": "var(--space-2xs)" }}>
@@ -99,6 +109,22 @@ export default function AttachmentTray({ items, errors, onRemove, layout = null,
 						</small>
 					))}
 				</div>
+			)}
+			{showCaption && (
+				<label class="attach-caption">
+					<span class="t-label">{t("attachment.captionLabel")}</span>
+					<textarea
+						ref={captionRef}
+						class="attach-caption__input"
+						value={caption ?? ""}
+						maxLength={captionMaxLength}
+						rows={2}
+						placeholder={t("attachment.captionPlaceholder")}
+						disabled={captionDisabled}
+						onInput={(e) => onCaptionChange(e.currentTarget.value)}
+						onKeyDown={onCaptionKeyDown}
+					/>
+				</label>
 			)}
 			<QuotaNotice />
 		</div>

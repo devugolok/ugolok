@@ -8,7 +8,11 @@ const LEVEL = { none: 0, read: 1, write: 2, own: 3 };
 const LEVEL_NAME = ["none", "read", "write", "own"];
 
 export function joinPerm(a, b) {
-	return LEVEL_NAME[Math.max(LEVEL[a], LEVEL[b])];
+	// Неизвестная строка раньше давала Math.max(undefined, …) = NaN и
+	// LEVEL_NAME[NaN] = undefined. Чужой или битый уровень — это none.
+	const ia = LEVEL[a] ?? 0;
+	const ib = LEVEL[b] ?? 0;
+	return LEVEL_NAME[Math.max(ia, ib)];
 }
 
 const ASCEND_LIMIT = 128; // тот же предел, что ops.js's targetInsideSubtree

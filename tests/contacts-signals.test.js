@@ -44,6 +44,9 @@ import { toEncryptedRow, fromEncryptedRow } from "../src/core/store/encrypted-ta
 import { GROUPS_PLAINTEXT_FIELDS, CONTACT_PROFILES_PLAINTEXT_FIELDS } from "../src/core/store/table-fields.js";
 import { sign } from "../src/core/crypto/sign.js";
 import { accumulateProfileVersions } from "../src/domain/identity/profile.js";
+import { toasts } from "../src/ui/signals/toasts.js";
+import { collectContactDiagnosticsLines, syncContactDecisionsFromRelay } from "../src/ui/signals/contacts.js";
+import { createFakeRelay, acceptAll } from "./helpers/fake-relay.js";
 
 const PRIV_KEY = new Uint8Array(32).fill(5);
 const OWNER_PUBKEY = bytesToHex(getPublicKey(PRIV_KEY));
@@ -83,8 +86,11 @@ after(() => {
 // Этап 49 — configureContactRuntime — модульный синглтон (тот же приём, что
 // configureCallRuntime, call.js), каждый тест переконфигурирует его заново со
 // СВОИМ publish (для перехвата отправленных событий).
+// Входящие заявки ждут документ решений (kind 30078) — как при входе,
+// «загружаем» его с пустого реле: EOSE без событий.
 async function setupRuntime(publish = okPublish) {
 	await configureContactRuntime({ ownerPubkey: OWNER_PUBKEY, privKey: PRIV_KEY, dbKey: DB_KEY, publish });
+	await syncContactDecisionsFromRelay(createFakeRelay().connection(), OWNER_PUBKEY, { verifyBatch: acceptAll });
 }
 
 function incomingRequestRumor(senderPriv, greeting, createdAt) {
@@ -470,6 +476,17 @@ test("refreshProfiles: пустой ответ для pubkey без кэша -> 
 	assert.equal(profiles.value[ALICE_STUB_PK], null);
 });
 
+test("refreshProfiles: подтверждённое отсутствие (null) не ходит на реле снова", async () => {
+	profiles.value = { [ALICE_STUB_PK]: null };
+	let called = false;
+	await refreshProfiles([ALICE_STUB_PK], async () => {
+		called = true;
+		return new Map();
+	});
+	assert.equal(called, false);
+	assert.equal(profiles.value[ALICE_STUB_PK], null);
+});
+
 // Этап 74 — Часть B, T5.1: LWW-гейт — старая версия (меньший createdAt, либо
 // тот же createdAt с меньшим id) не должна откатить уже закэшированную новую,
 // ни через ensureProfilesFetched (после cache-miss), ни через refreshProfiles.
@@ -481,11 +498,18 @@ test("refreshProfiles: старая версия (меньший createdAt) НЕ
 	assert.equal(profiles.value[ALICE_STUB_PK].about, "новое", "старая версия (эмуляция второго relay) не должна откатить новую");
 });
 
-test("refreshProfiles: равный createdAt, тайбрейк по id — меньший id не откатывает больший", async () => {
-	profiles.value = { [ALICE_STUB_PK]: { name: "Алиса", about: "победитель", createdAt: 1000, id: "zzz" } };
-	const fetchStub = async () => new Map([[ALICE_STUB_PK, { name: "Алиса", about: "проигравший", createdAt: 1000, id: "aaa" }]]);
+test("refreshProfiles: равный createdAt, тайбрейк NIP-01 — больший id не откатывает меньший", async () => {
+	profiles.value = { [ALICE_STUB_PK]: { name: "Алиса", about: "победитель", createdAt: 1000, id: "aaa" } };
+	const fetchStub = async () => new Map([[ALICE_STUB_PK, { name: "Алиса", about: "проигравший", createdAt: 1000, id: "zzz" }]]);
 	await refreshProfiles([ALICE_STUB_PK], fetchStub);
 	assert.equal(profiles.value[ALICE_STUB_PK].about, "победитель");
+});
+
+test("refreshProfiles: равный createdAt, меньший id вытесняет уже записанный больший", async () => {
+	profiles.value = { [ALICE_STUB_PK]: { name: "Алиса", about: "старый тайбрейк", createdAt: 1000, id: "zzz" } };
+	const fetchStub = async () => new Map([[ALICE_STUB_PK, { name: "Алиса", about: "по релею", createdAt: 1000, id: "aaa" }]]);
+	await refreshProfiles([ALICE_STUB_PK], fetchStub);
+	assert.equal(profiles.value[ALICE_STUB_PK].about, "по релею");
 });
 
 // Этап 74 — Часть B, T5.2: персист — ТОЛЬКО для реальных контактов
@@ -639,4 +663,82 @@ test("АДВЕРСАРНО: старая версия kind:0 контакта, �
 	profiles.value = {};
 	await hydrateProfilesFromCache(OWNER_PUBKEY, DB_KEY);
 	assert.equal(profiles.value[ALICE_PUBKEY].about, "новое био", "холодный старт офлайн обязан показать закэшированный (верный) профиль, не инициалы и не старую версию");
+});
+
+test("acceptContactRequestAction при недоступном relay: возвращает queued и показывает тост «отправится позже»", async () => {
+	toasts.value = [];
+	await setupRuntime(failPublish);
+	await handleIncomingContactRumor(incomingRequestRumor(BOB_PRIV, "привет", 100));
+	const res = await acceptContactRequestAction(BOB_PUBKEY);
+	assert.equal(res.state, "CONTACT");
+	assert.ok(res.queued.length >= 1);
+	assert.equal(toasts.value.length, 1, "ровно один тост на действие, не по одному на команду");
+	assert.ok(toasts.value[0].title.length > 0);
+});
+
+test("acceptContactRequestAction при живом relay: тоста нет", async () => {
+	toasts.value = [];
+	await setupRuntime(okPublish);
+	await handleIncomingContactRumor(incomingRequestRumor(BOB_PRIV, "привет", 100));
+	const res = await acceptContactRequestAction(BOB_PUBKEY);
+	assert.deepEqual(res.queued, []);
+	assert.equal(toasts.value.length, 0);
+});
+
+test("collectContactDiagnosticsLines: отношения и kind 3, без приветствия", async () => {
+	await setupRuntime(okPublish);
+	await handleIncomingContactRumor(incomingRequestRumor(BOB_PRIV, "СЕКРЕТНОЕ-ПРИВЕТСТВИЕ", 100));
+	const text = (await collectContactDiagnosticsLines(OWNER_PUBKEY, DB_KEY)).join("\n");
+	assert.match(text, /INCOMING_PENDING/);
+	assert.ok(!text.includes("СЕКРЕТНОЕ"));
+});
+
+test("collectContactDiagnosticsLines без ключа владельца не падает DataError", async () => {
+	const text = (await collectContactDiagnosticsLines(undefined, DB_KEY)).join("\n");
+	assert.match(text, /нет ключа владельца/);
+	assert.equal(text.includes("IDBKeyRange"), false);
+});
+
+// --- документ решений и закрытый kind 10000 на уровне сигналов (вход) ---
+
+test("вход: старый ОТКРЫТЫЙ kind 10000 читается и переиздаётся закрытым; повторный вход — без переиздания", async () => {
+	const relay = createFakeRelay();
+	const legacy = sign({ kind: 10000, created_at: 100, tags: [["p", BOB_PUBKEY]], content: "" }, PRIV_KEY);
+	await relay.publish(legacy);
+	await configureContactRuntime({ ownerPubkey: OWNER_PUBKEY, privKey: PRIV_KEY, dbKey: DB_KEY, publish: (e) => relay.publish(e) });
+	assert.equal(await syncContactDecisionsFromRelay(relay.connection(), OWNER_PUBKEY, { verifyBatch: acceptAll }), true);
+	assert.ok(blockedContacts.value.includes(BOB_PUBKEY));
+	const mute = relay.events.find((e) => e.kind === 10000);
+	assert.ok(mute.created_at > 100);
+	assert.deepEqual(mute.tags, [], "открытых p-тегов больше нет");
+	assert.ok(!JSON.stringify(mute).includes(BOB_PUBKEY));
+	const doc = relay.events.find((e) => e.kind === 30078);
+	assert.ok(doc, "блокировка мигрировала и в документ решений");
+
+	const before = relay.events.map((e) => e.id).sort();
+	await configureContactRuntime({ ownerPubkey: OWNER_PUBKEY, privKey: PRIV_KEY, dbKey: DB_KEY, publish: (e) => relay.publish(e) });
+	await syncContactDecisionsFromRelay(relay.connection(), OWNER_PUBKEY, { verifyBatch: acceptAll });
+	assert.deepEqual(relay.events.map((e) => e.id).sort(), before, "сошлось — ничего не переиздаётся");
+	assert.ok(blockedContacts.value.includes(BOB_PUBKEY));
+});
+
+test("вход: закрытый kind 10000, который не расшифровывается, не снимает блокировки", async () => {
+	await setupRuntime();
+	await blockContactAction(BOB_PUBKEY);
+	assert.ok(blockedContacts.value.includes(BOB_PUBKEY));
+	const broken = sign({ kind: 10000, created_at: Math.floor(Date.now() / 1000) + 100, tags: [], content: "A".repeat(200) }, PRIV_KEY);
+	await applyMuteListEvent(broken);
+	assert.ok(blockedContacts.value.includes(BOB_PUBKEY), "битый список не применён");
+});
+
+test("вход: реле не ответило — заявки держатся (без уведомления), повтор по таймеру догружает и отпускает", async () => {
+	const relay = createFakeRelay();
+	relay.offline = true;
+	await configureContactRuntime({ ownerPubkey: OWNER_PUBKEY, privKey: PRIV_KEY, dbKey: DB_KEY, publish: okPublish });
+	assert.equal(await syncContactDecisionsFromRelay(relay.connection(), OWNER_PUBKEY, { verifyBatch: acceptAll, timeoutMs: 30, retryDelayMs: 20 }), false);
+	await handleIncomingContactRumor(incomingRequestRumor(BOB_PRIV, "привет"));
+	assert.equal(incomingRequests.value.length, 0, "держится до загрузки документа");
+	relay.offline = false;
+	for (let i = 0; i < 50 && incomingRequests.value.length === 0; i++) await new Promise((r) => setTimeout(r, 20));
+	assert.equal(incomingRequests.value.length, 1, "после повтора — обработана");
 });

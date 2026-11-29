@@ -4,6 +4,8 @@
 // Второй, независимый транспортный клиент (ROOMS-SPEC §0) — собственное
 // соединение, НЕ трогает module-level connection из ui/signals/transport.js.
 import { createRelayConnection } from "../../../core/transport/relay-pool.js";
+import { connectWaitMs } from "../../../core/transport/endpoint-candidates.js";
+import { installCandidateSource } from "../../settings/endpoint-source.js";
 import { createPublisher } from "../../../core/transport/publisher.js";
 import { createSubscriber } from "../../../core/transport/subscriber.js";
 import { verify } from "../../../core/crypto/sign.js";
@@ -54,6 +56,7 @@ export async function openRoomTransport({ relayUrl, hTopic = null, hDisc = null,
 	// отклонение зависших publish() на обрыве связи не происходило бы вовсе —
 	// каждый ждал бы собственные 15с publisher.js даже после явного close()/
 	// обрыва, до которого комната уже могла быть закрыта пользователем.
+	installCandidateSource();
 	const conn = createRelayConnection(relayUrl, {
 		onStateChange: (state, prev) => {
 			if (state === "disconnected") publisher?.rejectAll("disconnected", "room-transport: связь потеряна");
@@ -62,7 +65,7 @@ export async function openRoomTransport({ relayUrl, hTopic = null, hDisc = null,
 		onTrace,
 	});
 	conn.connect();
-	await waitForConnState(conn, (s) => s === "connected", 8000);
+	await waitForConnState(conn, (s) => s === "connected", connectWaitMs(relayUrl));
 
 	publisher = createPublisher(conn);
 

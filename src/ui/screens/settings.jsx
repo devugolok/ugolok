@@ -20,14 +20,16 @@ import { requestNotificationPermission, NOTIFICATION_LEVELS } from "../../domain
 import { contacts, refreshContacts } from "../signals/contacts.js";
 import { listOwnedChannels, listSubscribedChannels } from "../../domain/content/channel.js";
 import { ContactIdentity } from "./contacts.jsx";
+import { AUTO_DOWNLOAD_MODES, DEFAULT_AUTO_DOWNLOAD_MODE, setAutoDownloadMode } from "../../domain/files/background-download.js";
 import { DEFAULT_CUSTOM_PALETTE, applyCustomPalette } from "../theme/palette-apply.js";
-import { nudgeHueOutOfForbiddenZones } from "../theme/palette-generator.js";
+import { COFFEE_PALETTE } from "../theme/palette-presets.js";
 import { SCALE_OPTIONS, applyUiScale } from "../theme/ui-scale.js";
 import { applyThemeMode } from "../theme/theme-mode.js";
 import { SUPPORTED_LOCALES, setLocale, t, errorMessage } from "../signals/i18n.js";
 import { isPerfTraceEnabled, getPerfLog, readControllerCounters } from "../../domain/media/perf-trace.js";
 import { getPlatform } from "../../platform/index.js";
 import { isPushSupported, isPushEnabled, enablePushForAccount, disablePushEverywhere } from "../../domain/push/registration.js";
+import { bytesToB64, isBiometricCancel, setCallUnlockDeclined, warmCallMicrophone } from "../../domain/auth/call-unlock.js";
 import Screen from "../components/screen.jsx";
 import IconTrash from "../icons/trash.jsx";
 import IconPlus from "../icons/plus.jsx";
@@ -37,7 +39,9 @@ import IconShield from "../icons/shield.jsx";
 import IconCheckCircleFill from "../icons/check-circle-fill.jsx";
 import IconWarning from "../icons/warning.jsx";
 import StoragePanel from "../components/storage-panel.jsx";
-import { place } from "../signals/place.js";
+import WebhookPanel from "../components/webhook-panel.jsx";
+import { place, noteSavedHome, setSessionHome } from "../signals/place.js";
+import { HOME_PLACES, effectiveHomeKind, normalizeHomePlace } from "../../domain/settings/home-place.js";
 import IconPower from "../icons/power.jsx";
 import IconChevronDown from "../icons/chevron-down.jsx";
 
@@ -53,10 +57,11 @@ const LEVEL_LABEL_KEYS = {
 const DEFAULT_SENTINEL = "__default__";
 
 // Шестнадцать стартовых точек «Вида»: от тёплых (терракота, янтарь, песок) через зелёно-
-// голубые к холодным и ягодным. Все hue вне запретных зон служебных тонов (край зоны
-// допустим: 45/65/215); подписи — существующие ключи settings.palettePresets.*.
+// голубые к холодным и ягодным. Любой hue допустим: служебные тона сами отходят от
+// акцента (palette-generator.js serviceHue); подписи — ключи settings.palettePresets.*.
 // cNeutral пресет не трогает. Остальной круг — слайдер «Настроить». swatch — только кружок.
 const PALETTE_PRESETS = [
+	{ id: "coffee", hue: COFFEE_PALETTE.accentHue, cNeutral: COFFEE_PALETTE.cNeutral, swatch: "oklch(0.57 0.146 52)" },
 	{ id: "terracotta", hue: 45 },
 	{ id: "amber", hue: 55 },
 	{ id: "sand", hue: 65 },
@@ -85,7 +90,7 @@ function PaletteSection({ customPalette, onChange }) {
 		<div class="palette-section stack" style={{ "--gap": "var(--space-s)" }}>
 			<div class="stack" style={{ "--gap": "var(--space-3xs)" }}>
 				<p class="set-label">{t("settings.accentColorTitle")}</p>
-				<p class="set-hint">{t("settings.viewSectionHint")}</p>
+				<p class="t-hint">{t("settings.viewSectionHint")}</p>
 			</div>
 			{/* Было: пятнадцать <button>, то есть пятнадцать заливок акцентным
 			    цветом, и внутри каждой кружок нужного оттенка плюс подпись.
@@ -99,10 +104,10 @@ function PaletteSection({ customPalette, onChange }) {
 						key={p.id}
 						type="button"
 						class="swatch"
-						aria-pressed={customPalette.accentHue === p.hue}
+						aria-pressed={customPalette.accentHue === p.hue && (p.cNeutral === undefined || customPalette.cNeutral === p.cNeutral)}
 						aria-label={t(`settings.palettePresets.${p.id}`)}
 						title={t(`settings.palettePresets.${p.id}`)}
-						onClick={() => onChange({ cNeutral: customPalette.cNeutral, accentHue: p.hue })}
+						onClick={() => onChange({ cNeutral: p.cNeutral ?? customPalette.cNeutral, accentHue: p.hue })}
 					>
 						<span style={{ background: p.swatch ?? `oklch(0.6 0.12 ${p.hue})` }} />
 					</button>
@@ -198,7 +203,7 @@ function ServerListEditor({ title, urlPlaceholder, urls, activeUrl, onAdd, onRem
 
 	return (
 		<section class="stack" style={{ "--gap": "var(--space-2xs)" }} aria-labelledby={`srv-${title}`}>
-			<h3 id={`srv-${title}`} class="sect-title">
+			<h3 id={`srv-${title}`} class="t-title">
 				{title}
 			</h3>
 			{error && (
@@ -212,7 +217,7 @@ function ServerListEditor({ title, urlPlaceholder, urls, activeUrl, onAdd, onRem
 						<span class="srv__url">{url}</span>
 						{url === activeUrl && <span class="badge-on">{t("profile.server.activeLabel")}</span>}
 						{url !== activeUrl && (
-							<button type="button" class="btn--ghost" disabled={busy} onClick={() => runAction(() => onSetActive(url))}>
+							<button type="button" class="btn btn--secondary" disabled={busy} onClick={() => runAction(() => onSetActive(url))}>
 								{t("profile.server.makeActiveButton")}
 							</button>
 						)}
@@ -244,7 +249,7 @@ function ServerListEditor({ title, urlPlaceholder, urls, activeUrl, onAdd, onRem
 					value={newUrl}
 					onInput={(e) => setNewUrl(e.currentTarget.value)}
 				/>
-				<button type="submit" class="btn--ghost" disabled={busy || !newUrl.trim()}>
+				<button type="submit" class="btn btn--secondary" disabled={busy || !newUrl.trim()}>
 					<IconPlus /> {t("common.add")}
 				</button>
 			</form>
@@ -285,7 +290,7 @@ function RelayListEditor({ urls, onAdd, onRemove, onSetRole, busy }) {
 
 	return (
 		<section class="stack" style={{ "--gap": "var(--space-2xs)" }} aria-labelledby="srv-relay">
-			<h3 id="srv-relay" class="sect-title">
+			<h3 id="srv-relay" class="t-title">
 				{t("profile.relay.heading")}
 			</h3>
 			{error && (
@@ -337,7 +342,7 @@ function RelayListEditor({ urls, onAdd, onRemove, onSetRole, busy }) {
 					{t("profile.server.addLabel")}
 				</label>
 				<input id="relay-new-url" type="text" placeholder="wss://relay.example.com" value={newUrl} onInput={(e) => setNewUrl(e.currentTarget.value)} />
-				<button type="submit" class="btn--ghost" disabled={busy || !newUrl.trim()}>
+				<button type="submit" class="btn btn--secondary" disabled={busy || !newUrl.trim()}>
 					<IconPlus /> {t("common.add")}
 				</button>
 			</form>
@@ -433,7 +438,7 @@ function SelfHostedSection({ ownerPubkey, privKey, dbKey }) {
 
 	return (
 		<section class="stack" style={{ "--gap": "var(--space-2xs)" }} aria-labelledby="selfhost-heading">
-			<h3 id="selfhost-heading" class="sect-title">
+			<h3 id="selfhost-heading" class="t-title">
 				{t("profile.selfHosted.heading")}
 			</h3>
 			{error && (
@@ -460,10 +465,10 @@ function SelfHostedSection({ ownerPubkey, privKey, dbKey }) {
 						</ul>
 					)}
 					<div style={{ display: "flex", gap: "var(--space-2xs)" }}>
-						<button type="button" class="btn--ghost" disabled={busy} onClick={handleRefreshStatus}>
+						<button type="button" class="btn btn--secondary" disabled={busy} onClick={handleRefreshStatus}>
 							{t("profile.selfHosted.refreshStatusButton")}
 						</button>
-						<button type="button" class="btn--ghost btn--warn" disabled={busy} onClick={handleUnpair}>
+						<button type="button" class="btn btn--secondary" disabled={busy} onClick={handleUnpair}>
 							{t("profile.selfHosted.disconnectButton")}
 						</button>
 					</div>
@@ -483,7 +488,7 @@ function SelfHostedSection({ ownerPubkey, privKey, dbKey }) {
 						value={code}
 						onInput={(e) => setCode(e.currentTarget.value)}
 					/>
-					<button type="submit" class="btn--ghost" disabled={busy || !code.trim()}>
+					<button type="submit" class="btn btn--secondary" disabled={busy || !code.trim()}>
 						{t("profile.selfHosted.connectButton")}
 					</button>
 				</form>
@@ -549,16 +554,17 @@ function RelayBlossomSection({ ownerPubkey, privKey, dbKey }) {
 // текста инлайновым стилем, то есть элементный слой заголовка был выжжен,
 // а обратно возвращён только жир. Девять разделов выглядели одинаково;
 // это и было главной причиной ощущения "на скорую руку", а не отступы.
-function Panel({ title, hint, icon: Icon, danger, children }) {
+// flat — внутри строки настроек: панель без подложки (components/panel.css).
+function Panel({ title, hint, icon: Icon, danger, flat, children }) {
 	return (
-		<section class={`panel stack${danger ? " panel--danger" : ""}`} style={{ "--gap": "var(--space-m)" }}>
+		<section class={`panel${flat ? " panel--flat" : ""}${danger ? " panel--danger" : ""}`}>
 			{title && (
-				<div class="panel__head stack" style={{ "--gap": "var(--space-3xs)" }}>
-					<h2 class="panel__title bar" style={{ "--gap": "var(--space-2xs)", "--align": "center" }}>
+				<div class="panel__head">
+					<h2 class="panel__title">
 						{Icon && <Icon />}
 						{title}
 					</h2>
-					{hint && <p class="panel__hint">{hint}</p>}
+					{hint && <p class="panel__hint t-hint">{hint}</p>}
 				</div>
 			)}
 			{children}
@@ -606,14 +612,14 @@ function PerfLogExport() {
 		<Panel title={t("settings.perfLogTitle")} hint={t("settings.perfLogHint")}>
 			<div class="stack" style={{ "--gap": "var(--space-s)" }}>
 				<div class="row" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
-					<button type="button" class="btn--ghost rigid" onClick={handleCopy}>
+					<button type="button" class="btn btn--secondary rigid" onClick={handleCopy}>
 						{t("settings.copyPerfLogButton")}
 					</button>
-					{status === "copied" && <span class="panel__hint">{t("settings.perfLogCopied")}</span>}
+					{status === "copied" && <span class="panel__hint t-hint">{t("settings.perfLogCopied")}</span>}
 				</div>
 				{status === "manual" && (
 					<div class="stack" style={{ "--gap": "var(--space-2xs)" }}>
-						<p class="panel__hint">{t("settings.perfLogManualHint")}</p>
+						<p class="panel__hint t-hint">{t("settings.perfLogManualHint")}</p>
 						<textarea
 							readOnly
 							rows={8}
@@ -638,6 +644,7 @@ function PerfLogExport() {
 function PushBackgroundPanel() {
 	const [status, setStatus] = useState(null);
 	const [enabled, setEnabled] = useState(isPushEnabled());
+	const [callUnlock, setCallUnlock] = useState(null);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
 
@@ -654,8 +661,43 @@ function PushBackgroundPanel() {
 
 	useEffect(() => {
 		refreshStatus();
+		const id = currentUser.value?.id;
+		if (!id) return;
+		getPlatform().callVault.status(id).then(setCallUnlock).catch(() => setCallUnlock(null));
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [supported]);
+
+	async function handleCallUnlockToggle(checked) {
+		const id = currentUser.value?.id;
+		const key = privKeySig.value;
+		if (!id || !key) return;
+		setBusy(true);
+		setError("");
+		try {
+			if (checked) {
+				setCallUnlockDeclined(id, false);
+				await getPlatform().callVault.enroll({
+					accountId: id,
+					privKeyB64: bytesToB64(key),
+					title: t("settings.pushBackground.callUnlockEnrollTitle"),
+					subtitle: t("settings.pushBackground.callUnlockEnrollSubtitle"),
+					cancel: t("common.cancel"),
+				});
+				await warmCallMicrophone();
+			} else {
+				await getPlatform().callVault.clear(id);
+			}
+		} catch (err) {
+			if (!isBiometricCancel(err)) setError(t("settings.pushBackground.actionError"));
+		} finally {
+			setBusy(false);
+			try {
+				setCallUnlock(await getPlatform().callVault.status(id));
+			} catch {
+				setCallUnlock(null);
+			}
+		}
+	}
 
 	if (!supported) return null;
 
@@ -723,26 +765,36 @@ function PushBackgroundPanel() {
 	const lastConnectedLabel = status?.lastConnectedAt ? new Date(status.lastConnectedAt).toLocaleString() : t("settings.pushBackground.neverConnected");
 
 	return (
-		<Panel title={t("settings.pushBackground.title")} icon={IconShield} hint={t("settings.pushBackground.hint")}>
+		<Panel title={t("settings.pushBackground.title")} icon={IconShield} hint={t("settings.pushBackground.hint")} flat>
 			<div class="stack" style={{ "--gap": "var(--space-m)" }}>
-				<label class="set-row row" style={{ "--gap": "var(--space-2xs) var(--space-m)", "--align": "center" }}>
+				<label class="set-row">
 					<span class="set-row__text">{t("settings.pushBackground.enableLabel")}</span>
-					<input type="checkbox" class="set-row__switch" checked={enabled} disabled={busy} onChange={(e) => handleToggle(e.currentTarget.checked)} />
+					<input type="checkbox" class="toggle" checked={enabled} disabled={busy} onChange={(e) => handleToggle(e.currentTarget.checked)} />
 				</label>
+
+				{callUnlock?.available && (
+					<label class="set-row">
+						<span class="set-row__text">
+							<span>{t("settings.pushBackground.callUnlockLabel")}</span>
+							<span class="t-hint">{t("settings.pushBackground.callUnlockHint")}</span>
+						</span>
+						<input type="checkbox" class="toggle" checked={!!callUnlock.enrolled} disabled={busy} onChange={(e) => handleCallUnlockToggle(e.currentTarget.checked)} />
+					</label>
+				)}
 
 				{error && <p role="alert" class="callout callout--warn">{error}</p>}
 
 				{enabled && (
 					<div class="stack" style={{ "--gap": "var(--space-s)" }}>
-						<div class="set-list stack" style={{ "--gap": "var(--space-2xs)" }}>
+						<div class="set-list">
 							{items.map((item) => (
-								<div key={item.key} class="set-row row" style={{ "--gap": "var(--space-2xs) var(--space-m)", "--align": "center" }}>
-									<span class="set-row__text row" style={{ "--gap": "var(--space-2xs)", "--align": "center" }}>
+								<div key={item.key} class="set-row">
+									<span class="set-row__text set-row__text--inline">
 										{item.ok ? <IconCheckCircleFill aria-hidden="true" /> : <IconWarning aria-hidden="true" />}
 										{item.label}
 									</span>
 									{!item.ok && (
-										<button type="button" class="btn--ghost rigid" disabled={busy} onClick={item.fix}>
+										<button type="button" class="btn btn--secondary rigid" disabled={busy} onClick={item.fix}>
 											{t("settings.pushBackground.fixButton")}
 										</button>
 									)}
@@ -750,24 +802,20 @@ function PushBackgroundPanel() {
 							))}
 						</div>
 
-						<p class="panel__hint">
+						<p class="panel__hint t-hint">
 							{t("settings.pushBackground.lastConnectedLabel")}: {lastConnectedLabel}
 						</p>
 
 						<div class="stack" style={{ "--gap": "var(--space-2xs)" }}>
-							<h3 class="sect-title">{t("settings.pushBackground.autostartTitle")}</h3>
-							<p class="panel__hint">{t("settings.pushBackground.autostartHint")}</p>
-							<button type="button" class="btn--ghost rigid" style={{ alignSelf: "flex-start" }} disabled={busy} onClick={() => runFix(() => getPlatform().push.openAutostartSettings())}>
+							<h3 class="t-title">{t("settings.pushBackground.autostartTitle")}</h3>
+							<p class="panel__hint t-hint">{t("settings.pushBackground.autostartHint")}</p>
+							<button type="button" class="btn btn--secondary rigid" style={{ alignSelf: "flex-start" }} disabled={busy} onClick={() => runFix(() => getPlatform().push.openAutostartSettings())}>
 								{t("settings.pushBackground.openAutostartButton")}
 							</button>
 						</div>
 
-						<p class="panel__hint">{t("settings.pushBackground.privacyExplanation")}</p>
-						{/* П3.6 — известное ограничение, сознательно не исправляется (ключ не
-						    хранится вне памяти, Р5): если ОС убила процесс, по нажатию на
-						    уведомление потребуется ввести пароль заново — звонок может успеть
-						    истечь, пока это происходит. */}
-						<p class="panel__hint">{t("settings.pushBackground.unlockLimitation")}</p>
+						<p class="panel__hint t-hint">{t("settings.pushBackground.privacyExplanation")}</p>
+						<p class="panel__hint t-hint">{t("settings.pushBackground.unlockLimitation")}</p>
 					</div>
 				)}
 			</div>
@@ -780,18 +828,13 @@ function PushBackgroundPanel() {
 // space-between. Здесь она названа — и вместе с именем получает поведение
 // при нехватке ширины: у .set-row__text базис 16rem, поэтому в узком
 // контейнере контрол переносится ПОД подпись сам, без запросов к ширине.
-function SetRow({ label, hint, children }) {
+// choice — контрол-сегмент: подпись заголовком над ним (components/set-row.css).
+function SetRow({ label, hint, choice, children }) {
 	return (
-		<div class="set-row row" style={{ "--gap": "var(--space-2xs) var(--space-m)", "--align": "center" }}>
-			{/* Живой фидбег: --align — CSS custom property, наследуется. .set-row
-			    ставит --align:center для СЕБЯ (вертикальное центрирование строки),
-			    но .set-row__text — тоже .stack (читает тот же var(--align)) и
-			    наследовал center от родителя, из-за чего подпись центрировалась
-			    по горизонтали внутри своего блока вместо обычного выравнивания
-			    по левому краю. Обрываем наследование явным normal. */}
-			<div class="set-row__text stack" style={{ "--gap": "2px", "--align": "normal" }}>
+		<div class={choice ? "set-row set-row--choice" : "set-row"}>
+			<div class="set-row__text">
 				<span>{label}</span>
-				{hint && <span class="set-row__hint">{hint}</span>}
+				{hint && <span class="t-hint">{hint}</span>}
 			</div>
 			{children}
 		</div>
@@ -805,12 +848,12 @@ function SetRow({ label, hint, children }) {
 // принципе. Внутри теперь те же SetRow, а не табличная разметка.
 function Disclosure({ summary, children }) {
 	return (
-		<details class="exceptions">
-			<summary class="bar" style={{ "--gap": "var(--space-2xs)", "--align": "center" }}>
+		<details class="disclosure">
+			<summary>
 				<IconChevronDown />
 				{summary}
 			</summary>
-			<div class="exceptions__body stack" style={{ "--gap": "var(--space-s)" }}>
+			<div class="disclosure__body">
 				{children}
 			</div>
 		</details>
@@ -872,14 +915,9 @@ export default function Settings() {
 		}
 	}
 
-	// nudgeHueOutOfForbiddenZones — слайдер оттенка можно протащить курсором ЧЕРЕЗ
-	// запретную зону (браузер не мешает промежуточным значениям input[type=range]);
-	// без сдвига здесь applyCustomPalette->generatePalette бросил бы
-	// PaletteConfigError прямо во время перетаскивания.
 	function handlePaletteChange(next) {
-		const safe = { cNeutral: next.cNeutral, accentHue: nudgeHueOutOfForbiddenZones(next.accentHue) };
-		applyCustomPalette(safe); // мгновенный визуальный отклик, без ожидания записи в БД
-		persist({ ...settings, customPalette: safe });
+		applyCustomPalette(next); // мгновенный визуальный отклик, без ожидания записи в БД
+		persist({ ...settings, customPalette: next });
 	}
 
 	function handleScaleChange(scaleId) {
@@ -898,6 +936,25 @@ export default function Settings() {
 		persist({ ...settings, themeMode: mode });
 	}
 
+	// Домашняя — про устройство приложения, поэтому здесь, рядом с темой, не в профиле.
+	// Экран настроек не закрываем: корень «Назад» обновляется сразу, сам переход
+	// случится при следующем входе. Пустые подписки корнем не становятся.
+	async function handleHomeChange(value) {
+		const next = normalizeHomePlace(value);
+		noteSavedHome(next);
+		persist({ ...settings, homePlace: next });
+		let subscriptionsEmpty = false;
+		if (next === "subscriptions") {
+			try {
+				const list = await listSubscribedChannels(ownerPubkey, dbKey);
+				subscriptionsEmpty = list.length === 0;
+			} catch {
+				subscriptionsEmpty = true;
+			}
+		}
+		setSessionHome(effectiveHomeKind(next, { subscriptionsEmpty }));
+	}
+
 	function handleLanguageChange(code) {
 		setLocale(code); // мгновенный визуальный отклик, тот же паттерн, что applyCustomPalette
 		persist({ ...settings, language: code });
@@ -905,6 +962,11 @@ export default function Settings() {
 
 	function handleSendReadReceipts(checked) {
 		persist({ ...settings, sendReadReceipts: checked });
+	}
+
+	function handleAutoDownloadChange(next) {
+		setAutoDownloadMode(next);
+		persist({ ...settings, mediaAutoDownload: next });
 	}
 
 	async function handleToggleEnabled(checked) {
@@ -987,14 +1049,13 @@ export default function Settings() {
 	return (
 		<Screen
 			title={t("nav.settings")}
-			slices={
-				<div class="tabs bar" style={{ "--gap": "0" }} role="tablist" aria-label={t("settings.tabsAria")}>
+			tabs={
+				<div class="tabs" role="tablist" aria-label={t("settings.tabsAria")}>
 					{["view", "notifications", "network", "storage", "session"].map((id) => (
 						<button
 							key={id}
 							type="button"
-							class="tab bar"
-							style={{ "--gap": "var(--space-2xs)", "--align": "center" }}
+							class="tab"
 							role="tab"
 							aria-selected={tab === id}
 							onClick={() => setTab(id)}
@@ -1013,15 +1074,15 @@ export default function Settings() {
 
 			{tab === "view" && (
 				<div class="stack" style={{ "--gap": "var(--space-l)" }}>
-					<Panel>
-						<div class="set-list stack" style={{ "--gap": "var(--space-s)" }}>
-							<SetRow label={t("settings.themeLabel")}>
-								<div class="seg bar rigid" style={{ "--gap": "0" }} role="group" aria-label={t("settings.themeLabel")}>
+					<Panel flat>
+						<div class="set-list">
+							<SetRow label={t("settings.themeLabel")} choice>
+								<div class="seg" role="group" aria-label={t("settings.themeLabel")}>
 									{[null, "light", "dark"].map((mode) => (
 										<button
 											key={String(mode)}
 											type="button"
-											class={`slice bar rigid${settings.themeMode === mode ? " slice--on" : ""}`}
+											class="seg__opt"
 											aria-pressed={settings.themeMode === mode}
 											onClick={() => handleThemeChange(mode)}
 										>
@@ -1029,6 +1090,16 @@ export default function Settings() {
 										</button>
 									))}
 								</div>
+							</SetRow>
+
+							<SetRow label={t("settings.homeLabel")} hint={t("settings.homeHint")}>
+								<select id={`${instanceId}-home`} class="set-row__control" value={settings.homePlace ?? "chat"} onChange={(e) => handleHomeChange(e.currentTarget.value)}>
+									{HOME_PLACES.map((id) => (
+										<option key={id} value={id}>
+											{t(`settings.home.${id}`)}
+										</option>
+									))}
+								</select>
 							</SetRow>
 
 							<SetRow label={t("settings.scaleLabel")}>
@@ -1051,12 +1122,12 @@ export default function Settings() {
 								</select>
 							</SetRow>
 
-							<label class="set-row row" style={{ "--gap": "var(--space-2xs) var(--space-m)", "--align": "center" }}>
+							<label class="set-row">
 								<span class="set-row__text">
 									{t("settings.sendReadReceiptsLabel")}
-									<small class="set-row__hint">{t("settings.sendReadReceiptsHint")}</small>
+									<small class="t-hint">{t("settings.sendReadReceiptsHint")}</small>
 								</span>
-								<input type="checkbox" class="set-row__switch" checked={settings.sendReadReceipts !== false} onChange={(e) => handleSendReadReceipts(e.currentTarget.checked)} />
+								<input type="checkbox" class="toggle" checked={settings.sendReadReceipts !== false} onChange={(e) => handleSendReadReceipts(e.currentTarget.checked)} />
 							</label>
 						</div>
 
@@ -1067,10 +1138,10 @@ export default function Settings() {
 
 			{tab === "notifications" && (
 				<div class="stack" style={{ "--gap": "var(--space-l)" }}>
-					<Panel title={t("settings.notificationsTitle")} icon={IconBell}>
-						<label class="set-row row" style={{ "--gap": "var(--space-2xs) var(--space-m)", "--align": "center" }}>
+					<Panel title={t("settings.notificationsTitle")} icon={IconBell} flat>
+						<label class="set-row">
 							<span class="set-row__text">{t("settings.enableNotifications")}</span>
-							<input type="checkbox" class="set-row__switch" checked={n.enabled} onChange={(e) => handleToggleEnabled(e.currentTarget.checked)} />
+							<input type="checkbox" class="toggle" checked={n.enabled} onChange={(e) => handleToggleEnabled(e.currentTarget.checked)} />
 						</label>
 
 						{n.enabled && browserPermission !== "granted" && browserPermission !== "unsupported" && (
@@ -1079,7 +1150,7 @@ export default function Settings() {
 									{browserPermission === "denied" ? t("settings.browserBlockedNotifications") : t("settings.browserNotAskedNotifications")}
 								</span>
 								{browserPermission !== "denied" && (
-									<button type="button" class="btn--ghost rigid" onClick={handleRequestPermission}>
+									<button type="button" class="btn btn--warn rigid" onClick={handleRequestPermission}>
 										{t("settings.requestPermissionButton")}
 									</button>
 								)}
@@ -1088,8 +1159,8 @@ export default function Settings() {
 
 						<div class="stack" style={{ "--gap": "var(--space-l)", opacity: n.enabled ? 1 : 0.5 }} inert={!n.enabled || undefined}>
 							<div class="stack" style={{ "--gap": "var(--space-s)" }}>
-								<h3 class="sect-title">{t("nav.contacts")}</h3>
-								<div class="set-list stack" style={{ "--gap": "var(--space-s)" }}>
+								<h3 class="t-title">{t("nav.contacts")}</h3>
+								<div class="set-list">
 									<SetRow label={t("settings.newContactRequestsLabel")}>
 										<LevelSelect id={`${instanceId}-contacts-newRequests`} value={n.contacts.newRequests} onChange={(l) => handleContactLevel("newRequests", l)} />
 									</SetRow>
@@ -1100,15 +1171,15 @@ export default function Settings() {
 							</div>
 
 							<div class="stack" style={{ "--gap": "var(--space-s)" }}>
-								<h3 class="sect-title">{t("nav.messages")}</h3>
-								<div class="set-list stack" style={{ "--gap": "var(--space-s)" }}>
+								<h3 class="t-title">{t("nav.messages")}</h3>
+								<div class="set-list">
 									<SetRow label={t("settings.defaultForNewLabel")}>
 										<LevelSelect id={`${instanceId}-messages-default`} value={n.messages.default} onChange={handleMessagesDefault} />
 									</SetRow>
 								</div>
 								{contacts.value.length > 0 && (
 									<Disclosure summary={t("settings.contactExceptions", { count: contacts.value.length })}>
-										<div class="set-list stack" style={{ "--gap": "var(--space-s)" }}>
+										<div class="set-list">
 											{contacts.value.map((pubkey) => (
 												<SetRow key={pubkey} label={<ContactIdentity pubkey={pubkey} />}>
 													<OverrideSelect id={`${instanceId}-messages-${pubkey}`} override={n.messages.overrides[pubkey]} onChange={(l) => handleMessagesOverride(pubkey, l)} />
@@ -1120,8 +1191,8 @@ export default function Settings() {
 							</div>
 
 							<div class="stack" style={{ "--gap": "var(--space-s)" }}>
-								<h3 class="sect-title">{t("nav.channels")}</h3>
-								<div class="set-list stack" style={{ "--gap": "var(--space-s)" }}>
+								<h3 class="t-title">{t("nav.channels")}</h3>
+								<div class="set-list">
 									<SetRow label={t("settings.postsDefaultLabel")}>
 										<LevelSelect id={`${instanceId}-channels-posts`} value={n.channels.posts} onChange={(l) => handleChannelsDefault("posts", l)} />
 									</SetRow>
@@ -1134,10 +1205,10 @@ export default function Settings() {
 								</div>
 								{myChannels.length > 0 && (
 									<Disclosure summary={t("settings.channelExceptions", { count: myChannels.length })}>
-										<div class="set-list stack" style={{ "--gap": "var(--space-s)" }}>
+										<div class="set-list">
 											{myChannels.map((c) => (
 												<div class="stack" style={{ "--gap": "var(--space-2xs)" }} key={c.id}>
-													<span class="sect-title">{c.name || t("channels.card.untitled")}</span>
+													<span class="t-title">{c.name || t("channels.card.untitled")}</span>
 													{["posts", "comments", "chat"].map((sub) => (
 														<SetRow key={sub} label={t(`settings.${sub}ColumnHeader`)}>
 															<OverrideSelect
@@ -1155,8 +1226,8 @@ export default function Settings() {
 							</div>
 
 							<div class="stack" style={{ "--gap": "var(--space-s)" }}>
-								<h3 class="sect-title">{t("settings.otherSectionTitle")}</h3>
-								<div class="set-list stack" style={{ "--gap": "var(--space-s)" }}>
+								<h3 class="t-title">{t("settings.otherSectionTitle")}</h3>
+								<div class="set-list">
 									<SetRow label={t("settings.replyReceivedLabel")}>
 										<LevelSelect id={`${instanceId}-replies`} value={n.replies} onChange={handleRepliesLevel} />
 									</SetRow>
@@ -1173,6 +1244,11 @@ export default function Settings() {
 					</Panel>
 
 					<PushBackgroundPanel />
+
+					{/* notify-webhook — канал на свой адрес, работает в любом клиенте. */}
+					<Panel title={t("settings.webhook.title")} icon={IconBell} hint={t("settings.webhook.hint")} flat>
+						<WebhookPanel ownerPubkey={ownerPubkey} privKey={privKey} dbKey={dbKey} />
+					</Panel>
 				</div>
 			)}
 
@@ -1183,6 +1259,29 @@ export default function Settings() {
 					<Panel title={t("settings.networkTitle")} hint={t("settings.networkHint")} icon={IconServer}>
 						<RelayBlossomSection ownerPubkey={ownerPubkey} privKey={privKey} dbKey={dbKey} />
 						<SelfHostedSection ownerPubkey={ownerPubkey} privKey={privKey} dbKey={dbKey} />
+					</Panel>
+					<Panel flat>
+						<div class="set-list">
+							<div class="set-row set-row--choice set-row--stacked">
+								<div class="set-row__text">
+									<span>{t("settings.autoDownloadLabel")}</span>
+									<span class="t-hint">{t("settings.autoDownloadHint")}</span>
+								</div>
+								<div class="seg" role="group" aria-label={t("settings.autoDownloadLabel")}>
+									{AUTO_DOWNLOAD_MODES.map((m) => (
+										<button
+											key={m}
+											type="button"
+											class="seg__opt"
+											aria-pressed={(settings.mediaAutoDownload ?? DEFAULT_AUTO_DOWNLOAD_MODE) === m}
+											onClick={() => handleAutoDownloadChange(m)}
+										>
+											{t(`settings.autoDownload.${m}`)}
+										</button>
+									))}
+								</div>
+							</div>
+						</div>
 					</Panel>
 					<PerfLogExport />
 				</div>
@@ -1205,10 +1304,10 @@ export default function Settings() {
 							{/* Иконку в кнопку НЕ добавлять: она уже стоит в заголовке
 							    панели, две одинаковые рядом — перебор. Общее правило
 							    для этих экранов: иконку несёт заголовок раздела. */}
-							<button type="button" class="btn--ghost rigid" onClick={() => lock()}>
+							<button type="button" class="btn btn--secondary rigid" onClick={() => lock()}>
 								{t("settings.lockNowButton")}
 							</button>
-							<span class="panel__hint">{t("settings.sessionHint")}</span>
+							<span class="panel__hint t-hint">{t("settings.sessionHint")}</span>
 						</div>
 					</Panel>
 				</div>

@@ -136,16 +136,16 @@ export default function HelpContent() {
 	return (
 		<div class="help-layout">
 			<nav class="help-rubricator" aria-label={t("help.topicsAria")}>
-				<ul role="list" class="stack" style={{ "--gap": "var(--space-3xs)" }}>
+				<ul role="list" class="stack" style={{ "--gap": "2px" }}>
 					{topics.map((topic) => (
 						<li key={topic.id}>
 							<button
 								type="button"
-								class={topic.id === activeTopicId ? "help-topic-btn help-topic-btn--active" : "help-topic-btn"}
+								class="nav-item nav-item--wrap"
 								onClick={() => setActiveTopicId(topic.id)}
-								aria-current={topic.id === activeTopicId ? "true" : undefined}
+								aria-current={topic.id === activeTopicId ? "page" : undefined}
 							>
-								{topic.title}
+								<span class="nav-item__label">{topic.title}</span>
 							</button>
 						</li>
 					))}

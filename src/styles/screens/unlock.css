@@ -1,0 +1,734 @@
+/* Экран (слой screens). Стартовый экран: вход, регистрация, «Быстрая связь» без входа,
+   подключение к серверам, подвал. */
+.download-page .hero-lead {
+	margin: 0;
+	color: var(--muted);
+}
+.hero-lead {
+	line-height: 1.5;
+	max-width: none;
+	white-space: pre-line;
+	color: var(--muted);
+	font-size: var(--step-0);
+	margin: 0 0 var(--space-l);
+}
+.quick-entry .hero-lead {
+	margin: 0;
+	color: var(--muted);
+	font-size: var(--step-0);
+	text-align: start;
+}
+/* Живой фидбек пользователя — подложка на hover РАНЬШЕ обнимала имя своим
+   собственным боксом (padding+отрицательный margin-inline-start), и её
+   края не совпадали с левым краем аватара/био ("не на одной линии, прямо
+   бросается в глаза"). Подложку убрали совсем — hover теперь только цвет
+   (имя+шеврон, правила ниже), поэтому и сам компенсирующий padding/margin
+   trick для несуществующей больше подложки не нужен: .account-trigger —
+   чистая раскладка (флекс-строка), без декоративного бокса. */
+.account-menu > summary:hover .account-name,
+.account-menu > summary:focus-visible .account-name {
+	color: var(--accent);
+}
+.account-name {
+	font-size: var(--step-2);
+	font-weight: var(--weight-bold);
+	line-height: 1.3;
+	color: var(--fg);
+	transition: color var(--transition-speed) var(--transition-ease);
+}
+
+.drawer-me .account-name {
+	font-size: var(--step-0);
+}
+.main {
+	grid-area: main;
+}
+
+.auth-layout input {
+	background-color: var(--field);
+}
+
+/* unlock.jsx: шаги loading/db-error возвращают СВОЙ голый
+   <main class="center stack"> вместо .screen/.auth-layout (ранний return
+   до общей обёртки) — без этого правила заголовок и кнопки упираются в
+   статус-бар/навигацию. html[data-auth-flow] выставляется и снимается
+   самим Unlock() ровно на время этих шагов. Шаги create-generate/
+   create-confirm/import-mnemonic/import-key/advanced-password/done тоже
+   голые, но у них ПЕРЕД main есть renderAuthHeader() — там отступ сверху
+   не на main (иначе шапка остаётся над отступом, то есть под статус-баром
+   — живой баг, подтверждён на телефоне: лого и часы в одной строке), а
+   на самой шапке, см. .site-header--standalone ниже. */
+html[data-auth-flow] main.center.stack {
+	padding-block-end: calc(var(--space-m) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+}
+html[data-auth-flow] main.center.stack:first-child {
+	padding-block-start: calc(var(--space-m) + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+}
+/* Специфичность важна: .site-header (строка ниже в файле) задаёт
+   padding-block: var(--space-s) ШОРТХЕНДОМ — при равной специфичности
+   (оба — один класс) она идёт позже по тексту файла и побеждала бы,
+   стирая наш padding-block-start обратно в space-s без safe-area (живой
+   баг: лого всё равно под часами, хотя правило выше технически есть).
+   Два класса в селекторе — специфичность выше, побеждает независимо
+   от порядка объявления в файле. */
+.auth-layout .main:has(.unlock-home) {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+}
+
+/* SEO-BRAND-TZ.md, шаг 3 — знак сменился с растрового app-icon (тень,
+   скругление, object-fit под картинку) на плоский векторный контур
+   (BrandMark, icons/brand-mark.jsx): цвет через currentColor, никакой
+   подложки — это уже не "иконка приложения", а начертание знака. */
+.unlock-logo-mark {
+	width: 1.75rem;
+	height: 1.75rem;
+	display: block;
+	flex: none;
+	color: var(--start-logo, var(--accent));
+}
+
+/* Пользователь — экран "Фраза восстановления". Рамка+фон отделяют слова от
+   остального текста экрана (раньше список ничем не был обрамлён — терялся
+   среди обычного текста). */
+.mnemonic-display {
+	position: relative;
+	padding: var(--space-m);
+	/* Место под кнопку копирования в углу — слова НЕ должны заезжать под неё. */
+	padding-inline-end: calc(var(--space-m) + 2.5rem);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius);
+	background-color: var(--surface);
+}
+/* auto-fit/minmax — тот же принцип, что композиционный .grid (minimal.css),
+   свой --min под мнемонику: колонки убывают сами (4 -> 3 -> 2 -> 1) по мере
+   сужения экрана, без единого @media/@container (пользователь просил явно
+   "изящный способ без media queries"). 9rem — по факту самое длинное слово
+   набора BIP-39 ("responsibility") с нумерацией "12." внутри строки
+   (list-style-position:inside) всё ещё помещается без переноса. */
+.mnemonic-display__list {
+	display: grid;
+	gap: var(--space-s);
+	grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+	list-style-position: inside;
+	/* list-style-position:inside НЕ убирает штатный padding-inline-start
+	   браузера под маркер — тот всё равно висел слева пустым (пользователь). */
+	padding-inline-start: 0;
+	margin: 0;
+	font-family: var(--font-mono);
+}
+.mnemonic-display__copy {
+	position: absolute;
+	inset-block-start: var(--space-s);
+	inset-inline-end: var(--space-s);
+}
+
+/* Экран "Готово" (unlock.jsx) — пользователь: "наконец пользователь дошёл
+   до идентификатора, надо его поздравить оформлением, не текстом". Карточка
+   вместо голой строки моноширинного текста. */
+
+.unlock-card-header h2 {
+	font-size: var(--step-1);
+	font-weight: 650;
+	letter-spacing: -0.02em;
+}
+
+.unlock-home .form-group label {
+	font-size: 0.8rem;
+	font-weight: 550;
+	color: var(--muted);
+	margin-block-end: var(--space-3xs);
+}
+.unlock-home input:not([type="button"], [type="submit"], [type="checkbox"], [type="radio"]) {
+	background-color: var(--field);
+}
+.unlock-home input:not([type="button"], [type="submit"]):focus,
+.unlock-home input:not([type="button"], [type="submit"]):focus-visible {
+	outline: none;
+	border-color: var(--accent);
+	box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 18%, transparent);
+}
+
+.unlock-home .account-picker-btn {
+	background-color: var(--surface-raised);
+}
+.unlock-home .account-picker-btn:hover {
+	background-color: color-mix(in oklch, var(--surface-raised), var(--fg) 6%);
+}
+.unlock-home .account-picker-btn:hover .account-name,
+.unlock-home .account-picker-btn[aria-current="true"] .account-name {
+	color: var(--fg);
+}
+.unlock-home .account-picker-btn[aria-pressed="true"],
+.unlock-home .account-picker-btn[aria-current="true"] {
+	border-color: color-mix(in oklch, var(--accent) 55%, var(--border));
+	background-color: color-mix(in oklch, var(--accent) 16%, var(--surface-raised));
+}
+.unlock-home .account-info {
+	justify-content: center;
+	text-align: start;
+}
+.unlock-home .account-name {
+	font-size: 0.95rem;
+	font-weight: 600;
+	line-height: 1.25;
+}
+
+.unlock-conn {
+	width: 100%;
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-s);
+}
+.unlock-conn-title {
+	font-weight: 600;
+	font-size: 0.9rem;
+	display: flex;
+	align-items: center;
+	gap: var(--space-2xs);
+	flex-wrap: wrap;
+	color: var(--fg);
+}
+.unlock-conn-body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-s);
+	text-align: start;
+}
+.unlock-conn-reset {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2xs);
+}
+
+.endpoint-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35em;
+	font-size: 0.72rem;
+	font-weight: 600;
+	padding: 0.15rem 0.5rem;
+	border-radius: 999px;
+	background: var(--surface-raised);
+	color: var(--muted);
+}
+.endpoint-status--ok {
+	background: var(--good-surface);
+	color: var(--good);
+}
+.endpoint-status--bad {
+	background: var(--bad-surface);
+	color: var(--bad);
+}
+.endpoint-status--checking {
+	background: var(--warn-surface);
+	color: var(--warn-ink);
+}
+.endpoint-latency--good {
+	color: var(--good);
+}
+.endpoint-latency--warn {
+	color: var(--warn-ink);
+}
+.endpoint-latency--bad {
+	color: var(--bad);
+}
+
+.unlock-svc {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2xs);
+	padding: var(--space-s);
+	background: var(--surface-raised);
+	border-radius: var(--radius);
+	border: var(--border-width) solid transparent;
+}
+.unlock-svc.is-ok {
+	border-color: color-mix(in oklch, var(--good) 35%, transparent);
+}
+.unlock-svc.is-bad {
+	border-color: color-mix(in oklch, var(--bad) 40%, transparent);
+}
+.unlock-svc.is-checking {
+	border-color: color-mix(in oklch, var(--warn) 40%, transparent);
+}
+.unlock-svc-head {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2xs);
+}
+.unlock-svc-label {
+	flex: 1;
+	margin: 0;
+	font-size: 0.78rem;
+	font-weight: 650;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--muted);
+}
+.unlock-svc-input {
+	width: 100%;
+	padding: 0.55rem 0.7rem;
+	border-radius: var(--radius-sm);
+	border: var(--border-width) solid var(--border);
+	background-color: var(--bg);
+	font-size: 0.82rem;
+	font-family: var(--font-mono);
+}
+.unlock-home .unlock-svc-input:focus,
+.unlock-home .unlock-svc-input:focus-visible {
+	outline: none;
+	border-color: var(--accent);
+	box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 18%, transparent);
+}
+
+@media (min-width: 48em) {
+	.auth-layout {
+		grid-template-areas:
+			"header"
+			"main"
+			"footer";
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: auto 1fr auto;
+	}
+}
+
+.site-header {
+}
+.auth-layout .site-header {
+	border-block-end: 0;
+}
+/* Найдено пользователем — на стартовом экране логотип никуда не вёл, из
+   "Справки" можно было "потеряться" (кнопка "Справка" переключает саму
+   себя, но текст на ней не меняется). Логотип теперь <button> -> "домой",
+   сброс нативных стилей кнопки, раскладка/цвет — от .logo/.row/.logo-name. */
+.logo-link {
+	min-block-size: var(--tap);
+	background: none;
+	border: none;
+	font: inherit;
+	cursor: pointer;
+	text-align: start;
+}
+.logo-name {
+	font-family: var(--font-display);
+	font-size: var(--step-2);
+	font-weight: 500;
+	letter-spacing: var(--heading-letter-spacing);
+	color: var(--start-logo, var(--accent));
+}
+.nav-link-btn--active {
+	color: var(--accent);
+	font-weight: 600;
+}
+
+/* "Другие способы" — простой список ссылок, не кнопки: действие второстепенное
+   (переход к редким сценариям входа), шрифт нарочно чуть мельче обычного текста.
+   .stack (раскладка) уже в JSX — здесь только сброс дефолтов списка. */
+.accounts-list li {
+	margin-block: 0;
+}
+
+/* .row (раскладка) уже в JSX — здесь оформление: без border (пользователь),
+   вместо него — фон ЛИШЬ немного отличный от фона виджета (--surface-raised,
+   тот же токен, что уже даёт "чуть светлее/темнее подложки" по всему
+   auth-layout). overflow:hidden — обрезает острые углы плоского аватара
+   точно по скруглению самой кнопки (аватар прижат к левому/верхнему/
+   нижнему краю без своего отступа, иначе торчал бы за скруглённый угол). */
+.account-picker-btn {
+	background-color: var(--surface-raised);
+	color: var(--fg);
+	font-weight: var(--weight-normal);
+	text-align: start;
+	padding-block: 0;
+	padding-inline: 0 var(--space-s);
+	border-radius: var(--radius);
+	overflow: hidden;
+	transition:
+		background-color var(--transition-speed) var(--transition-ease),
+		filter var(--transition-speed) var(--transition-ease);
+}
+.account-picker-btn:hover {
+	filter: brightness(1.08);
+}
+.account-picker-btn:hover .account-name,
+.account-picker-btn[aria-current="true"] .account-name {
+	color: var(--accent);
+}
+.account-picker-btn[aria-current="true"] {
+	background-color: color-mix(in oklch, var(--accent), var(--surface-raised) 85%);
+}
+.hero-section h1 {
+	margin: 0 0 var(--space-2xs);
+	font-family: var(--font-display);
+	font-size: var(--step-3);
+	font-weight: 500;
+	letter-spacing: -0.03em;
+	line-height: var(--line-height-heading);
+	color: var(--fg);
+}
+
+.auth-layout .site-footer {
+	text-align: center;
+	border: 0;
+	padding-block: var(--space-l) var(--space-m);
+}
+
+.site-footer {
+	grid-area: footer;
+	border-block-start: var(--border-width) solid var(--border);
+	padding-block: var(--space-m);
+}
+
+.site-footer p {
+	/* Базовое p { max-width: var(--measure) } делало абзац уже подвала и
+	   прижимало его влево — центрированный текст уезжал от центра. */
+	max-inline-size: none;
+}
+.drawer-me .account-name {
+	font-size: var(--step-1);
+	font-weight: var(--weight-medium);
+	line-height: 1.25;
+	color: var(--fg);
+}
+.site-header {
+	padding-block: var(--space-s);
+	grid-area: header;
+	justify-content: space-between;
+	min-block-size: 3rem;
+	border-block-end: 0;
+}
+.unlock-home {
+	width: 100%;
+	max-width: 24rem;
+	margin-inline: auto;
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	max-inline-size: 26rem;
+	gap: var(--space-s);
+	padding-block: var(--space-s) var(--space-l);
+}
+/* Живой фидбек (2026-10-10) — лого и "Справка" в шапке стояли шире формы
+   (шапка — во всю .auth-layout 34rem, контент главной — 26rem), лого
+   торчало левее заголовка и карточки. Обёртка главной — ровно по ширине
+   контента, шапка и подвал выравниваются по тем же краям. */
+.auth-layout:has(.unlock-home) {
+	max-inline-size: calc(26rem + 2 * var(--gutter));
+}
+/* Ссылки шапки сайта («Скачать», «Справка») — навигация, не роль. */
+.site-nav-link {
+	/* Ссылка-кнопка в шапке входа: цель для пальца — 44px по высоте. */
+	display: inline-flex;
+	align-items: center;
+	min-block-size: var(--tap);
+	padding: var(--space-3xs);
+	border: 0;
+	background: none;
+	color: var(--start-link, var(--accent-ink));
+	font-weight: var(--weight-normal);
+	text-decoration: underline;
+	text-underline-offset: 0.15em;
+	cursor: pointer;
+}
+.site-nav-link:hover {
+	text-decoration: none;
+}
+.site-nav-link.nav-link-btn--active {
+	font-weight: var(--weight-bold);
+	text-decoration: none;
+}
+.site-header-download {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-3xs);
+}
+.site-header-download .icon {
+	inline-size: 1rem;
+	block-size: 1rem;
+}
+/* "Прямо в центре между лого и Справкой": при space-between средний
+   элемент встаёт посередине между соседями разной ширины, а не по центру
+   шапки — три колонки 1fr/auto/1fr центрируют его честно. */
+.site-header:has(.site-header-download) {
+	display: grid;
+	grid-template-columns: 1fr auto 1fr;
+	align-items: center;
+}
+/* Справка и тема — справа в шапке входа. */
+.site-header__actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	justify-self: end;
+	gap: var(--space-2xs);
+	margin-inline-start: auto;
+}
+.site-header:has(.site-header-download) > .site-header__actions {
+	grid-column: 3;
+}
+.unlock-theme-toggle .icon {
+	inline-size: 1.5rem;
+	block-size: 1.5rem;
+}
+.site-header:has(.site-header-download) > .logo {
+	justify-self: start;
+}
+/* Телефон: лого + «Скачать» + «Справка» + тема не помещаются в строку —
+   иконка у «Скачать» уходит, текст остаётся. */
+@media (max-width: 30em) {
+	.site-header-download .icon {
+		display: none;
+	}
+	/* Равные трети здесь уже не вмещают «Справку» с темой — крайние
+	   колонки по содержимому, «Скачать» — посередине оставшегося места. */
+	.site-header:has(.site-header-download) {
+		grid-template-columns: auto 1fr auto;
+		column-gap: var(--space-2xs);
+	}
+	.site-header-download {
+		justify-self: center;
+	}
+}
+.auth-layout:has(.download-page) {
+	max-inline-size: calc(34rem + 2 * var(--gutter));
+}
+.download-page {
+	padding-block: var(--space-s) var(--space-l);
+}
+.download-page h1 {
+	margin: 0;
+	font-size: var(--step-3);
+	font-weight: 600;
+	letter-spacing: -0.02em;
+}
+.download-card {
+	padding: var(--space-s) var(--space-m);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-lg);
+	background-color: var(--surface);
+}
+.download-card--primary {
+	padding: var(--space-m);
+	border-color: color-mix(in oklch, var(--accent), var(--hairline) 60%);
+	box-shadow: var(--shadow);
+}
+.download-card--primary h2 {
+	margin: 0;
+	font-size: var(--step-2);
+}
+.download-eyebrow {
+	margin: 0;
+	color: var(--accent);
+	font-size: var(--step--1);
+	font-weight: 600;
+}
+.download-section-title {
+	margin: var(--space-s) 0 0;
+	font-size: var(--step-0);
+	color: var(--muted);
+	font-weight: 600;
+}
+details.download-card > summary {
+	cursor: pointer;
+	font-weight: 600;
+	list-style: none;
+	background: none;
+	border: 0;
+	padding: 0;
+}
+details.download-card > summary::-webkit-details-marker {
+	display: none;
+}
+details.download-card > summary::after {
+	content: " ▾";
+	color: var(--muted);
+}
+details.download-card[open] > summary {
+	margin-block-end: var(--space-s);
+}
+details.download-card[open] > summary::after {
+	content: " ▴";
+}
+.download-note {
+	margin: 0;
+	color: var(--muted);
+	font-size: var(--step--1);
+	max-inline-size: none;
+}
+.download-buttons {
+	flex-wrap: wrap;
+}
+.download-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2xs);
+	text-decoration: none;
+}
+.download-btn .icon {
+	flex: none;
+	inline-size: 1.1rem;
+	block-size: 1.1rem;
+}
+.download-steps {
+	margin: 0;
+	padding-inline-start: 1.4em;
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2xs);
+	font-size: var(--step--1);
+	max-inline-size: none;
+}
+.download-checksums {
+	border: 0;
+	background: none;
+	font-size: var(--step--1);
+}
+.download-checksums summary {
+	cursor: pointer;
+	color: var(--muted);
+	background: none;
+	border: 0;
+	padding: 0;
+}
+.download-checksums dl {
+	margin: var(--space-s) 0 0;
+}
+.download-checksums dd {
+	margin: 0 0 var(--space-xs);
+}
+.download-checksums code {
+	overflow-wrap: anywhere;
+	font-size: var(--step--2);
+}
+.unlock-download-hint {
+	align-self: center;
+	font-size: var(--step--1);
+}
+.unlock-home h1 {
+	font-family: var(--start-hero-font, var(--font-body));
+	font-size: var(--step-3);
+	font-weight: var(--start-hero-weight, 600);
+	letter-spacing: -0.02em;
+	line-height: var(--line-height-heading);
+	color: var(--fg);
+	/* Живой фидбек — заголовку и особенно абзацу под ним не хватало воздуха
+	   (--space-2xs/0 читались как слипшийся блок). */
+	margin: 0 0 var(--space-s);
+}
+.hero-section {
+	text-align: start;
+	gap: 0;
+}
+/* Вход / Создать — два слова рядом, активное темнее. */
+.unlock-card-header h2 {
+	font-size: var(--step-0);
+	font-weight: var(--weight-medium);
+	color: var(--muted);
+}
+/* Аккаунт на устройстве: круг-аватар, имя, подпись. */
+.unlock-home .account-picker-btn {
+	width: 100%;
+	overflow: hidden;
+	/* Серия правок 5 — светлее панели входа (--surface), а не темнее: на
+	   «raised» карточка сливалась с панелью. */
+	background-color: var(--bg);
+	border: var(--border-width) solid transparent;
+	border-radius: var(--radius-lg);
+	padding: var(--space-2xs) var(--space-xs);
+	color: var(--fg);
+}
+.unlock-home .account-picker-btn:hover {
+	filter: none;
+	background-color: color-mix(in oklch, var(--bg), var(--fg) 4%);
+}
+.unlock-home .account-picker-btn[aria-current="true"] {
+	background-color: var(--bg);
+	border-color: var(--hairline);
+}
+.unlock-home .account-name {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-size: var(--step-1);
+	font-weight: var(--weight-medium);
+}
+.unlock-home .account-meta {
+	font-weight: 400;
+	line-height: 1.3;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-size: var(--step--1);
+	color: var(--muted);
+}
+.unlock-home input:not([type="button"], [type="submit"], [type="checkbox"], [type="radio"]) {
+	padding: 0.7rem 0.85rem;
+	border: var(--border-width) solid var(--border);
+	width: 100%;
+	transition:
+		border-color var(--transition-speed) var(--transition-ease),
+		box-shadow var(--transition-speed) var(--transition-ease);
+	background-color: var(--field);
+	min-block-size: 3rem;
+	border-radius: var(--radius-md);
+	font-size: var(--step-0);
+}
+.unlock-home .form-group > label {
+	color: var(--muted);
+	font-weight: var(--weight-normal);
+}
+
+/* Кнопки с иконкой вне ролей не переносят подпись на вторую строку
+   (кнопкам ролей перенос разрешён — на телефоне так лучше, чем вылезти). */
+button:where(:not(.btn, .icon-btn)):has(> .icon),
+[type="button"]:where(:not(.btn, .icon-btn)):has(> .icon) {
+	white-space: nowrap;
+}
+
+/* Было subgrid (grid-template-columns:auto 1fr + grid-template-columns:subgrid
+   у каждой строки) — приём нужен был, чтобы аватар/имя выравнивались колонкой
+   по ВСЕМ строкам сразу. Аватар теперь фиксированного размера (не переменной
+   ширины) — subgrid для этого не нужен, простой .stack (список) + .row
+   (строка) достаточно. Заодно убран второй вариант раскладки на широких
+   контейнерах (@container — плитки-пилюли вместо строк): противоречил бы
+   новому "аватар прижат к краю" — на пилюле прижимать не к чему. */
+.accounts-list {
+	padding-inline-start: 0;
+	list-style: none;
+	margin-block: 0;
+}
+/* Карточка входа: подложка, поле и лёгкое свечение акцентом. */
+.unlock-card {
+	border: none;
+	width: 100%;
+	overflow: hidden;
+	padding: var(--space-s);
+	background-color: var(--surface);
+	border-radius: var(--radius-lg);
+	box-shadow: 0 0 5px 0 color-mix(in oklch, var(--accent), transparent 70%);
+}
+
+/* ---- Два места жизни ------------------------------------------------
+   Главная: пока идёт разговор, .auth-layout теряет шапку/футер сайта
+   (unlock.jsx) и отдаёт комнате весь экран. Оверлей: панель с комнатой
+   получает высоту окна, фон широкий, содержимое — по колонке. */
+.auth-layout--room {
+	max-inline-size: none;
+	block-size: 100dvh;
+	min-block-size: 0;
+	padding-inline: 0;
+	padding-block-start: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+	padding-block-end: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+.auth-layout--room > .main {
+	flex: 1 1 auto;
+	min-block-size: 0;
+	display: flex;
+	flex-direction: column;
+}

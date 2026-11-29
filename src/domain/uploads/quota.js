@@ -4,7 +4,7 @@
 // без пересборки клиента. Зашитое значение (MAX_SANITY_FILE_SIZE в attachment-validation.js)
 // остаётся ТОЛЬКО крайней страховкой на случай, если сервер недоступен или квот не знает.
 import { DomainError } from "../errors.js";
-import { chunkSizeFor } from "../media/upload-plan.js";
+import { UPLOAD_PIECE_BYTES } from "../media/upload-plan.js";
 import { classOf } from "../media/media-ref.js";
 import { formatBytes } from "./format.js";
 import { t } from "../../ui/signals/i18n.js";
@@ -12,7 +12,7 @@ import { BlossomRefusal, REFUSAL_REASONS } from "../../core/transport/blossom-cl
 
 const AEAD_TAG_BYTES = 16; // тег ChaCha20-Poly1305 на каждый чанк
 const MANIFEST_BASE_BYTES = 300; // JSON манифеста без списка чанков
-const MANIFEST_PER_CHUNK_BYTES = 70; // sha256 hex + кавычки/запятая
+const MANIFEST_PER_CHUNK_BYTES = 140; // два sha256 hex (digest и адрес блоба) + кавычки/запятая
 // Превью картинки/видео (≈10–20 КБ) и его манифест уходят на сервер отдельными блобами и
 // тоже считаются в квоту — резервируем с запасом.
 const PREVIEW_RESERVE_BYTES = 40_000;
@@ -38,7 +38,7 @@ export function normalizeQuota(raw) {
 // манифест, для картинок/видео — превью с манифестом. size — размер исходного файла.
 export function estimateUploadBytes(size, mime) {
 	const n = Math.max(0, Number(size) || 0);
-	const chunk = chunkSizeFor(n);
+	const chunk = UPLOAD_PIECE_BYTES;
 	const chunks = n === 0 ? 0 : Math.ceil(n / chunk);
 	const content = n + AEAD_TAG_BYTES * chunks;
 	const manifest = MANIFEST_BASE_BYTES + MANIFEST_PER_CHUNK_BYTES * chunks;

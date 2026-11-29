@@ -1,0 +1,982 @@
+/* Экран (слой screens). Быстрая связь: комната, люди в ней, оверлей комнат, звонок. */
+
+/* margin:0 — .stack родителя (--gap в JSX) теперь единственный источник
+   вертикального ритма внутри виджета; собственный margin на h3/h4/p
+   складывался бы С gap (flex-элементы не схлопывают свои margin друг
+   с другом, в отличие от обычного block-потока, где это работало раньше). */
+
+.auth-widget-subtitle {
+	color: var(--muted);
+	font-size: var(--step--1);
+	margin-inline: auto;
+}
+
+/* Этап 48 — голосовая связь. Оверлей вызова (входящий/исходящий/
+   соединение), плашка «завершён» и компактная закреплённая полоса
+   (CONNECTED/RECONNECTING, ниже).
+   Серия правок 5 — вызов перерисован: тёмная «стеклянная» карточка по
+   центру сверху (в обеих темах — звонок должен бросаться в глаза и читаться
+   как отдельный слой), фото собеседника с расходящимися кольцами, крупное
+   имя, круглые кнопки с трубкой. Карточка ограничена по ширине и отступает
+   от краёв — больше не полоса во всю ширину под кнопками темы/меню. */
+.call-overlay {
+	/* .stack/.row (раскладка) уже в JSX — у каждого состояния звонка свой
+	   вариант (столбик для вызова, строка для "завершён"). */
+	--call-ink: oklch(0.97 0.01 var(--hue, 60));
+	--call-ink-muted: oklch(0.82 0.02 var(--hue, 60));
+	position: fixed;
+	inset-inline: 0;
+	inset-block-start: calc(var(--space-s) + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+	z-index: var(--z-overlay);
+	inline-size: min(22rem, calc(100% - 2 * var(--gutter)));
+	margin-inline: auto;
+	padding: var(--space-l) var(--space-m) var(--space-m);
+	color: var(--call-ink);
+	background:
+		radial-gradient(120% 80% at 50% 0%, color-mix(in oklch, var(--accent) 45%, transparent), transparent 70%),
+		oklch(0.22 0.025 var(--hue, 60) / 0.92);
+	backdrop-filter: blur(18px) saturate(1.2);
+	border: var(--border-width) solid oklch(1 0 0 / 0.08);
+	border-radius: var(--radius-lg);
+	box-shadow: 0 1.5rem 3rem -1rem oklch(0.1 0.02 var(--hue, 60) / 0.55);
+	animation: call-card-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.call-overlay p {
+	margin: 0;
+}
+
+.call-ring-avatar {
+	position: relative;
+	display: grid;
+	place-items: center;
+	inline-size: 6rem;
+	block-size: 6rem;
+	margin-block-end: var(--space-2xs);
+}
+.call-overlay-avatar {
+	position: relative;
+	inline-size: 6rem;
+	block-size: 6rem;
+	border-radius: 50%;
+	object-fit: cover;
+	font-family: var(--font-display);
+	font-size: 2.25rem;
+	font-weight: 600;
+	color: var(--call-ink);
+	background: color-mix(in oklch, var(--accent) 55%, oklch(0.3 0.03 var(--hue, 60)));
+	border: 3px solid oklch(1 0 0 / 0.85);
+	box-shadow: 0 0.5rem 1.5rem oklch(0 0 0 / 0.35);
+}
+/* Кольца расходятся от фото — «звонит», а не «мигает». */
+.call-ring-pulse {
+	position: absolute;
+	inset: 0;
+	border-radius: 50%;
+	border: 2px solid color-mix(in oklch, var(--accent) 70%, var(--white));
+	animation: call-ring 2s ease-out infinite;
+}
+.call-ring-pulse--late {
+	animation-delay: 1s;
+}
+.call-ring-eyebrow {
+	font-size: var(--step--1);
+	font-weight: 500;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--call-ink-muted);
+	text-align: center;
+}
+.call-overlay-title {
+	font-family: var(--font-display);
+	font-size: var(--step-3);
+	font-weight: 600;
+	letter-spacing: -0.02em;
+	line-height: 1.15;
+	text-align: center;
+	overflow-wrap: anywhere;
+}
+
+.call-ring-actions {
+	margin-block-start: var(--space-s);
+}
+.call-ring-btn {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--space-2xs);
+	padding: 0;
+	background: none;
+	border: 0;
+	box-shadow: none;
+	color: var(--call-ink);
+	cursor: pointer;
+}
+.call-ring-btn__circle {
+	display: grid;
+	place-items: center;
+	inline-size: 4rem;
+	block-size: 4rem;
+	border-radius: 50%;
+	color: var(--white);
+	box-shadow: 0 0.5rem 1.25rem oklch(0 0 0 / 0.35);
+	transition: transform var(--transition-speed) var(--transition-ease), filter var(--transition-speed) var(--transition-ease);
+}
+.call-ring-btn__circle .icon {
+	inline-size: 1.75rem;
+	block-size: 1.75rem;
+}
+/* Кнопки звонка — свой вид (В4), цвета по смыслу из токенов: принять —
+   акцент (не зелёный: зелёный — статус «готово»), отклонить — клюква. */
+.call-ring-btn--accept .call-ring-btn__circle {
+	background: var(--accent);
+	color: var(--accent-contrast);
+}
+.call-ring-btn--reject .call-ring-btn__circle {
+	background: var(--bad);
+	color: var(--bad-contrast);
+}
+.call-ring-btn:hover .call-ring-btn__circle,
+.call-ring-btn:focus-visible .call-ring-btn__circle {
+	transform: scale(1.06);
+	filter: brightness(1.08);
+}
+.call-ring-btn:active .call-ring-btn__circle {
+	transform: scale(0.96);
+}
+.call-ring-btn__label {
+	font-size: var(--step--1);
+	color: var(--call-ink-muted);
+}
+
+/* «Звонок завершён» — та же карточка, строкой: иконка, текст, закрыть. */
+.call-overlay-ended {
+	padding: var(--space-s) var(--space-s) var(--space-s) var(--space-m);
+	font-size: var(--step--1);
+	color: var(--call-ink-muted);
+	animation-duration: 0.2s;
+}
+.call-ended-icon {
+	inline-size: 1.25rem;
+	block-size: 1.25rem;
+	color: oklch(0.7 0.17 25);
+}
+/* :has(> .icon) — общее правило кнопок с иконкой (padding 1rem по бокам) весит
+   больше одного класса и сжимало крестик в 4px. */
+.call-overlay-ended-close,
+.call-overlay-ended-close:has(> .icon) {
+	display: grid;
+	place-items: center;
+	inline-size: 2.25rem;
+	block-size: 2.25rem;
+	padding: 0;
+	border-radius: 50%;
+	background: oklch(1 0 0 / 0.1);
+	border: 0;
+	color: var(--call-ink);
+	cursor: pointer;
+}
+.call-overlay-ended-close:hover {
+	background: oklch(1 0 0 / 0.18);
+}
+.call-overlay-ended-close .icon {
+	inline-size: 1rem;
+	block-size: 1rem;
+}
+
+/* Кнопка «положить трубку» в компактной полосе разговора (ниже). */
+.call-btn-reject {
+	border-radius: 999px;
+	padding-inline: var(--space-m);
+	border: none;
+	color: var(--bad-contrast);
+	cursor: pointer;
+	background: var(--bad);
+}
+
+/* Узкий экран: в строке шапки (3.5rem) справа стоят тема и бургер
+   (.top-corner-actions, z-index 300 — выше звонка) — карточка звонка
+   опускается под эту строку, а не уходит под кнопки. */
+@media (max-width: 63.99em) {
+	.call-overlay {
+		inset-block-start: calc(3.5rem + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+	}
+}
+
+@keyframes call-card-in {
+	from {
+		opacity: 0;
+		transform: translateY(-0.75rem) scale(0.97);
+	}
+}
+@keyframes call-ring {
+	from {
+		transform: scale(1);
+		opacity: 0.7;
+	}
+	to {
+		transform: scale(1.6);
+		opacity: 0;
+	}
+}
+
+/* Компактная плашка — во время разговора, не блокирует остальной интерфейс. */
+.call-bar {
+	/* .row (раскладка) уже в JSX. */
+	flex: 0 0 auto; /* block-элемент НАД .app-layout (app.jsx) — не fixed-оверлей поверх сайдбара */
+	padding: var(--space-2xs) var(--space-s);
+	background: var(--surface);
+	border-block-end: var(--border-width) solid var(--border);
+}
+
+.call-bar-avatar {
+	/* .row (раскладка) уже в JSX. */
+	width: 2.25rem;
+	height: 2.25rem;
+	border-radius: 50%;
+	background: var(--surface-raised, var(--surface));
+	border: 2px solid var(--good);
+	flex-shrink: 0;
+	/* Серия правок 5 — может быть фото собеседника (PeerAvatar). */
+	object-fit: cover;
+}
+
+/* Микрофон не открылся — постоянный значок в плашке/карточке звонка (call-overlay.jsx). */
+.call-mic-off {
+	color: var(--bad);
+	font-size: var(--step--1);
+}
+
+.call-bar-reconnecting .call-bar-avatar {
+	border-color: var(--warn);
+}
+
+/* TZ-recovery-policy.md §6 — короткая фаза (первая минута, RESTART_PHASE1_END_MS
+   в call-fsm.js): секундомер тем же акцентным цветом, что рамка аватара выше —
+   видно, что идёт активное восстановление, не спутать с обычным "идёт звонок". */
+.call-bar-reconnect-stopwatch {
+	font-variant-numeric: tabular-nums;
+	color: var(--warn-ink);
+	font-weight: 600;
+}
+
+/* Длинная фаза — намеренно БЕЗ секундомера и БЕЗ тревожного цвета: частые
+   попытки уже прекратились (§2.2, фаза 2/3), тикающий счётчик только бы
+   создавал ложное ощущение, что что-то идёт не так быстрее, чем есть на самом
+   деле. Спокойный текст вместо этого (§6, буквально — "успокаивающее сообщение"). */
+.call-bar-reconnect-note {
+	color: var(--muted);
+	font-style: italic;
+}
+
+.call-bar-hangup {
+	/* .row (раскладка) уже в JSX. */
+	margin-inline-start: auto;
+	background: var(--bad);
+	color: var(--bad-contrast);
+	border: none;
+	border-radius: 50%;
+	width: 2rem;
+	height: 2rem;
+	/* minimal.css padding:8px 16px внутри фиксированных 32×32px (border-
+	   box) сжимало иконку почти до нуля по ширине. Найдено при
+	   систематической проверке icon-only кнопок (см. .toast-close выше). */
+	padding: 0;
+	cursor: pointer;
+}
+
+.call-waveform {
+	display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.call-overlay,
+	.call-ring-pulse {
+		animation: none;
+	}
+	.call-ring-pulse {
+		opacity: 0;
+	}
+}
+/* Тумблер: пилюля 44×26, ползунок белый (макет 3CSIg.jpg). */
+.switch-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-s);
+	font-size: var(--step-1);
+	color: var(--fg);
+}
+
+.quick-entry .auth-widget-subtitle,
+.auth-widget-subtitle {
+	color: var(--muted);
+	font-size: var(--step--1);
+	text-align: start;
+	margin: 0;
+}
+
+/* ---- 14. Вход (макет Bbl2A3.jpg) ---------------------------------------- */
+html:has(.auth-layout),
+body:has(.auth-layout) {
+	/* --start-page-bg ставит светлая «бумага» (start.css, .u-start-paper). */
+	background: var(--start-page-bg, var(--bg));
+}
+.auth-layout {
+	min-height: 100dvh;
+	max-width: 60rem;
+	margin-inline: auto;
+	padding-block-start: calc(var(--space-m) + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+	padding-block-end: calc(var(--space-m) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+	display: grid;
+	row-gap: var(--space-m);
+	column-gap: var(--space-l);
+	--radius: calc(var(--space-unit) * 0.5);
+	--surface-raised: var(--surface);
+	max-inline-size: 34rem;
+	padding-inline: var(--gutter);
+}
+
+/* ---- Оверлей «Быстрой связи» в приложении (rooms-overlay.jsx) ---------
+   Полноэкранный слой между .media-overlay (190) и .call-overlay (200),
+   затемнение позади и плавающая панель; на телефоне — на весь экран.
+   Свёрнуто — не display:none: Quick остаётся смонтированным, его WebRTC и
+   звук продолжают работать; слой просто уводится за экран. */
+.rooms-overlay {
+	position: fixed;
+	inset: 0;
+	z-index: var(--z-rooms);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding-inline: var(--space-l);
+	padding-block-start: calc(var(--space-l) + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+	padding-block-end: calc(var(--space-l) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+	background-color: var(--overlay-backdrop-tint);
+}
+.rooms-overlay.is-minimized {
+	position: fixed;
+	inset-inline-start: -9999px;
+	inline-size: 1px;
+	block-size: 1px;
+	overflow: hidden;
+	padding: 0;
+}
+.rooms-overlay-panel {
+	position: relative;
+	inline-size: 100%;
+	max-inline-size: 60rem;
+	max-block-size: 100%;
+	overflow-y: auto;
+	overflow-x: hidden;
+	border-radius: var(--radius-lg);
+	background-color: var(--bg);
+	box-shadow: var(--shadow);
+}
+/* «Свернуть» и «Закрыть» на экранах входа — поверх панели, от неё, а не от
+   экрана (fixed оставался бы в углу и у свёрнутого окна). В комнате их нет:
+   те же действия в шапке комнаты. */
+.rooms-overlay-controls {
+	position: absolute;
+	inset-block-start: var(--space-xs);
+	inset-inline-end: var(--gutter);
+	z-index: var(--z-raised);
+	display: flex;
+	gap: var(--space-2xs);
+}
+/* Телефон: окно на весь экран, отступы — только под вырезы. */
+@media (max-width: 47.99em) {
+	.rooms-overlay {
+		align-items: stretch;
+		padding-inline: 0;
+		padding-block-start: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+		padding-block-end: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+	}
+	.rooms-overlay-panel {
+		max-block-size: none;
+		border-radius: 0;
+		box-shadow: none;
+	}
+}
+
+/* ---- Экраны входа: «Быстрая связь» и «Вас позвали поговорить» --------- */
+.auth-layout:has(.quick-entry) {
+	grid-template-columns: 1fr;
+	text-align: center;
+}
+/* Широкий экран: шапка по краям карточки входа (как у .unlock-home). */
+@media (min-width: 48em) {
+	.auth-layout:has(.quick-entry) {
+		max-inline-size: calc(34rem + 2 * var(--gutter));
+	}
+}
+/* Тона входа. --quick-tint/--quick-edge/--quick-panel читает только вход:
+   комната живёт на общих токенах. */
+.quick-entry {
+	--quick-tint: var(--bg);
+	--quick-edge: var(--good-edge);
+	/* light-dark() веткуется вручную: color-mix + light-dark одной строкой не смешать. */
+	--quick-panel: light-dark(
+		color-mix(in oklch, var(--good-surface-light), var(--white) 62%),
+		color-mix(in oklch, var(--good-surface-dark), var(--white) 7%)
+	);
+	max-inline-size: 34rem;
+	margin-inline: auto;
+	padding: var(--space-m) var(--gutter) var(--space-l);
+	gap: var(--space-s);
+	text-align: center;
+}
+/* Внутри .auth-layout боковое поле даёт сама обёртка. */
+.auth-layout .quick-entry {
+	padding-inline: 0;
+}
+.quick-entry__head h2 {
+	color: var(--fg);
+	font-size: var(--step-3);
+	font-weight: 600;
+	letter-spacing: -0.02em;
+	line-height: var(--line-height-heading);
+	text-align: start;
+}
+/* В оверлее справа от заголовка — плавающие «свернуть/закрыть». */
+.rooms-overlay-panel .quick-entry__head h2 {
+	padding-inline-end: 6rem;
+}
+.quick-entry input:not([type="checkbox"]) {
+	min-block-size: 3rem;
+	background-color: var(--surface);
+}
+/* Карточка формы входа и «Вас позвали». */
+.quick-invite-card {
+	border: var(--border-width) solid var(--quick-edge);
+	border-radius: var(--radius-lg);
+	background-color: var(--quick-panel);
+	box-shadow: var(--shadow);
+	text-align: start;
+}
+/* К3 — «Дополнительно» под главной кнопкой: тихая строка, раскрывается в
+   название/пароль/режим. */
+.quick-advanced {
+	border: 0;
+	background: none;
+}
+.quick-advanced summary {
+	border: 0;
+	background: none;
+	color: var(--muted);
+	font-size: var(--step--1);
+	font-weight: 400;
+	text-align: center;
+	list-style: none;
+	cursor: pointer;
+}
+.quick-advanced summary::after {
+	content: " ▾";
+}
+.quick-advanced[open] summary::after {
+	content: " ▴";
+}
+.quick-advanced summary::-webkit-details-marker {
+	display: none;
+}
+.quick-advanced summary::marker {
+	content: none;
+}
+.quick-advanced summary:hover {
+	color: var(--fg);
+}
+.quick-advanced[open] summary {
+	margin-block-end: var(--space-s);
+}
+.quick-open-in-app {
+	align-self: center;
+	color: var(--muted);
+	font-size: var(--step--1);
+}
+.quick-entry-alt {
+	flex-wrap: wrap;
+	font-size: var(--step--1);
+}
+
+/* ================================================================== *
+ *  Быстрая связь — комната (макет А2, PROCESS-DOCS/QUICK-CALL,        *
+ *  2026-10-11). Пять зон столбиком на всю высоту: шапка, люди,        *
+ *  плашка, лента (единственный скролл), нижняя панель. Фон и линии    *
+ *  зон — на всю ширину, содержимое каждой зоны — в одной колонке      *
+ *  .quick-col, поэтому края у всех зон общие. Здесь только вид;       *
+ *  раскладка — композиционные классы в JSX.                           *
+ * ================================================================== */
+.quick-room {
+	--room-measure: 47.5rem;
+	/* «Приподнятое» в комнате — светлее фона, как на макете (чужие пузыри,
+	   поле ввода, вторичные кнопки). Не --surface-raised: .auth-layout на
+	   главной переопределяет его в тёмный беж, и чужой пузырь сливался
+	   со своим. Тот же приём, что у карточек ленты (.feed-item). */
+	--room-raised: light-dark(color-mix(in oklch, var(--bg), var(--white) 70%), color-mix(in oklch, var(--bg), var(--white) 7%));
+	flex: 1 1 auto;
+	block-size: 100%;
+	min-block-size: 0;
+	background-color: var(--bg);
+	text-align: start;
+}
+/* .center не годится: он ограничивает ширину вместе с полями (border-box),
+   а нужно ровно --room-measure содержимого плюс --gutter с каждой стороны. */
+.quick-col {
+	inline-size: 100%;
+	max-inline-size: calc(var(--room-measure) + 2 * var(--gutter));
+	margin-inline: auto;
+	padding-inline: var(--gutter);
+}
+.quick-room :where(h2, h3, p, ul, li) {
+	margin: 0;
+	max-inline-size: none;
+}
+.quick-room :where(ul) {
+	padding: 0;
+	list-style: none;
+}
+.rooms-overlay-panel--room {
+	block-size: 100%;
+	max-inline-size: 76rem;
+	overflow: hidden;
+}
+
+/* ---- Зоны ------------------------------------------------------------ */
+.quick-room__head,
+.quick-room__people {
+	padding-block: var(--space-s);
+	border-block-end: var(--border-width) solid var(--hairline);
+}
+/* Полосе людей поля даёт сам список: .reel листается по горизонтали и
+   поэтому обрезает и по вертикали — волнам у говорящего нужен запас. */
+.quick-room__people {
+	padding-block: 0;
+}
+.quick-room__dock {
+	padding-block: var(--space-s);
+	border-block-start: var(--border-width) solid var(--hairline);
+}
+/* Общие края при видимой полосе прокрутки (компьютер с «всегда показывать»):
+   лента теряет ширину полосы, поэтому каждая зона резервирует столько же
+   места с обеих сторон. Где полоса поверх контента (телефоны, macOS по
+   умолчанию), резерв нулевой. */
+.quick-room__head,
+.quick-room__people,
+.quick-room__notice,
+.quick-room__feed,
+.quick-room__dock {
+	overflow: hidden;
+	scrollbar-gutter: stable both-edges;
+}
+.quick-room__feed {
+	padding-block: var(--space-s);
+	overflow-y: auto;
+}
+/* Колонка ленты — не ниже самой ленты: пустое состояние и приглашение
+   центрируются по высоте через margin-block: auto. */
+.quick-room__feed > .quick-col {
+	min-block-size: 100%;
+}
+
+/* ---- Аватар с инициалом -----------------------------------------------
+   Шесть оттенков с шагом 60° от --accent-hue: палитра пользователя меняет
+   и их. Фон светлый и приглушённый, буква тёмная того же оттенка (в тёмной
+   теме наоборот). */
+.quick-ava {
+	--tone-hue: calc(var(--accent-hue) + var(--tone, 0) * 60);
+	--ava-bg: light-dark(oklch(0.9 0.045 var(--tone-hue)), oklch(0.34 0.05 var(--tone-hue)));
+	--ava-fg: light-dark(oklch(0.42 0.1 var(--tone-hue)), oklch(0.87 0.07 var(--tone-hue)));
+	--ava-size: 2.875rem;
+	position: relative;
+	display: grid;
+	place-items: center;
+	inline-size: var(--ava-size);
+	block-size: var(--ava-size);
+	border-radius: var(--radius-full);
+	background-color: var(--ava-bg);
+	color: var(--ava-fg);
+	font-weight: 600;
+	line-height: 1;
+}
+.quick-room [data-tone="1"] { --tone: 1; }
+.quick-room [data-tone="2"] { --tone: 2; }
+.quick-room [data-tone="3"] { --tone: 3; }
+.quick-room [data-tone="4"] { --tone: 4; }
+.quick-room [data-tone="5"] { --tone: 5; }
+.quick-ava--sm {
+	--ava-size: 1.75rem;
+	font-size: var(--step--2);
+}
+/* Пустое место «+» рядом со своим аватаром в пустой комнате. */
+.quick-ava--slot {
+	background: none;
+	border: 1.5px dashed var(--border);
+	color: var(--muted);
+}
+
+/* ---- Шапка ----------------------------------------------------------- */
+.quick-room__title {
+	font-size: var(--step-1);
+	font-weight: 600;
+	line-height: var(--line-height-heading);
+	letter-spacing: -0.01em;
+}
+.quick-room__link-fallback {
+	margin-block-start: var(--space-2xs);
+	font-family: var(--font-mono);
+	font-size: var(--step--1);
+}
+
+/* ---- Люди ------------------------------------------------------------
+   Фон полосы — неброский узор «звуковые волны»: тонкие концентрические
+   круги из центра, тающие к краям (маска на отдельном слое, чтобы не
+   задеть аватары), и тёплое пятно света под ними. Аватары отделены от
+   узора кольцом цвета фона и мягкой тенью — узор их подчёркивает. */
+.quick-room__people {
+	position: relative;
+	isolation: isolate;
+	background-color: color-mix(in oklch, var(--accent) 4%, var(--bg));
+	background-image: radial-gradient(ellipse 50% 120% at 50% 60%, color-mix(in oklch, var(--accent) 14%, transparent), transparent 70%);
+}
+.quick-room__people::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: calc(-1 * var(--z-raised));
+	background-image: repeating-radial-gradient(
+		circle at 50% 42%,
+		transparent 0 calc(1.375rem - 1px),
+		color-mix(in oklch, var(--accent) 26%, transparent) calc(1.375rem - 1px) 1.375rem
+	);
+	mask-image: radial-gradient(ellipse 46% 130% at 50% 42%, var(--black) 15%, transparent 72%);
+	pointer-events: none;
+}
+.quick-people {
+	justify-content: safe center;
+	padding-block: var(--space-m) var(--space-s);
+	padding-inline: var(--space-s);
+}
+.quick-person {
+	inline-size: 6rem;
+	text-align: center;
+}
+.quick-person__ava {
+	box-shadow:
+		0 0 0 3px var(--bg),
+		0 0.25rem 0.75rem color-mix(in oklch, var(--fg) 12%, transparent);
+	font-size: var(--step-1);
+	transition:
+		box-shadow var(--transition-speed) var(--transition-ease),
+		opacity var(--transition-speed) var(--transition-ease),
+		transform 90ms linear;
+}
+.quick-person__name {
+	max-inline-size: 100%;
+	padding-inline: var(--space-2xs);
+	border-radius: var(--radius-full);
+	background-color: color-mix(in oklch, var(--bg) 82%, transparent);
+	font-size: var(--step--1);
+	font-weight: var(--weight-medium);
+	transition: color var(--transition-speed) var(--transition-ease);
+}
+.quick-person__status--lost {
+	color: var(--warn-ink);
+}
+.quick-room .quick-person__retry {
+	font-size: var(--step--2);
+}
+/* Значок «в голосе» — кружок с микрофоном в правом нижнем углу круга. */
+.quick-person__mic {
+	position: absolute;
+	inset-block-end: -0.125rem;
+	inset-inline-end: -0.25rem;
+	display: grid;
+	place-items: center;
+	inline-size: 1.25rem;
+	block-size: 1.25rem;
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius-full);
+	background-color: var(--room-raised);
+	color: var(--fg);
+}
+.quick-person__mic .icon {
+	inline-size: 0.75rem;
+	block-size: 0.75rem;
+}
+/* Соединяется / не слышит — круг приглушён, пунктирная обводка. */
+.quick-person.is-connecting .quick-person__ava,
+.quick-person.is-lost .quick-person__ava {
+	opacity: 0.55;
+	box-shadow:
+		0 0 0 3px var(--bg),
+		0 0 0 5px transparent;
+	outline: 2px dashed var(--warn-edge);
+	outline-offset: 3px;
+}
+
+/* Говорит. --level (0…1) пишет на карточку requestAnimationFrame комнаты
+   (без перерисовки Preact): от него растут сияние и «дыхание» буквы.
+   Поверх — два кольца-волны, расходящиеся от круга. */
+.quick-person.is-speaking .quick-person__ava {
+	box-shadow:
+		0 0 0 3px var(--bg),
+		0 0 0 5px var(--accent),
+		0 0 calc(0.5rem + var(--level, 0) * 2rem) calc(var(--level, 0) * 0.5rem) color-mix(in oklch, var(--accent) 70%, transparent);
+	transform: scale(calc(1 + var(--level, 0) * 0.07));
+}
+.quick-person.is-speaking .quick-ava__letter {
+	transform: scale(calc(1 + var(--level, 0) * 0.14));
+	transition: transform 90ms linear;
+}
+.quick-person.is-speaking .quick-person__name {
+	color: var(--accent);
+}
+.quick-person__ava::before,
+.quick-person__ava::after {
+	content: "";
+	position: absolute;
+	inset: -5px;
+	border: 2px solid var(--accent);
+	border-radius: inherit;
+	opacity: 0;
+	pointer-events: none;
+}
+.quick-person.is-speaking .quick-person__ava::before,
+.quick-person.is-speaking .quick-person__ava::after {
+	animation: quick-speak-wave 1.6s var(--ease) infinite;
+}
+.quick-person.is-speaking .quick-person__ava::after {
+	animation-delay: 0.8s;
+}
+@keyframes quick-speak-wave {
+	from {
+		opacity: 0.75;
+		transform: scale(1);
+	}
+	to {
+		opacity: 0;
+		transform: scale(1.7);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.quick-person.is-speaking .quick-person__ava::before,
+	.quick-person.is-speaking .quick-person__ava::after {
+		animation: none;
+	}
+	.quick-person.is-speaking .quick-ava__letter {
+		transform: none;
+	}
+	.quick-person.is-speaking .quick-person__ava {
+		transform: none;
+		box-shadow:
+			0 0 0 3px var(--bg),
+			0 0 0 5px var(--accent);
+	}
+}
+
+/* ---- Плашка ---------------------------------------------------------- */
+.quick-room__notice {
+	padding-block: var(--space-xs);
+	border-block-end: var(--border-width) solid var(--warn-edge);
+	background-color: var(--warn-surface);
+	color: var(--warn-ink);
+	font-size: var(--step--1);
+	line-height: 1.4;
+}
+.quick-room__notice--bad {
+	border-block-end-color: var(--bad-edge);
+	background-color: var(--bad-surface);
+	color: var(--bad);
+}
+.quick-room__notice .icon {
+	inline-size: 1.25rem;
+	block-size: 1.25rem;
+}
+
+/* ---- Лента ----------------------------------------------------------- */
+.quick-room__ephemeral {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2xs);
+	margin-block-end: var(--space-xs);
+	padding: var(--space-3xs) var(--space-s);
+	border-radius: var(--radius-full);
+	background-color: var(--surface);
+	color: var(--muted);
+	font-size: var(--step--2);
+	text-align: center;
+}
+.quick-room__ephemeral .icon {
+	flex: none;
+	inline-size: 1em;
+	block-size: 1em;
+}
+.quick-room__alone,
+.quick-room__empty {
+	margin-block: auto;
+	text-align: center;
+	color: var(--muted);
+}
+.quick-room__alone {
+	max-inline-size: 26rem;
+	padding-block: var(--space-l);
+}
+.quick-room__alone h3 {
+	color: var(--fg);
+	font-size: var(--step-1);
+	font-weight: 600;
+}
+.quick-room__alone-avas {
+	margin-block-end: var(--space-2xs);
+}
+.quick-room__alone-actions {
+	inline-size: min(19rem, 100%);
+	margin-block-start: var(--space-2xs);
+}
+
+/* Сообщения. Серия одного человека — плотно, между сериями — шире. */
+.quick-msg + .quick-msg {
+	margin-block-start: var(--space-3xs);
+}
+.quick-msg + .quick-msg--first {
+	margin-block-start: var(--space-xs);
+}
+.quick-msg--own {
+	justify-content: flex-end;
+}
+.quick-msg__spacer {
+	inline-size: 1.75rem;
+}
+/* Имя в пузыре — цвета аватара собеседника. */
+.quick-room .quick-msg {
+	--tone-hue: calc(var(--accent-hue) + var(--tone, 0) * 60);
+	--ava-fg: light-dark(oklch(0.42 0.1 var(--tone-hue)), oklch(0.87 0.07 var(--tone-hue)));
+}
+
+/* ---- Нижняя панель --------------------------------------------------- */
+.quick-input {
+	min-block-size: var(--control-h-lg); /* одна высота с кнопками голоса */
+	padding: var(--space-3xs) var(--space-3xs) var(--space-3xs) var(--space-s);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius-lg);
+	background-color: var(--room-raised);
+	transition: border-color var(--transition-speed) var(--transition-ease);
+}
+.quick-input:focus-within {
+	border-color: var(--accent);
+}
+.quick-room .quick-input textarea {
+	min-block-size: 2.375rem;
+	max-block-size: 8.5rem; /* около пяти строк, дальше — скролл внутри */
+	padding: 0.5rem 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	line-height: 1.4;
+	resize: none;
+	overflow-y: auto;
+}
+.quick-room .quick-input textarea:focus-visible {
+	outline: none;
+	box-shadow: none;
+}
+/* «Микрофон» — переключатель (aria-pressed на вторичной): включён — четыре
+   столбика своего уровня (--level пишет room-audio.js), выключен —
+   зачёркнутая иконка, без столбиков. */
+.quick-mic-bars {
+	display: inline-flex;
+	align-items: flex-end;
+	gap: 2px;
+	block-size: 1rem;
+	margin-inline-start: var(--space-3xs);
+}
+.quick-mic-bars i {
+	inline-size: 3px;
+	block-size: 100%;
+	border-radius: 1px;
+	background-color: var(--accent);
+	transform-origin: bottom;
+	transform: scaleY(calc(0.3 + var(--level, 0) * var(--bar, 0.7)));
+	transition: transform 80ms linear;
+}
+.quick-mic-bars i:nth-child(1) { --bar: 0.6; }
+.quick-mic-bars i:nth-child(2) { --bar: 1; }
+.quick-mic-bars i:nth-child(3) { --bar: 0.8; }
+.quick-mic-bars i:nth-child(4) { --bar: 0.5; }
+@media (prefers-reduced-motion: reduce) {
+	.quick-mic-bars i {
+		transition: none;
+	}
+}
+.quick-person__mic--off {
+	color: var(--muted);
+}
+
+/* ---- Подтверждение «Завершить» ---------------------------------------- */
+.quick-end-dialog {
+	inline-size: min(24rem, calc(100vw - 2 * var(--gutter)));
+	margin: auto;
+	padding: 0;
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius-lg);
+	background-color: var(--bg);
+	color: var(--fg);
+	box-shadow: var(--shadow);
+}
+.quick-end-dialog::backdrop {
+	background-color: var(--overlay-backdrop-tint);
+}
+.quick-end-dialog h2 {
+	font-size: var(--step-1);
+	font-weight: 600;
+}
+.quick-end-dialog p {
+	color: var(--muted);
+}
+.quick-end-dialog__actions {
+	justify-content: flex-end;
+	margin-block-start: var(--space-2xs);
+}
+
+/* Кнопки голоса — той же высоты, что поле сообщения рядом. */
+.quick-room .quick-voice__btn {
+	min-block-size: var(--control-h-lg);
+}
+
+/* ---- Телефон --------------------------------------------------------- */
+@media (max-width: 47.99em) {
+	/* Нижняя панель в две строки: голос над полем (поле — у клавиатуры).
+	   В DOM поле первое, поэтому column-reverse. */
+	.quick-room__dock-row {
+		flex-direction: column-reverse;
+		align-items: stretch;
+	}
+	.quick-room .quick-voice > * {
+		flex: 1 1 0;
+	}
+	/* «Позвать» — только иконка: квадрат высотой кнопки. */
+	.quick-room .quick-room__invite > span {
+		display: none;
+	}
+	.quick-room .quick-room__invite {
+		inline-size: var(--btn-h);
+		padding-inline: 0;
+	}
+	.quick-people {
+		column-gap: var(--space-m);
+	}
+	.quick-person {
+		inline-size: 5.25rem;
+	}
+	.quick-person__ava {
+		--ava-size: 2.75rem;
+	}
+	.quick-room__ephemeral-more {
+		display: none;
+	}
+	.quick-room .quick-ava--sm {
+		--ava-size: 1.625rem;
+	}
+	.quick-msg__spacer {
+		inline-size: 1.625rem;
+	}
+}

@@ -1,0 +1,15 @@
+/* Врезка: предупреждение или ошибка рядом с тем, к чему относится. */
+.callout {
+	padding: var(--space-s);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius-control);
+	background-color: var(--surface-raised);
+	font-size: var(--step--1);
+}
+.callout--warn {
+	border-color: color-mix(in oklch, var(--warn), transparent 55%);
+}
+.callout--bad {
+	border-color: color-mix(in oklch, var(--bad), transparent 55%);
+	color: var(--bad);
+}

@@ -79,7 +79,7 @@ func TestCoalescer_CallNewSessionAfterGapPushesAgain(t *testing.T) {
 	c := NewCoalescer(0)
 	now := time.Now()
 	c.ShouldPush("t1", PushCall, now)
-	afterGap := now.Add(31 * time.Second)
+	afterGap := now.Add(CallSessionGap + time.Second)
 	if !c.ShouldPush("t1", PushCall, afterGap) {
 		t.Fatal("a new call signal after the session gap must be treated as a new call and push again")
 	}

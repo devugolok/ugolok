@@ -24,6 +24,11 @@ deploy/island/turncreds.env
 # Э-PUSH (TZ-PUSH-ANDROID.md, П1) — секреты моста/ntfy, тот же принцип.
 deploy/island/push-bridge.env
 deploy/island/push-bridge-plugin.env
+deploy/island-test/push-bridge.env
+deploy/island-test/push-bridge-plugin.env
+# Ключи Blossom (R2/S3) — только на VPS. rsync --delete их не стирает.
+deploy/island/blossom.env
+deploy/island-test/blossom.env
 # ntfy auth.db/cache.db создаются в volume /var/lib/ugolok/ntfy на VPS, не в git —
 # перечислено здесь на случай локального docker compose up с bind-mount вместо volume.
 deploy/island/ntfy-data/
@@ -49,3 +54,10 @@ server/blossom/blossom.log
 # версионируются, pid/лог — нет.
 server/coturn/turnserver.pid
 server/coturn/coturn.logserver/strfry/mirror-state.json
+
+# Дежурный собеседник (живой бот на проде) — локальный инструмент, не код проекта
+tests/harness/live-desk.mjs
+
+# Приватные ключи подписи config (scripts/sign-config.mjs keygen) живут ВНЕ репозитория; маски — страховка.
+*.key.pem
+ugolok-config-*.key*

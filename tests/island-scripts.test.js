@@ -102,11 +102,11 @@ test("backup: повреждённый/пустой экспорт relay не в
 test("health: все сервисы отвечают -> 0; отказ blossom -> 1 с понятной причиной", () => {
 	const sb = sandbox();
 	sb.stub("docker", 'cat >/dev/null; echo \'{"id":"0","action":"accept"}\'');
-	sb.stub("curl", 'case "$*" in *nostr+json*) echo \'{"name":"ugolok"}\';; *) true;; esac');
+	sb.stub("curl", 'case "$*" in *nostr+json*) echo \'{"name":"ugolok"}\';; *8090/turn-credentials*) echo 200;; *) true;; esac');
 	const ok = run("island-health.sh", ["prod"], sb.env({ HEALTH_TIMEOUT: "2", HEALTH_INTERVAL: "0" }));
 	assert.equal(ok.status, 0, ok.stderr);
 
-	sb.stub("curl", 'case "$*" in *nostr+json*) echo \'{"name":"ugolok"}\';; *8000/stats*) exit 22;; *) true;; esac');
+	sb.stub("curl", 'case "$*" in *nostr+json*) echo \'{"name":"ugolok"}\';; *8090/turn-credentials*) echo 200;; *8000/stats*) exit 22;; *) true;; esac');
 	const bad = run("island-health.sh", ["prod"], sb.env({ HEALTH_TIMEOUT: "1", HEALTH_INTERVAL: "0" }));
 	assert.equal(bad.status, 1);
 	assert.match(bad.stderr, /blossom: \/stats не отвечает/);
@@ -116,10 +116,23 @@ test("health: все сервисы отвечают -> 0; отказ blossom ->
 test("health: плагин политики молчит (relay поднялся, но отвергал бы все записи) -> провал", () => {
 	const sb = sandbox();
 	sb.stub("docker", "cat >/dev/null; exit 0"); // ничего не ответил
-	sb.stub("curl", 'case "$*" in *nostr+json*) echo \'{"name":"ugolok"}\';; *) true;; esac');
+	sb.stub("curl", 'case "$*" in *nostr+json*) echo \'{"name":"ugolok"}\';; *8090/turn-credentials*) echo 200;; *) true;; esac');
 	const res = run("island-health.sh", ["prod"], sb.env({ HEALTH_TIMEOUT: "1", HEALTH_INTERVAL: "0" }));
 	assert.equal(res.status, 1);
 	assert.match(res.stderr, /плагин политики не отвечает/);
+});
+
+test("health: turncreds 401 — сервер жив и требует подпись; 000 — его нет", () => {
+	const sb = sandbox();
+	sb.stub("docker", 'cat >/dev/null; echo \'{"id":"0","action":"accept"}\'');
+	sb.stub("curl", 'case "$*" in *nostr+json*) echo \'{"name":"ugolok"}\';; *8090/turn-credentials*) echo 401;; *) true;; esac');
+	const ok = run("island-health.sh", ["prod"], sb.env({ HEALTH_TIMEOUT: "1", HEALTH_INTERVAL: "0" }));
+	assert.equal(ok.status, 0, ok.stderr);
+
+	sb.stub("curl", 'case "$*" in *nostr+json*) echo \'{"name":"ugolok"}\';; *8090/turn-credentials*) echo 000;; *) true;; esac');
+	const bad = run("island-health.sh", ["prod"], sb.env({ HEALTH_TIMEOUT: "1", HEALTH_INTERVAL: "0" }));
+	assert.equal(bad.status, 1);
+	assert.match(bad.stderr, /turncreds: \/turn-credentials не отвечает/);
 });
 
 const BLOSSOM_CFG = `access_control_rules:
@@ -204,7 +217,7 @@ test("плагин работает в раскладке контейнера (
 	mkdirSync(join(dst, "server/strfry"), { recursive: true });
 	mkdirSync(join(dst, "src/domain/discovery"), { recursive: true });
 	for (const f of ["whitelist-plugin.mjs", "write-policy.mjs", "rate-limit.mjs", "push-forward.mjs"]) writeFileSync(join(dst, "server/strfry", f), readFileSync(resolve("server/strfry", f)));
-	for (const f of ["wordfilter.js", "stopwords.json"]) writeFileSync(join(dst, "src/domain/discovery", f), readFileSync(resolve("src/domain/discovery", f)));
+	for (const f of ["wordfilter.js", "discovery-expiry.js", "stopwords.json"]) writeFileSync(join(dst, "src/domain/discovery", f), readFileSync(resolve("src/domain/discovery", f)));
 	writeFileSync(join(dst, "package.json"), '{"type":"module"}\n');
 	const conf = join(root, "conf");
 	mkdirSync(conf);

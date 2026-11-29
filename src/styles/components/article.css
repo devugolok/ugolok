@@ -1,0 +1,96 @@
+/* Статья — типографика текста поста на его странице (MarkdownView
+ * variant="article") и в редакторе (класс на .ProseMirror): что пишешь, то и
+ * получишь. Все величины — токены --article-* (minimal.css, слой tokens).
+ * Обоснование и источники — docs/typography.md.
+ *
+ * Ритм — «Stack» из Every Layout: отступ только сверху и только между
+ * соседями (> * + *), у краёв — ноль, схлопывание полей не участвует.
+ * Комментарии, чат и справка остаются на .md-view и этих правил не видят. */
+
+.article {
+	font-size: var(--article-size);
+	line-height: var(--article-leading);
+	max-inline-size: var(--article-measure);
+	overflow-wrap: break-word;
+}
+
+/* Поток: у блока нет своих полей, зазор задаёт сосед сверху. */
+.article > * {
+	margin-block: 0;
+}
+.article > * + * {
+	margin-block-start: var(--article-flow);
+}
+
+/* Абзац: ширину держит сама статья; мягкий перенос CommonMark (\n внутри
+   абзаца) виден как перенос строки. */
+.article p {
+	max-inline-size: none;
+	white-space: pre-wrap;
+}
+
+/* Заголовки: плотнее тела, воздуха сверху больше, чем снизу — заголовок
+   принадлежит тексту под ним (Butterick, «Headings»). */
+.article :is(h1, h2, h3, h4, h5, h6) {
+	font-family: var(--font-display);
+	font-weight: var(--weight-semibold);
+	line-height: var(--article-heading-leading);
+	letter-spacing: var(--heading-letter-spacing);
+	text-wrap: balance;
+}
+.article h1 {
+	font-size: var(--article-h1);
+}
+.article h2 {
+	font-size: var(--article-h2);
+}
+.article :is(h3, h4, h5, h6) {
+	font-size: var(--article-h3);
+}
+.article > :is(h1, h2, h3, h4, h5, h6) {
+	margin-block-start: var(--article-heading-above);
+}
+.article > :is(h1, h2, h3, h4, h5, h6) + * {
+	margin-block-start: var(--article-heading-below);
+}
+
+/* Списки: пункты ближе друг к другу, чем абзацы, — список читается одним
+   блоком. Текст пункта лежит в <p> — у него полей нет. */
+.article :is(ul, ol) {
+	padding-inline-start: var(--space-l);
+}
+.article li {
+	margin-block: 0;
+}
+.article li + li {
+	margin-block-start: var(--article-flow-item);
+}
+.article li > * {
+	margin-block: 0;
+}
+.article li > * + * {
+	margin-block-start: var(--article-flow-item);
+}
+
+/* Цитата: внутри — тот же поток, что в статье. */
+.article blockquote {
+	margin-inline: 0;
+}
+.article blockquote > * {
+	margin-block: 0;
+}
+.article blockquote > * + * {
+	margin-block-start: var(--article-flow);
+}
+
+/* Разделитель — смена темы: полторы строки с обеих сторон. */
+.article > hr,
+.article > hr + * {
+	margin-block-start: var(--article-heading-above);
+}
+
+/* Край статьи — ноль: зазор вокруг даёт контейнер. Последним, чтобы
+   перебить правила заголовка и разделителя выше. */
+.article > :first-child {
+	margin-block-start: 0;
+}

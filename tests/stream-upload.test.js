@@ -4,8 +4,9 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { encryptChunk } from "../src/domain/files/crypto.js";
 import { putStream } from "../src/domain/files/content.js";
-import { chunkSizeFor } from "../src/domain/media/upload-plan.js";
+import { UPLOAD_PIECE_BYTES } from "../src/domain/media/upload-plan.js";
 import { putFileStreaming, putFilesStreaming } from "../src/domain/files/stream-upload.js";
+import { getRange, clearManifestCache } from "../src/domain/files/content.js";
 
 const ALICE_PRIV = new Uint8Array(32).fill(1);
 
@@ -53,13 +54,15 @@ function fakeFile(bytes, mime = "application/octet-stream") {
 	return new Blob([bytes], { type: mime });
 }
 
-test("putFileStreaming: бит-в-бит совпадает с putStream на тех же байтах/fileKey/chunkSize", async () => {
+test("putFileStreaming: манифест v2, каждый кусок — свой блоб, файл читается обратно; v1 putStream не сломан", async () => {
 	const original = new Uint8Array(5000);
 	crypto.getRandomValues(original);
 	const fileKey = crypto.getRandomValues(new Uint8Array(32));
 
 	const stream1 = makeFakeBlossom();
 	const viaStream = await putStream(original, { name: "x.bin", mime: "application/octet-stream", chunkSize: 512, serverUrl: "https://blossom.test", privateKey: ALICE_PRIV, fetchImpl: stream1.fetchImpl, fileKey });
+	assert.equal(viaStream.manifest.v, 1);
+	assert.equal(typeof viaStream.manifest.blobSha256, "string");
 
 	const stream2 = makeFakeBlossom();
 	const viaStreaming = await putFileStreaming(fakeFile(original), {
@@ -73,21 +76,24 @@ test("putFileStreaming: бит-в-бит совпадает с putStream на т
 		encryptChunk: directEncryptChunk,
 	});
 
-	// keyId — случайный per-вызов (crypto.getRandomValues), намеренно не совпадает
-	// между двумя независимыми вызовами; остальной манифест обязан совпасть бит-в-бит.
-	const { keyId: keyId1, ...manifestRest1 } = viaStream.manifest;
-	const { keyId: keyId2, ...manifestRest2 } = viaStreaming.manifest;
-	void keyId1;
-	void keyId2;
-	assert.deepEqual(manifestRest2, manifestRest1);
-	assert.notEqual(viaStreaming.manifest.blobSha256, undefined);
-	assert.deepEqual(viaStreaming.fileKey, viaStream.fileKey);
-	assert.equal(viaStreaming.size, viaStream.size);
-	// тела в обоих фейковых хранилищах идентичны байт-в-байт
-	assert.deepEqual(stream2.store.get(viaStreaming.manifest.blobSha256), stream1.store.get(viaStream.manifest.blobSha256));
+	assert.equal(viaStreaming.manifest.v, 2);
+	assert.equal(viaStreaming.manifest.blobs.length, viaStreaming.manifest.chunks.length);
+	assert.equal(viaStreaming.manifest.blobSha256, undefined);
+	assert.deepEqual(viaStreaming.fileKey, fileKey);
+	assert.equal(viaStreaming.size, original.length);
+	// В хранилище нет одного блоба на весь шифротекст — только куски и манифест.
+	const contentBodies = viaStreaming.manifest.blobs.map((hash) => stream2.store.get(hash));
+	assert.equal(contentBodies.length > 1, true);
+	for (const body of contentBodies) assert.ok(body.length < original.length);
+	clearManifestCache();
+	const back = await getRange(viaStreaming.manifest, viaStreaming.fileKey, 0, original.length, { serverUrl: "https://blossom.test", fetchImpl: stream2.fetchImpl });
+	assert.deepEqual(new Uint8Array(back), original);
+	clearManifestCache();
+	const legacy = await getRange(viaStream.manifest, viaStream.fileKey, 0, original.length, { serverUrl: "https://blossom.test", fetchImpl: stream1.fetchImpl });
+	assert.deepEqual(new Uint8Array(legacy), original);
 });
 
-test("putFileStreaming: chunkSize по умолчанию — chunkSizeFor(file.size), не плоская константа", async () => {
+test("putFileStreaming: размер порции по умолчанию — UPLOAD_PIECE_BYTES, не chunkSizeFor", async () => {
 	// crypto.getRandomValues ограничен 65536 байтами за вызов (Web Crypto) —
 	// детерминированное заполнение вместо случайного, содержимое здесь не важно.
 	const original = new Uint8Array(300000);
@@ -108,8 +114,8 @@ test("putFileStreaming: chunkSize по умолчанию — chunkSizeFor(file.
 		encryptChunk: countingEncrypt,
 	});
 
-	assert.equal(manifest.chunkSize, chunkSizeFor(original.length));
-	assert.equal(seenChunkSizes, Math.ceil(original.length / chunkSizeFor(original.length)));
+	assert.equal(manifest.chunkSize, UPLOAD_PIECE_BYTES);
+	assert.equal(seenChunkSizes, Math.ceil(original.length / UPLOAD_PIECE_BYTES));
 });
 
 test("putFileStreaming: signal уже aborted до вызова — AbortError, fetchImpl не вызывается", async () => {

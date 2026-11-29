@@ -71,6 +71,25 @@ test("move: PreconditionError при попытке переместить па�
 	assert.equal(op.code, "CYCLE");
 });
 
+test("P4: цель глубже предела подъёма всё равно считается своим поддеревом", () => {
+	let S = createInitialState();
+	let parent = ROOT_ID;
+	let top;
+	let deep;
+	for (let i = 0; i < 130; i++) {
+		const newId = `deep-${i}`;
+		const op = createFolder(S, parent, `n${i}`, newId, label());
+		assert.ok(!(op instanceof PreconditionError));
+		S = applyOp(S, op);
+		if (i === 0) top = newId;
+		deep = newId;
+		parent = newId;
+	}
+	const op = move(S, top, deep, label());
+	assert.ok(op instanceof PreconditionError);
+	assert.equal(op.code, "CYCLE");
+});
+
 test("move: перемещение папки САМОЙ В СЕБЯ отклонено", () => {
 	let S = createInitialState();
 	let a;

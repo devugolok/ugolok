@@ -35,6 +35,20 @@ test("dismissToast: спустя время анимации ухода — ре
 	assert.equal(toasts.value.length, 0);
 });
 
+test("pushToast: тот же заголовок и текст не плодит вторую копию", () => {
+	const first = pushToast({ title: "Новый запрос", body: "один и тот же" });
+	const second = pushToast({ title: "Новый запрос", body: "один и тот же" });
+	assert.equal(first, second);
+	assert.equal(toasts.value.length, 1);
+});
+
+test("pushToast: больше трёх разных тостов не складываются стеной — видны последние три", () => {
+	for (let i = 0; i < 6; i++) pushToast({ title: `t${i}` });
+	const visible = toasts.value.filter((item) => !item.leaving);
+	assert.equal(visible.length, 3);
+	assert.deepEqual(visible.map((item) => item.title), ["t3", "t4", "t5"]);
+});
+
 test("dismissToast: несуществующий id -> не бросает, не трогает остальные", () => {
 	pushToast({ title: "A" });
 	assert.doesNotThrow(() => dismissToast(999999));

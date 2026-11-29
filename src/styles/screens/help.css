@@ -1,0 +1,31 @@
+/* Экран (слой screens). Справка: рубрикатор и статья. */
+/* display:grid ОСТАЁТСЯ (не .grid) — фиксированная колонка-рубрикатор
+   220px + резиновый контент, .grid (composition) даёт только auto-fit
+   minmax-колонки, не покрывает точную ширину сайдбара + медиазапрос
+   ниже, схлопывающий её в 1 колонку на узких экранах. */
+.app-layout .help-layout,
+.auth-layout .help-layout {
+	display: grid;
+	grid-template-columns: 220px 1fr;
+	gap: var(--space-m);
+	align-items: start;
+}
+@media (max-width: 47.99em) { /* --bp-phablet */
+	.app-layout .help-layout,
+	.auth-layout .help-layout {
+		grid-template-columns: 1fr;
+	}
+}
+.app-layout .help-content,
+.auth-layout .help-content {
+	min-width: 0;
+	background-color: var(--surface);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius);
+	padding: var(--space-m);
+}
+/* Справка — длинный текст с рубрикатором: в 34rem на компьютере оставалось
+   3-4 слова в строке. */
+.auth-layout:has(.help-layout) {
+	max-inline-size: calc(60rem + 2 * var(--gutter));
+}

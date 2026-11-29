@@ -1,25 +1,25 @@
 // CONTRACTS.md §DISCOVERY, T8 — БЕЗ зависимостей от браузерного API: этот файл
 // импортируется и клиентом (refreshDiscoveryProfiles/VisibilitySection), и
 // серверным write-policy плагином strfry (Node, server/strfry/whitelist-plugin.mjs).
-// Известный предел (задокументирован тестом): межскриптовые confusable-омографы
-// (кириллическая "а" вместо латинской и т.п.) не ловятся — NFKD их не
-// декомпозирует друг в друга, полная таблица Unicode confusables (TR39) —
-// несоразмерная сложность для фильтра, который и так "ловит ленивых, упорных — нет".
+// Полная таблица TR39 не нужна: словарь модерации короткий. Складываем
+// латинские и греческие двойники в кириллицу и выкидываем всё, что не буква,
+// чтобы разрядка, точки и «пидoр» с латинской o не проходили мимо.
+
+const HOMOGLYPHS = new Map([
+	["a", "а"], ["e", "е"], ["o", "о"], ["p", "р"], ["c", "с"], ["x", "х"], ["y", "у"],
+	["i", "і"], ["k", "к"], ["m", "м"], ["t", "т"], ["h", "н"],
+	["0", "о"], ["1", "і"], ["3", "е"],
+	["α", "а"], ["ο", "о"], ["ε", "е"], ["ρ", "р"], ["ι", "і"], ["κ", "к"], ["ν", "н"],
+]);
 
 export function normalize(text) {
 	if (typeof text !== "string") return "";
 
-	let result = text.toLowerCase();
-	result = result.normalize("NFKD");
-	// Combining-марки (U+0300-U+036F) — стандартный парный приём с NFKD.
-	result = result.replace(/[̀-ͯ]/g, "");
-	// Цифры-гомоглифы (ТЗ, буквально три примера): 0->о, 1->і, 3->е.
-	result = result.replace(/0/g, "о").replace(/1/g, "і").replace(/3/g, "е");
-	// Полностью убрать пробелы (не схлопнуть до одного) — иначе разрядка
-	// "п и д о р" не свелась бы к "пидор".
-	result = result.replace(/\s+/g, "");
-
-	return result;
+	let result = text.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "");
+	result = Array.from(result, (ch) => HOMOGLYPHS.get(ch) ?? ch).join("");
+	// Пробелы, точки, дефисы и прочая не-буква. Разрядка «п и д о р» и
+	// «п.и.д.о.р» сходятся к тем же буквам, что и слово в словаре.
+	return result.replace(/[^\p{L}]/gu, "");
 }
 
 export function findMatches(text, dictionary) {

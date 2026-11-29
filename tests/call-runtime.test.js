@@ -317,7 +317,7 @@ test("handleIncomingSignal: событие для чужой (устаревше
 // IDLE — на экране "звонит" контакт, который уже сам закрыл свою сессию.
 test("handleIncomingSignal: REMOTE_OFFER старше RING_TIMEOUT (доставлен с опозданием, напр. после сна телефона) игнорируется — IDLE не превращается в звонок-призрак", async () => {
 	const { runtime } = makeRuntime(BOB_PRIV, BOB_PUB);
-	const staleCreatedAt = Math.floor(Date.now() / 1000) - 45; // старше RING_TIMEOUT=30с
+	const staleCreatedAt = Math.floor(Date.now() / 1000) - 70; // старше RING_TIMEOUT=60с
 	const staleOffer = buildCallSignalEvent(ALICE_PRIV, BOB_PUB, { type: "offer", sessionId: "ghost", sdp: { type: "offer", sdp: "x" } }, staleCreatedAt);
 
 	runtime.handleIncomingSignal(staleOffer);
@@ -328,7 +328,7 @@ test("handleIncomingSignal: REMOTE_OFFER старше RING_TIMEOUT (достав
 
 test("handleIncomingSignal: REMOTE_OFFER моложе RING_TIMEOUT доставляется как обычно (порог не слишком агрессивен)", async () => {
 	const { runtime } = makeRuntime(BOB_PRIV, BOB_PUB);
-	const freshCreatedAt = Math.floor(Date.now() / 1000) - 5; // моложе RING_TIMEOUT=30с
+	const freshCreatedAt = Math.floor(Date.now() / 1000) - 45; // холодный старт ~36 с, моложе RING_TIMEOUT=60с
 	const freshOffer = buildCallSignalEvent(ALICE_PRIV, BOB_PUB, { type: "offer", sessionId: "real", sdp: { type: "offer", sdp: "x" } }, freshCreatedAt);
 
 	runtime.handleIncomingSignal(freshOffer);
@@ -509,6 +509,45 @@ test("dispatch сериализован: SET_REMOTE ещё не закончил
 	await flush();
 	await flush();
 	assert.deepEqual(order, ["SET_REMOTE", "ADD_ICE"]);
+});
+
+// NAY-75, живой прогон 12.11.2026 15:27 МСК: приложение убито, экран
+// заблокирован. Два REMOTE_ICE пришли в IDLE раньше REMOTE_OFFER на ~6 мс,
+// FSM их выкинул, после ответа iceState так и остался new.
+test("ранние ICE до offer не теряются: после SET_REMOTE уходят в ADD_ICE в том же порядке", async () => {
+	const { runtime, media } = makeRuntime(BOB_PRIV, BOB_PUB);
+	const ice1 = incomingEventFrom(ALICE_PRIV, BOB_PUB, { type: "ice", sessionId: "cold-1", candidate: "cand-a" });
+	const ice2 = incomingEventFrom(ALICE_PRIV, BOB_PUB, { type: "ice", sessionId: "cold-1", candidate: "cand-b" });
+	runtime.handleIncomingSignal(ice1);
+	runtime.handleIncomingSignal(ice2);
+	await flush();
+	assert.equal(runtime.getState().name, "IDLE");
+	assert.equal(media.calls.length, 0, "до offer кандидат не должен попасть в чужой PeerConnection");
+
+	const offer = incomingEventFrom(ALICE_PRIV, BOB_PUB, { type: "offer", sessionId: "cold-1", sdp: { type: "offer", sdp: "alice-offer" } });
+	runtime.handleIncomingSignal(offer);
+	await flush();
+	assert.equal(runtime.getState().name, "INCOMING_RINGING");
+	assert.deepEqual(
+		media.calls.map((c) => c.type),
+		["SET_REMOTE", "ADD_ICE", "ADD_ICE"],
+	);
+	assert.deepEqual(
+		media.calls.filter((c) => c.type === "ADD_ICE").map((c) => c.candidate),
+		["cand-a", "cand-b"],
+	);
+});
+
+test("ранний ICE чужой сессии не применяется к offer другой сессии", async () => {
+	const { runtime, media } = makeRuntime(BOB_PRIV, BOB_PUB);
+	const ice = incomingEventFrom(ALICE_PRIV, BOB_PUB, { type: "ice", sessionId: "other-sess", candidate: "foreign" });
+	const offer = incomingEventFrom(ALICE_PRIV, BOB_PUB, { type: "offer", sessionId: "this-sess", sdp: { type: "offer", sdp: "o" } });
+	runtime.handleIncomingSignal(ice);
+	runtime.handleIncomingSignal(offer);
+	await flush();
+	assert.equal(runtime.getState().sessionId, "this-sess");
+	assert.equal(media.calls.filter((c) => c.type === "ADD_ICE").length, 0);
+	assert.ok(media.calls.some((c) => c.type === "SET_REMOTE"));
 });
 
 test("тот же offer трижды в CONNECTED без restart -> CREATE_ANSWER не вызывается", async () => {

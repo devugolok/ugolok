@@ -3,7 +3,7 @@
 // клавиатуры. Вызывается только для __TARGET__==="web" (main.jsx) — на
 // Android/Capacitor тот же --keyboard-inset считает и инжектит нативный
 // код (MainActivity.java), на остальных платформах переменная никогда не
-// устанавливается и .shell's calc() (custom.css) вырождается в обычный
+// устанавливается и .shell's calc() (minimal.css, .shell) вырождается в обычный
 // 100dvh.
 export function startKeyboardInsetTracking() {
 	if (typeof window === "undefined" || !window.visualViewport) return () => {};

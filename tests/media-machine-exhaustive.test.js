@@ -107,6 +107,11 @@ test("EVENTS покрыт полностью, δ тотальна и И1–И6 �
 		["setRepeat", { mode: "one" }],
 		["setAutoplay", { value: true }],
 		["setAutoplay", { value: false }],
+		// «Случайный порядок»: включение/выключение и шаги со случайным числом.
+		["setShuffle", { value: true }],
+		["setShuffle", { value: false }],
+		["next", { rand: 0.5 }],
+		["ended", { rand: 0.5 }],
 	];
 
 	// Каждое имя события из EVENTS обязано встретиться хотя бы раз среди рёбер обхода —

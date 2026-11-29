@@ -4,11 +4,14 @@ import assert from "node:assert/strict";
 import { db } from "../src/core/store/database.js";
 import { getPublicKey } from "../src/core/crypto/keys.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
+import { generateSecretKey } from "nostr-tools/pure";
+import { sign } from "../src/core/crypto/sign.js";
 import { decrypt as nip44Decrypt } from "../src/core/crypto/nip44.js";
 import { unwrap as nip59Unwrap } from "../src/core/crypto/nip59.js";
 import {
 	joinFromWelcome,
 	createOwnKeyPackage,
+	isKeyPackageLive,
 	deserializeState,
 	serializeState,
 	encryptApplicationMessage,
@@ -16,7 +19,7 @@ import {
 } from "../src/core/crypto/mls-session.js";
 import { encrypt as nip44Encrypt } from "../src/core/crypto/nip44.js";
 import { toEncryptedRow, fromEncryptedRow } from "../src/core/store/encrypted-table.js";
-import { MLS_GROUPS_PLAINTEXT_FIELDS, MESSAGES_PLAINTEXT_FIELDS } from "../src/core/store/table-fields.js";
+import { MLS_GROUPS_PLAINTEXT_FIELDS, MESSAGES_PLAINTEXT_FIELDS, OWN_KEY_PACKAGE_PLAINTEXT_FIELDS } from "../src/core/store/table-fields.js";
 import {
 	computeGroupId,
 	isCommitter,
@@ -32,6 +35,7 @@ import {
 	drainPendingOutgoingMessages,
 	recordGroupDecryptFailure,
 	listDesyncedChats,
+	StaleEpochEnvelopeError,
 	recreateChatConversation,
 	upsertMessage,
 	requirePublishOk,
@@ -107,6 +111,47 @@ test("ensureOwnKeyPackagePublished: публикует kind 443 и персис�
 
 	await ensureOwnKeyPackagePublished(ALICE_PUB, ALICE_PRIV, DB_KEY, publish);
 	assert.equal(publishCount, 1, "повторный вызов не должен публиковать снова");
+});
+
+test("ensureOwnKeyPackagePublished: сбой публикации не оставляет строку, следующий вызов публикует снова", async () => {
+	let calls = 0;
+	const publish = async (event) => {
+		calls++;
+		assert.equal(event.kind, 443);
+		if (calls === 1) throw new Error("relay down");
+		return { ok: true };
+	};
+	await assert.rejects(() => ensureOwnKeyPackagePublished(ALICE_PUB, ALICE_PRIV, DB_KEY, publish), /relay down/);
+	assert.equal(await db.table("ownKeyPackage").get(ALICE_PUB), undefined);
+	await ensureOwnKeyPackagePublished(ALICE_PUB, ALICE_PRIV, DB_KEY, publish);
+	assert.equal(calls, 2);
+	assert.ok(await db.table("ownKeyPackage").get(ALICE_PUB));
+});
+
+test("ensureOwnKeyPackagePublished: просроченный свой пакет публикуется заново, живой не трогается", async () => {
+	const expired = await createOwnKeyPackage(ALICE_PUB, "stale-device", { notBefore: 1n, notAfter: 2n });
+	await db.table("ownKeyPackage").put(toEncryptedRow({
+		ownerPubkey: ALICE_PUB,
+		publicPackage: expired.publicPackage,
+		privatePackage: expired.privatePackage,
+		wireBytes: expired.wireBytes,
+	}, OWN_KEY_PACKAGE_PLAINTEXT_FIELDS, DB_KEY));
+	let calls = 0;
+	await ensureOwnKeyPackagePublished(ALICE_PUB, ALICE_PRIV, DB_KEY, async (event) => {
+		calls++;
+		assert.equal(event.kind, 443);
+		return { ok: true };
+	});
+	assert.equal(calls, 1);
+	const row = fromEncryptedRow(await db.table("ownKeyPackage").get(ALICE_PUB), DB_KEY);
+	assert.equal(isKeyPackageLive(row.wireBytes), true);
+	assert.notDeepEqual(row.wireBytes, expired.wireBytes);
+
+	await ensureOwnKeyPackagePublished(ALICE_PUB, ALICE_PRIV, DB_KEY, async () => {
+		calls++;
+		return { ok: true };
+	});
+	assert.equal(calls, 1, "только что опубликованный пакет жив — второй публикации нет");
 });
 
 // AC-16 — прямой дамп таблицы (в обход домена) не должен выдавать приватный
@@ -325,6 +370,20 @@ test("hasAnyMessagesFor: false для пустой истории, true посл
 	assert.equal(await hasAnyMessagesFor(ALICE_PUB, "другой-контакт-не-затронут"), false, "не путает разных контактов");
 });
 
+test("hasAnyMessagesFor: queued и failed не доказывают, что переписка уже была", async () => {
+	await db.table("messages").add(toEncryptedRow(
+		{ ownerPubkey: ALICE_PUB, chatId: BOB_PUB, lamportTs: 1, senderPubkey: ALICE_PUB, id: "", text: "q", status: "queued", msgId: "q1" },
+		MESSAGES_PLAINTEXT_FIELDS,
+		DB_KEY,
+	));
+	await db.table("messages").add(toEncryptedRow(
+		{ ownerPubkey: ALICE_PUB, chatId: BOB_PUB, lamportTs: 2, senderPubkey: ALICE_PUB, id: "", text: "f", status: "failed", msgId: "f1" },
+		MESSAGES_PLAINTEXT_FIELDS,
+		DB_KEY,
+	));
+	assert.equal(await hasAnyMessagesFor(ALICE_PUB, BOB_PUB), false);
+});
+
 test("ensureChatEstablished: И4 — непустая mirror-история блокирует создание, ДАЖЕ если owner — коммиттер (И3 бы разрешил)", async () => {
 	// ALICE_PUB — коммиттер относительно BOB_PUB (isCommitter(ALICE,BOB)===true,
 	// см. тест выше) — БЕЗ И4 этот вызов прошёл бы гейт И3 беспрепятственно.
@@ -425,7 +484,11 @@ test("sendMessage/receiveGroupMessageEvent: полный цикл — B реал
 	assert.ok(publishedEvents.some((e) => e.kind === 446), "должен зеркалировать (kind 446)");
 	assert.equal(sentEvent.kind, 445);
 	assert.equal(eventId, sentEvent.id);
-	assert.deepEqual(sentEvent.tags, [["h", groupIdHex]]);
+	// notify-webhook: каждое 445 несёт ["un", <32 hex>] — тег «своего» события (self-tag.js).
+	assert.deepEqual(sentEvent.tags[0], ["h", groupIdHex]);
+	assert.equal(sentEvent.tags.length, 2);
+	assert.equal(sentEvent.tags[1][0], "un");
+	assert.match(sentEvent.tags[1][1], /^[0-9a-f]{32}$/);
 	// эфемерный ключ — pubkey события НЕ равен identity-ключу отправителя
 	assert.notEqual(sentEvent.pubkey, ALICE_PUB);
 
@@ -642,6 +705,34 @@ test("ensureChatEstablished: контакт с 50 устройствами -> Do
 	assert.equal(await db.table("mlsGroups").get([ALICE_PUB, groupIdHex]), undefined, "группа не должна персистироваться — Welcome для неё всё равно недоставим");
 });
 
+test("ensureChatEstablished: просроченный и битый KeyPackage пропускаются, живой попадает в группу", async () => {
+	const expired = await createOwnKeyPackage(BOB_PUB, "bob-old", { notBefore: 1n, notAfter: 2n });
+	const live = await createOwnKeyPackage(BOB_PUB, "bob-live");
+	const fetchDeviceKeyPackages = async () => new Map([
+		["bob-old", { wireBytes: expired.wireBytes, createdAt: 1 }],
+		["bob-garbage", { wireBytes: new Uint8Array([1, 2, 3, 4]), createdAt: 2 }],
+		["bob-live", { wireBytes: live.wireBytes, createdAt: 3 }],
+	]);
+	await ensureChatEstablished(ALICE_PUB, ALICE_PRIV, DB_KEY, BOB_PUB, async () => ({ ok: true }), fetchDeviceKeyPackages);
+	const known = (await db.table("knownContactDevices").toArray()).map((row) => row.deviceId).sort();
+	assert.deepEqual(known, ["bob-live"]);
+	const groupIdHex = toHex(computeGroupId(ALICE_PUB, BOB_PUB));
+	assert.ok(await db.table("mlsGroups").get([ALICE_PUB, groupIdHex]));
+});
+
+test("ensureChatEstablished: ни одного живого KeyPackage -> errors.noLiveKeyPackage, группы нет", async () => {
+	const expired = await createOwnKeyPackage(BOB_PUB, "bob-old", { notBefore: 1n, notAfter: 2n });
+	await assert.rejects(
+		() => ensureChatEstablished(
+			ALICE_PUB, ALICE_PRIV, DB_KEY, BOB_PUB, async () => ({ ok: true }),
+			async () => new Map([["bob-old", { wireBytes: expired.wireBytes, createdAt: 1 }]]),
+		),
+		(e) => e.key === "errors.noLiveKeyPackage",
+	);
+	const groupIdHex = toHex(computeGroupId(ALICE_PUB, BOB_PUB));
+	assert.equal(await db.table("mlsGroups").get([ALICE_PUB, groupIdHex]), undefined);
+});
+
 // Редизайн интерфейса, этап 5 (CONTRACTS.md) — chatActivity: три точки
 // записи внутри chat.js (doSendMessage x2, doReceiveGroupMessageEvent).
 
@@ -850,6 +941,27 @@ test("этап 29/этап B: sendMessage(attachments) — массив влож
 	assert.deepEqual(bobRow.attachments, attachments, "и попадают в его локальную строку тоже");
 });
 
+test("повтор уже сохранённого чужого 445 не кормит ратчет, даже если журнал обработанных стёрт", async () => {
+	const { groupId, bobSerializedState } = await establishAliceToBob();
+	const groupIdHex = toHex(groupId);
+	const sentEvents = [];
+	await sendMessage(ALICE_PUB, ALICE_PRIV, DB_KEY, BOB_PUB, "раз", 1, async (event) => {
+		sentEvents.push(event);
+		return { ok: true };
+	});
+	const sentEvent = sentEvents.find((event) => event.kind === 445);
+	const first = await asBob(groupIdHex, bobSerializedState, () =>
+		receiveGroupMessageEvent(BOB_PUB, BOB_PRIV, DB_KEY, sentEvent, async () => ({ ok: true })),
+	);
+	assert.equal(first.result.text, "раз");
+	await db.table("processedGroupEvents").where("ownerPubkey").equals(BOB_PUB).delete();
+	const second = await asBob(groupIdHex, first.updatedBobSerializedState, () =>
+		receiveGroupMessageEvent(BOB_PUB, BOB_PRIV, DB_KEY, sentEvent, async () => ({ ok: true })),
+	);
+	assert.equal(second.result, null);
+	assert.deepEqual(second.updatedBobSerializedState, first.updatedBobSerializedState);
+});
+
 function encodeBase64(bytes) {
 	return btoa(String.fromCharCode.apply(null, bytes));
 }
@@ -943,6 +1055,58 @@ test("recordGroupDecryptFailure: копит счётчик, desynced стано�
 	assert.equal(row.desynced, true, "на пороге (3 подряд) — уже desynced");
 });
 
+test("N4: kind 445 старше установки группы не копит desync, событие этой эпохи по-прежнему бросает", async () => {
+	const { groupId } = await establishAliceToBob();
+	const groupIdHex = toHex(groupId);
+	const row = fromEncryptedRow(await db.table("mlsGroups").get([ALICE_PUB, groupIdHex]), DB_KEY);
+	assert.equal(typeof row.installedAt, "number");
+
+	for (let i = 0; i < 3; i++) {
+		const stale = sign(
+			{ kind: 445, tags: [["h", groupIdHex]], content: "not-ciphertext", created_at: row.installedAt - 60 },
+			generateSecretKey(),
+		);
+		await assert.rejects(
+			() => receiveGroupMessageEvent(ALICE_PUB, ALICE_PRIV, DB_KEY, stale, async () => ({ ok: true })),
+			(error) => error instanceof StaleEpochEnvelopeError,
+		);
+		assert.equal(await db.table("processedGroupEvents").get([ALICE_PUB, stale.id]), undefined);
+	}
+	const afterStale = fromEncryptedRow(await db.table("mlsGroups").get([ALICE_PUB, groupIdHex]), DB_KEY);
+	assert.equal(afterStale.consecutiveDecryptFailures ?? 0, 0);
+	assert.equal(afterStale.desynced ?? false, false);
+	assert.equal(afterStale.installedAt, row.installedAt);
+
+	const current = sign(
+		{ kind: 445, tags: [["h", groupIdHex]], content: "not-ciphertext", created_at: row.installedAt },
+		generateSecretKey(),
+	);
+	await assert.rejects(() => receiveGroupMessageEvent(ALICE_PUB, ALICE_PRIV, DB_KEY, current, async () => ({ ok: true })));
+	const afterCurrent = fromEncryptedRow(await db.table("mlsGroups").get([ALICE_PUB, groupIdHex]), DB_KEY);
+	assert.equal(afterCurrent.consecutiveDecryptFailures ?? 0, 0, "сам приём не считает провал: счётчик пишет recordGroupDecryptFailure после TTL");
+	assert.equal(afterCurrent.desynced ?? false, false);
+});
+
+test("R1: nip44 старше installedAt не помечается обработанным и бросает, чтобы остаться в буфере", async () => {
+	const { groupId } = await establishAliceToBob();
+	const groupIdHex = toHex(groupId);
+	const row = fromEncryptedRow(await db.table("mlsGroups").get([ALICE_PUB, groupIdHex]), DB_KEY);
+	const stale = sign(
+		{ kind: 445, tags: [["h", groupIdHex]], content: "not-ciphertext", created_at: row.installedAt - 60 },
+		generateSecretKey(),
+	);
+	await assert.rejects(
+		() => receiveGroupMessageEvent(ALICE_PUB, ALICE_PRIV, DB_KEY, stale, async () => ({ ok: true })),
+		(error) => error instanceof StaleEpochEnvelopeError,
+	);
+	assert.equal(await db.table("processedGroupEvents").get([ALICE_PUB, stale.id]), undefined);
+	await assert.rejects(() => receiveGroupMessageEvent(ALICE_PUB, ALICE_PRIV, DB_KEY, stale, async () => ({ ok: true })));
+	const after = fromEncryptedRow(await db.table("mlsGroups").get([ALICE_PUB, groupIdHex]), DB_KEY);
+	assert.equal(after.consecutiveDecryptFailures ?? 0, 0);
+	assert.equal(after.desynced ?? false, false);
+	assert.equal(after.installedAt, row.installedAt);
+});
+
 test("receiveGroupMessageEvent: успешный приём СБРАСЫВАЕТ consecutiveDecryptFailures/desynced в 0/false", async () => {
 	const { groupId, bobSerializedState } = await establishAliceToBob();
 	const groupIdHex = toHex(groupId);
@@ -1024,14 +1188,14 @@ test("recreateChatConversation: немедленно создаёт НОВУЮ �
 	assert.ok(rawAfter, "новая группа обязана появиться немедленно, не только при следующей ручной отправке");
 	const rowAfter = fromEncryptedRow(rawAfter, DB_KEY);
 	assert.notDeepEqual(rowAfter.state, stateBefore, "это ДРУГАЯ, независимая группа — не восстановление старой");
-	assert.equal(rowAfter.generation, 1, "первое пересоздание — generation 1 (было 0 по умолчанию)");
+	assert.ok(rowAfter.generation > 0, "первое пересоздание — поколение больше прежнего (0 по умолчанию)");
 	assert.equal(refreshCalled, 1, "подписка на групповые сообщения обязана обновиться — появился новый (пересозданный) groupId");
 
 	const welcomeGiftWrap = published.find((e) => e.kind === 1059);
 	assert.ok(welcomeGiftWrap, "обязан немедленно отправить новый Welcome, не ждать следующего сообщения пользователя");
 	const rumor = nip59Unwrap(welcomeGiftWrap, BOB_PRIV);
 	assert.equal(rumor.kind, 444);
-	assert.deepEqual(rumor.tags, [["gen", "1"]], "Welcome обязан нести generation, иначе acceptWelcome не отличит его от повторной доставки старого");
+	assert.deepEqual(rumor.tags, [["gen", String(rowAfter.generation)]], "Welcome обязан нести generation, иначе acceptWelcome не отличит его от повторной доставки старого");
 });
 
 // Этап 5 (З5.7) — регрессионный тест на САМУ дыру из ТЗ ("кнопка «пересоздать» —

@@ -185,7 +185,7 @@ export async function revokeViewFromMember(ownerPubkey, ownerPrivKey, dbKey, cha
 	// должен откатывать уже совершённую (и корректную) ротацию ключа выше —
 	// та же философия, что mirrorBestEffort (mirror.js).
 	try {
-		const unviewRumor = nip59Wrap(buildChannelUnviewRumor(channelId), ownerPrivKey, targetPubkey);
+		const unviewRumor = nip59Wrap(buildChannelUnviewRumor(channelId, vOld), ownerPrivKey, targetPubkey);
 		await requirePublishOk(publish, unviewRumor);
 	} catch (e) {
 		console.warn("revokeViewFromMember: не удалось уведомить отозванного читателя", e);
@@ -197,24 +197,95 @@ export async function revokeViewFromMember(ownerPubkey, ownerPrivKey, dbKey, cha
 // аутентифицирован nip59.unwrap, F-EV-05). Та же деградация, что получатель
 // публичного бан-объявления (receiveBanAnnouncement, moderation.js) применяет
 // к самому себе — deleteChannelLocally, единая точка "забыть канал".
+// Слух на relay живёт всегда, а список уже виденных событий при перезапуске
+// пустой. Отметка говорит, до какой версии ключа доступ снят: более новый
+// грант (человека вернули в группу) канал не стирает. Старый слух без номера
+// версии сравнивается по времени гранта.
+export function accessBeatsChannelRevocation(rev, version, createdAt) {
+	if (!rev) return true;
+	const through = rev.revokedThrough ?? 0;
+	const at = rev.revokedAt ?? 0;
+	if (through > 0) return version > through;
+	if (at > 0) return createdAt > at;
+	return true;
+}
+
+export async function channelViewRevocation(ownerPubkey, creatorPubkey, channelId) {
+	if (!creatorPubkey || !channelId) return undefined;
+	return db.table("channelViewRevocations").get([ownerPubkey, creatorPubkey, channelId]);
+}
+
+async function rememberChannelViewRevocation(ownerPubkey, creatorPubkey, channelId, patch) {
+	const prev = await channelViewRevocation(ownerPubkey, creatorPubkey, channelId);
+	const row = {
+		ownerPubkey,
+		creatorPubkey,
+		channelId,
+		revokedThrough: Math.max(prev?.revokedThrough ?? 0, patch.revokedThrough ?? 0),
+		revokedAt: Math.max(prev?.revokedAt ?? 0, patch.revokedAt ?? 0),
+	};
+	await db.table("channelViewRevocations").put(row);
+	return row;
+}
+
+// Ключи, которые отзыв уже закрыл, не оставляем: иначе повторная выдача старого
+// гранта с relay снова открыла бы комментарии до ротации.
+export async function dropKeysCoveredByChannelRevocation(ownerPubkey, dbKey, channelId, rev) {
+	if (!rev) return;
+	const through = rev.revokedThrough ?? 0;
+	const at = rev.revokedAt ?? 0;
+	const rows = await db.table("channelKeys").where("[ownerPubkey+channelId]").equals([ownerPubkey, channelId]).toArray();
+	for (const raw of rows) {
+		const key = fromEncryptedRow(raw, dbKey);
+		const deadByVersion = through > 0 && key.keyVersion <= through;
+		const deadByTime = through === 0 && at > 0 && (key.grantCreatedAt ?? 0) <= at;
+		if (deadByVersion || deadByTime) {
+			await db.table("channelKeys").delete([ownerPubkey, channelId, key.keyVersion]);
+		}
+	}
+}
+
 export async function applyChannelUnviewRumor(ownerPubkey, dbKey, rumor) {
-	let channelId;
+	let payload;
 	try {
-		({ channelId } = JSON.parse(rumor.content));
+		payload = JSON.parse(rumor.content);
 	} catch {
 		return; // повреждённый/чужеродный content — не роняем диспетчер
 	}
+	const channelId = payload?.channelId;
 	if (!channelId) return;
+	if (typeof rumor.pubkey !== "string" || !rumor.pubkey) return;
 
 	const raw = await db.table("channels").get([ownerPubkey, channelId]);
-	if (!raw) return; // канал уже неизвестен локально — нечего удалять
-	const channelRow = fromEncryptedRow(raw, dbKey);
+	const channelRow = raw ? fromEncryptedRow(raw, dbKey) : null;
 	// Защита от подделки/ошибки: собственный (role="owner") канал НИКОГДА не
 	// удаляется через этот путь — тот же принцип, что receiveBanAnnouncement
 	// сверяет event.pubkey === channelRow.creatorPubkey.
-	if (channelRow.role === "owner") return;
-	if (rumor.pubkey !== channelRow.creatorPubkey) return; // не настоящий владелец — отклонить
+	if (channelRow?.role === "owner") return;
+	if (channelRow && rumor.pubkey !== channelRow.creatorPubkey) return; // не настоящий владелец — отклонить
 
+	const versioned = Number.isInteger(payload.revokedThrough) && payload.revokedThrough >= 1;
+	const revokedAt = Number.isInteger(rumor.created_at) && rumor.created_at > 0 ? rumor.created_at : 0;
+	// Слух без версии и без времени канал стирает, но пол не ставит: иначе любой
+	// следующий грант был бы заблокирован навсегда. Такие слухи — битый конверт
+	// или тест; живой слух всегда несёт created_at.
+	if (!versioned && revokedAt === 0) {
+		if (channelRow) await deleteChannelLocally(ownerPubkey, dbKey, channelId);
+		return;
+	}
+	const rev = await rememberChannelViewRevocation(ownerPubkey, rumor.pubkey, channelId, {
+		revokedThrough: versioned ? payload.revokedThrough : 0,
+		revokedAt,
+	});
+	if (!channelRow) return;
+
+	const meta = fromEncryptedRow(await db.table("channelKeyMeta").get([ownerPubkey, channelId]), dbKey);
+	const version = meta?.currentVersion ?? 0;
+	const createdAt = meta?.grantCreatedAt ?? 0;
+	if (accessBeatsChannelRevocation(rev, version, createdAt)) {
+		await dropKeysCoveredByChannelRevocation(ownerPubkey, dbKey, channelId, rev);
+		return;
+	}
 	await deleteChannelLocally(ownerPubkey, dbKey, channelId);
 }
 

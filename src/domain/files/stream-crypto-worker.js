@@ -18,3 +18,16 @@ function getWorkerApi() {
 export async function encryptChunkRemote(chunkBytes, fileKey, chunkIndex) {
 	return getWorkerApi().encryptChunk(chunkBytes, fileKey, chunkIndex);
 }
+
+// Сеанс заливки целиком в воркере: срез файла -> шифрование -> оба SHA-256
+// (chunk-sealer.js). Интерфейс тот же, что у createChunkSealer: seal()/finish(),
+// плюс drop() на отмене, чтобы воркер не держал состояние брошенной заливки.
+export async function openWorkerSealer() {
+	const api = getWorkerApi();
+	const id = await api.openSealer();
+	return {
+		seal: (slice, fileKey, index) => api.sealChunk(id, slice, fileKey, index),
+		finish: () => api.finishSealer(id),
+		drop: () => api.dropSealer(id),
+	};
+}

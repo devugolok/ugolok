@@ -8,6 +8,8 @@ import {
 	buildAcquaintCancelledRumor,
 	CONTACT_REJECTED_KIND,
 	buildContactRejectedRumor,
+	CONTACT_REMOVED_KIND,
+	buildContactRemovedRumor,
 } from "../src/domain/contacts/requests.js";
 
 test("CONTACT_REQUEST_KIND: 3001", () => {
@@ -62,4 +64,19 @@ test("buildContactRejectedRumor: минимальный шаблон — смы�
 	assert.deepEqual(rumor.tags, []);
 	assert.equal(rumor.sig, undefined);
 	assert.equal(typeof rumor.created_at, "number");
+});
+
+test("CONTACT_REMOVED_KIND: 3014", () => {
+	assert.equal(CONTACT_REMOVED_KIND, 3014);
+});
+
+test("buildContactRemovedRumor: created_at не меньше следующей секунды, явный аргумент уважается", () => {
+	const floor = Math.floor(Date.now() / 1000);
+	const rumor = buildContactRemovedRumor();
+	assert.equal(rumor.kind, 3014);
+	assert.equal(rumor.content, "");
+	assert.deepEqual(rumor.tags, []);
+	assert.equal(rumor.sig, undefined);
+	assert.ok(rumor.created_at >= floor + 1);
+	assert.deepEqual(buildContactRemovedRumor(4242), { kind: 3014, content: "", tags: [], created_at: 4242 });
 });

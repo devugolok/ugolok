@@ -13,6 +13,8 @@ import Screen from "../components/screen.jsx";
 import FilePicker from "../components/file-picker.jsx";
 import DeleteAccountPanel from "../components/delete-account-panel.jsx";
 import { bumpProfileActivity } from "../signals/profile.js";
+import { openMedia } from "../signals/media.js";
+import { setMediaOrigin } from "../signals/media-origin.js";
 import IconCopy from "../icons/copy.jsx";
 import { t, errorMessage } from "../signals/i18n.js";
 import { uploadTarget } from "../../domain/files/servers.js";
@@ -225,6 +227,28 @@ export default function Profile() {
 
 	const initial = (login || "?").trim().charAt(0).toUpperCase() || "?";
 	const bioIsDirty = bio !== savedBio;
+	const avatarSrc = avatar || avatarUrl;
+
+	function openProfileAvatar(event) {
+		if (!avatarSrc) return;
+		const mimeMatch = /^data:(image\/[-+.\w]+);/i.exec(avatarSrc);
+		let hash = 0;
+		for (let i = 0; i < avatarSrc.length; i++) hash = (Math.imul(hash, 31) + avatarSrc.charCodeAt(i)) | 0;
+		if (event?.currentTarget) setMediaOrigin(event.currentTarget.getBoundingClientRect());
+		openMedia({
+			refs: [{
+				digest: `profile-avatar:${hash >>> 0}`,
+				key: new Uint8Array(0),
+				mime: mimeMatch ? mimeMatch[1] : "image/jpeg",
+				name: login || "",
+				size: 0,
+				url: avatarSrc,
+				sourceKind: "url",
+				sourceMeta: {},
+			}],
+			position: 0,
+		});
+	}
 
 	return (
 		// Живой фидбек: в шапке было только имя — на экране, где меняют
@@ -241,8 +265,10 @@ export default function Profile() {
 						{/* Приоритет avatar || avatarUrl НЕ менять — см. комментарий
 						    этапа 74 в истории файла: корректность обеспечивает
 						    инвалидация в hydrateOwnProfile, а не порядок здесь. */}
-						{avatar || avatarUrl ? (
-							<img src={avatar || avatarUrl} alt="" class="profile-avatar-square" />
+						{avatarSrc ? (
+							<button type="button" class="profile-hero__open" aria-label={t("profile.openAvatarAria")} onClick={openProfileAvatar}>
+								<img src={avatarSrc} alt="" class="profile-avatar-square" />
+							</button>
 						) : (
 							<div
 								role="img"
@@ -255,11 +281,11 @@ export default function Profile() {
 						)}
 					</div>
 					<div class="profile-photo__actions">
-						<label for="profile-avatar-input" class="link-btn">
+						<label for="profile-avatar-input" class="btn btn--quiet">
 							{t("profile.replaceAvatarLabel")}
 						</label>
 						<input id="profile-avatar-input" class="visually-hidden" type="file" accept="image/*" onChange={handleAvatarChange} />
-						<button type="button" class="link-btn" onClick={() => setAvatarPickerOpen(true)}>
+						<button type="button" class="btn btn--quiet" onClick={() => setAvatarPickerOpen(true)}>
 							{t("profile.chooseFromStorageButton")}
 						</button>
 					</div>
@@ -309,7 +335,7 @@ export default function Profile() {
 									{publishStatus}
 								</span>
 							)}
-							<button type="submit" class="link-btn" disabled={!bioIsDirty}>
+							<button type="submit" class="btn btn--secondary" disabled={!bioIsDirty}>
 								{t("common.save")}
 							</button>
 						</div>

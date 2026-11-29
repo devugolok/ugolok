@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -37,6 +38,16 @@ type Server struct {
 	registerURL    string // точный внешний URL /push/register — сверяется с тегом u (NIP-98)
 	publicTopic    string // внешний префикс для поля endpoint в ответе (см. ntfy.go/README)
 	allowedOrigins map[string]bool
+	// Канал вебхуков (ТЗ notify-webhook). nil — выключен (PUSH_WEBHOOK_ENABLED≠1).
+	webhookSvc *WebhookService
+	webhookAPI *WebhookAPI
+}
+
+// EnableWebhooks подключает канал вебхуков. publisher в NewServer может быть
+// nil — тогда мост работает без ntfy, только с вебхуками.
+func (s *Server) EnableWebhooks(svc *WebhookService, api *WebhookAPI) {
+	s.webhookSvc = svc
+	s.webhookAPI = api
 }
 
 func NewServer(store *Store, coalescer *Coalescer, publisher *NtfyPublisher, internalAuthToken []byte, registerURL, publicTopicPrefix string, allowedOrigins map[string]bool) *Server {
@@ -54,6 +65,9 @@ func NewServer(store *Store, coalescer *Coalescer, publisher *NtfyPublisher, int
 func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/push/register", s.handleRegister)
+	if s.webhookAPI != nil {
+		s.webhookAPI.Register(mux)
+	}
 	mux.HandleFunc("/health", s.handleHealth)
 	mux.Handle("/internal/event", auth.RequireBearerToken(s.internalAuth, http.HandlerFunc(s.handleInternalEvent)))
 	return mux
@@ -97,7 +111,24 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pubkey, err := VerifyNIP98(r, s.registerURL)
+	if s.publisher == nil {
+		// Остров без ntfy (только вебхуки) — Android-регистрации некуда доставлять.
+		http.Error(w, "ntfy push not configured", http.StatusServiceUnavailable)
+		return
+	}
+	var rawBody []byte
+	if r.Body != nil {
+		defer r.Body.Close()
+		b, err := io.ReadAll(io.LimitReader(r.Body, maxWebhookBody+1))
+		if err != nil || len(b) > maxWebhookBody {
+			http.Error(w, "body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		rawBody = b
+	}
+	// payload необязателен здесь: старые Android-сборки его не шлют; если
+	// прислан — проверяется.
+	pubkey, err := VerifyNIP98Body(r, s.registerURL, rawBody, false)
 	if err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -122,9 +153,8 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 
 	case http.MethodPost, http.MethodPut:
 		var body registerRequest
-		if r.Body != nil {
-			defer r.Body.Close()
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil && err.Error() != "EOF" {
+		if len(rawBody) > 0 {
+			if err := json.Unmarshal(rawBody, &body); err != nil {
 				http.Error(w, "invalid body", http.StatusBadRequest)
 				return
 			}
@@ -216,12 +246,24 @@ func (s *Server) handleInternalEvent(w http.ResponseWriter, r *http.Request) {
 // групповых сообщений — MatchResult может быть несколько) — копим и
 // возвращаем одну объединённую ошибку в конце, если она была.
 func (s *Server) ProcessEvent(ctx context.Context, ev RelayEvent) error {
+	var errs []string
+	if s.webhookSvc != nil {
+		// Сбой вебхука не мешает ntfy (и наоборот) — ошибки копятся вместе.
+		if err := s.webhookSvc.HandleEvent(ctx, ev); err != nil {
+			errs = append(errs, "webhook: "+err.Error())
+		}
+	}
+	if s.publisher == nil {
+		if len(errs) > 0 {
+			return fmt.Errorf("publish errors: %s", strings.Join(errs, "; "))
+		}
+		return nil
+	}
 	matches, err := s.store.Match(ctx, ev)
 	if err != nil {
 		return fmt.Errorf("match: %w", err)
 	}
 
-	var errs []string
 	now := time.Now()
 	for _, m := range matches {
 		if !s.coalescer.ShouldPush(m.Topic, m.Type, now) {

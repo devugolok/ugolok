@@ -142,24 +142,23 @@ test("чанк 0 остаётся в кэше после загрузки мно
 	assert.equal(cache.get(`${namespace}:1`), undefined, "обычный чанк 1 вытеснен — закрепление не распространяется на него");
 });
 
-test("readRange: окно из 8 чанков — максимум одновременных сетевых запросов > 1", async () => {
+test("readRange: окно из 8 чанков качается ОДНИМ склеенным Range-запросом, байты верные", async () => {
 	const blossom = makeFakeBlossom();
 	const { manifest, fileKey } = await setupFile(blossom.fetchImpl, 8 * 256, 256);
 
-	let inFlight = 0;
-	let maxInFlight = 0;
-	const spyFetch = async (...args) => {
-		inFlight++;
-		maxInFlight = Math.max(maxInFlight, inFlight);
-		await new Promise((r) => setTimeout(r, 3));
-		inFlight--;
-		return blossom.fetchImpl(...args);
+	const ranges = [];
+	const spyFetch = async (url, opts = {}) => {
+		if (opts.headers?.Range) ranges.push(opts.headers.Range);
+		return blossom.fetchImpl(url, opts);
 	};
 
 	const session = createPlayerSession({ manifest, fileKey, serverUrl: "https://blossom.test", cache: createChunkCache(10_000_000), fetchImpl: spyFetch });
-	await session.readRange(0, 8 * 256);
+	const bytes = await session.readRange(0, 8 * 256);
 
-	assert.ok(maxInFlight > 1, `максимум одновременных запросов должен быть больше 1, получили ${maxInFlight}`);
+	assert.equal(bytes.length, 8 * 256);
+	const windowRanges = ranges.filter((r) => r.startsWith("bytes=0-"));
+	assert.equal(windowRanges.length, 1, `окно должно уйти одним запросом, получили ${ranges.join(", ")}`);
+	assert.equal(windowRanges[0], `bytes=0-${8 * (256 + 16) - 1}`);
 });
 
 // MEDIA-PERF-TZ-5.md §4 — streamRange: тот же диапазон/геометрия, что readRange,
@@ -233,17 +232,22 @@ test("streamRange: байты (после skipHead/skipTail per-чанк) поб
 	}
 });
 
-test("streamRange: отказ на СРЕДНЕМ чанке — sink получает chunk() для уже готовых чанков, error() ПОСЛЕ них, поздние чанки после error НЕ доставляются", async () => {
+test("streamRange: подменённый СРЕДНИЙ чанк — sink получает chunk() для чанков до него, error() ПОСЛЕ них, чанки после ошибки НЕ доставляются", async () => {
 	const blossom = makeFakeBlossom();
 	const chunkSize = 256;
 	const { manifest, fileKey } = await setupFile(blossom.fetchImpl, 5 * chunkSize, chunkSize);
 
-	const delays = { 0: 1, 1: 2, 2: 3, 3: 50, 4: 55 };
+	// Окно уходит одним склеенным запросом — сбой симулируется подменой байт
+	// ВНУТРИ чанка 2: его digest не сойдётся, чанки 0, 1, 3, 4 при этом целы.
 	const flakyFetch = async (url, opts = {}) => {
-		const idx = opts.headers?.Range ? chunkIndexFromRange(opts.headers.Range, chunkSize) : null;
-		if (idx !== null) await new Promise((r) => setTimeout(r, delays[idx] ?? 0));
-		if (idx === 2) throw new Error("сбой сети на чанке 2 (симуляция)");
-		return blossom.fetchImpl(url, opts);
+		const res = await blossom.fetchImpl(url, opts);
+		const m = /bytes=(\d+)-(\d+)/.exec(opts.headers?.Range ?? "");
+		if (!m) return res;
+		const rangeStart = Number(m[1]);
+		const at = 2 * (chunkSize + 16) - rangeStart + 5;
+		const body = new Uint8Array(await res.arrayBuffer());
+		if (at >= 0 && at < body.length) body[at] ^= 0xff;
+		return new Response(body, { status: res.status, headers: res.headers });
 	};
 
 	const session = createPlayerSession({ manifest, fileKey, serverUrl: "https://blossom.test", cache: createChunkCache(10_000_000), fetchImpl: flakyFetch });

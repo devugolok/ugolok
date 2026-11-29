@@ -28,7 +28,8 @@ const OWNER_PUBKEY_TABLES = [
 	"peerCursors", "peerPresence",
 	"files_nodes", "files_mounts", "files_manifests", "files_blobs", "files_thumbs",
 	"files_keys", "files_shares", "files_shareKeys", "files_shareGrantees",
-	"files_mountKeys", "files_mount_nodes", "files_mount_file_meta",
+	"files_mountKeys", "files_mount_nodes", "files_mount_file_meta", "postDrafts",
+	"journalReadCursor",
 ];
 const OWNER_TABLES = ["contacts", "blockedContacts", "groups", "permissions", "effectivePerms", "contactRequests", "inboxRequests", "contactRelationships", "journalEntries", "outgoingAcquaintanceRequests"];
 
@@ -41,7 +42,7 @@ after(() => {
 });
 
 beforeEach(async () => {
-	for (const t of [...OWNER_PUBKEY_TABLES, ...OWNER_TABLES, "groupMembers", "deletions", "events", "keystore", "deviceIdentity", "discoveryProfiles", "syncState", "outbox"]) {
+	for (const t of [...OWNER_PUBKEY_TABLES, ...OWNER_TABLES, "groupMembers", "deletions", "events", "keystore", "unlockSession", "deviceIdentity", "discoveryProfiles", "syncState", "outbox"]) {
 		await db.table(t).clear();
 	}
 });
@@ -118,6 +119,7 @@ async function seedRepresentativeData(ownerPubkey, owner) {
 	await db.table("groups").add({ owner, id: groupId, name: "Друзья" });
 	await db.table("groupMembers").add({ groupId, pubkey: "peer-1" });
 	await db.table("journalEntries").add({ id: `${owner}-j1`, owner, createdAt: 1 });
+	await db.table("journalReadCursor").add({ ownerPubkey, updatedAt: 1 });
 	await db.table("events").add({ pubkey: ownerPubkey, kind: 1, id: `ev-${owner}`, created_at: 1, content: "", tags: [], sig: "x" });
 }
 
@@ -126,6 +128,8 @@ test("deleteAccountEverywhere: полная локальная зачистка 
 	await seedRepresentativeData(BOB_PUB, BOB_PUB);
 	await db.table("keystore").put({ id: ALICE_PUB, login: "alice", salt: new Uint8Array(1), iv: new Uint8Array(1), ciphertext: new Uint8Array(1) });
 	await db.table("keystore").put({ id: BOB_PUB, login: "bob", salt: new Uint8Array(1), iv: new Uint8Array(1), ciphertext: new Uint8Array(1) });
+	await db.table("unlockSession").put({ id: ALICE_PUB, login: "alice", key: new Uint8Array([9]), touchedAt: 1 });
+	await db.table("unlockSession").put({ id: BOB_PUB, login: "bob", key: new Uint8Array([8]), touchedAt: 1 });
 
 	await deleteAccountEverywhere(ALICE_PUB, ALICE_PRIV, DB_KEY_A, "alice", failingPublish(), SERVER_URL);
 
@@ -136,8 +140,10 @@ test("deleteAccountEverywhere: полная локальная зачистка 
 	assert.equal(await db.table("groups").where("owner").equals(ALICE_PUB).count(), 0);
 	assert.equal(await db.table("groupMembers").where("groupId").equals(`g1-${ALICE_PUB}`).count(), 0, "groupMembers удаляемого владельца (по его groupId) тоже должны уйти");
 	assert.equal(await db.table("journalEntries").where("owner").equals(ALICE_PUB).count(), 0);
+	assert.equal(await db.table("journalReadCursor").where("ownerPubkey").equals(ALICE_PUB).count(), 0);
 	assert.equal(await db.table("events").filter((e) => e.pubkey === ALICE_PUB).count(), 0);
 	assert.equal(await db.table("keystore").get(ALICE_PUB), undefined);
+	assert.equal(await db.table("unlockSession").get(ALICE_PUB), undefined);
 
 	// Боб — полностью нетронут (мультиаккаунтная изоляция, тот же класс
 	// гарантии, что весь проект отлаживал этапами 25-53).
@@ -147,8 +153,10 @@ test("deleteAccountEverywhere: полная локальная зачистка 
 	assert.equal(await db.table("contactRelationships").where("owner").equals(BOB_PUB).count(), 1);
 	assert.equal(await db.table("groups").where("owner").equals(BOB_PUB).count(), 1);
 	assert.equal(await db.table("journalEntries").where("owner").equals(BOB_PUB).count(), 1);
+	assert.equal(await db.table("journalReadCursor").where("ownerPubkey").equals(BOB_PUB).count(), 1);
 	assert.equal(await db.table("events").filter((e) => e.pubkey === BOB_PUB).count(), 1);
 	assert.notEqual(await db.table("keystore").get(BOB_PUB), undefined);
+	assert.ok(await db.table("unlockSession").get(BOB_PUB));
 });
 
 test("deleteAccountEverywhere: НЕ трогает deviceIdentity/discoveryProfiles/syncState (не данные аккаунта)", async () => {
@@ -236,4 +244,27 @@ test("deleteAccountEverywhere: адверсарная проверка — ес�
 	assert.equal(await db.table("groups").where("owner").equals(BOB_PUB).count(), 1);
 	assert.equal(await db.table("groupMembers").where("groupId").equals(`g1-${BOB_PUB}`).count(), 1);
 	assert.equal(await db.table("events").filter((e) => e.pubkey === BOB_PUB).count(), 1);
+});
+
+test("deleteAccountEverywhere: документ решений и список блокировок на реле затираются пустыми закрытыми + kind 5 по адресу", async () => {
+	const { buildDecisionsEvent, parseDecisionsEvent, CONTACT_DECISIONS_KIND, CONTACT_DECISIONS_D } = await import("../src/domain/contacts/decisions.js");
+	const { parseMuteListEvent } = await import("../src/domain/contacts/contacts.js");
+	const future = Math.floor(Date.now() / 1000) + 1000;
+	const old = buildDecisionsEvent(ALICE_PRIV, new Map([[BOB_PUB, { s: "blocked", at: 5 }]]), future);
+	await db.table("events").add(old);
+	await db.table("keystore").put({ id: ALICE_PUB, login: "alice", salt: new Uint8Array(1), iv: new Uint8Array(1), ciphertext: new Uint8Array(1) });
+	const sent = [];
+	await deleteAccountEverywhere(ALICE_PUB, ALICE_PRIV, DB_KEY_A, "alice", capturingPublish(sent), SERVER_URL);
+
+	const doc = sent.find((e) => e.kind === CONTACT_DECISIONS_KIND);
+	assert.ok(doc, "пустой документ опубликован");
+	assert.equal(parseDecisionsEvent(doc, ALICE_PRIV).size, 0);
+	assert.ok(doc.created_at > future, "новее любого своего документа — реле его заменит");
+	const mute = sent.find((e) => e.kind === 10000);
+	assert.ok(mute);
+	assert.deepEqual(mute.tags, []);
+	assert.deepEqual(parseMuteListEvent(mute, ALICE_PRIV), []);
+	const del = sent.find((e) => e.kind === 5 && e.tags.some((t) => t[0] === "a" && t[1] === `${CONTACT_DECISIONS_KIND}:${ALICE_PUB}:${CONTACT_DECISIONS_D}`));
+	assert.ok(del, "kind 5 по адресу документа");
+	assert.equal(await db.table("events").filter((e) => e.pubkey === ALICE_PUB).count(), 0);
 });

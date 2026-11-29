@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useImageZoom } from "../../hooks/use-image-zoom.js";
 import { MAX_SCALE as ZOOM_MAX } from "../../../domain/media/zoom-math.js";
-import { mediaSession, mediaNext, mediaPrev, mediaGoTo, mediaToggle, mediaMinimize, mediaRestore, mediaEnded, closeMedia, setRepeat } from "../../signals/media.js";
+import { mediaSession, mediaNext, mediaPrev, mediaGoTo, mediaToggle, mediaMinimize, mediaRestore, mediaEnded, closeMedia, setRepeat, setShuffle } from "../../signals/media.js";
 import { stepInClass } from "../../../domain/media/playlist.js";
 import { elasticDx, verticalCommit } from "../../../domain/media/swipe-gesture.js";
 import { IDLE_STATE, gestureTransition, gestureOutput } from "../../../domain/media/gesture-machine.js";
@@ -18,17 +18,23 @@ import IconCross from "../../icons/cross.jsx";
 import IconNavPrev from "../../icons/nav-prev.jsx";
 import IconNavNext from "../../icons/nav-next.jsx";
 import IconMinimize from "../../icons/minimize.jsx";
-import IconRestore from "../../icons/restore.jsx";
+import IconChevronUp from "../../icons/chevron-up.jsx";
+import { attachMiniDrag } from "./mini-bar-drag.js";
+import IconShuffle from "../../icons/shuffle.jsx";
 import IconInfoCircle from "../../icons/info-circle.jsx";
 import IconZoomIn from "../../icons/zoom-in.jsx";
 import IconZoomOut from "../../icons/zoom-out.jsx";
+import IconDownload from "../../icons/download.jsx";
 import IconPlayerPlay from "../../icons/player-play.jsx";
 import IconPlayerPause from "../../icons/player-pause.jsx";
 import IconRepeat from "../../icons/repeat.jsx";
 import IconRepeatOnce from "../../icons/repeat-once.jsx";
 import { formatFileSize, AttachmentDownloadLink, AttachmentSaveButton } from "../attachment-view.jsx";
-import { t } from "../../signals/i18n.js";
+import { downloadMediaRef } from "../../download-media.js";
+import { pushToast } from "../../signals/toasts.js";
+import { t, errorMessage } from "../../signals/i18n.js";
 import { uploadTarget } from "../../../domain/files/servers.js";
+import { getAudioTags } from "../../../domain/media/audio-tags.js";
 
 const OPEN_ANIMATION_MS = 420;
 const CLOSE_ANIMATION_MS = 200;
@@ -135,7 +141,7 @@ function splitName(name) {
 // стоит ПОСЛЕ этой пары — там смена тегов безопасна, там нет состояния,
 // которое жалко потерять. .media-overlay-scrim перестала быть DOM-узлом
 // (мешала быть "первым ребёнком" наравне с viewport) — стала ::before
-// на корне (custom.css), тот же порядок покраски, что и раньше.
+// на корне (styles/screens/media.css), тот же порядок покраски, что и раньше.
 // IconMusicNote для audio теперь в DOM ВСЕГДА (при cls==="audio", не
 // isMini&&cls==="audio") — иначе видимость иконки от isMini сдвигала бы
 // индекс View внутри inner-обёртки ровно между mini и full ТОЛЬКО для
@@ -167,8 +173,27 @@ export default function MediaOverlay() {
 	// infoPinned, meta (разрешение/длительность текущего файла) — локальное
 	// состояние компонента.
 	const [chromeVisible, setChromeVisible] = useState(true);
+	const [downloading, setDownloading] = useState(false);
 	const [infoPinned, setInfoPinned] = useState(false);
 	const [meta, setMeta] = useState(null);
+	// Теги mp3 текущего трека (обложка, название, исполнитель) — для сцены
+	// аудиоплеера и слота превью мини-плеера. Сверяются с digest синхронно,
+	// чтобы на смене трека не мелькнула чужая обложка.
+	const [audioTags, setAudioTags] = useState(null);
+	const audioDigest = session?.cls === "audio" ? currentRef?.digest : null;
+	useEffect(() => {
+		if (!audioDigest) return;
+		let cancelled = false;
+		getAudioTags(currentRef, { serverUrl: uploadTarget() }).then((tags) => {
+			if (!cancelled) setAudioTags(tags && { digest: audioDigest, ...tags });
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [audioDigest]);
+	const tags = audioTags && audioTags.digest === audioDigest ? audioTags : null;
+	// Перетаскивание полосы перемотки: id указателя, пока палец/мышь держит ползунок.
+	const scrubPointerRef = useRef(null);
 	// Этап 6 — время воспроизведения в свёрнутом мини-баре ("0:12 / 1:34").
 	// Только там: в полном виде за это отвечают нативные controls (spec §6).
 	const [miniTime, setMiniTime] = useState(0);
@@ -337,7 +362,7 @@ export default function MediaOverlay() {
 	// Единственный писатель геометрии viewport'а в mini-режиме (та же
 	// дисциплина, что И-G у автомата жеста, просто для другой задачи).
 	// video-only: у audio нет визуального кадра, viewport там просто гаснет
-	// через CSS (custom.css, "не video — гасим целиком"), эквалайзер/иконка
+	// через CSS (styles/screens/media.css, "не video — гасим целиком"), эквалайзер/иконка
 	// рисуются отдельно, статично, прямо в preview-slot.
 	function applyMiniViewportGeometry() {
 		const el = viewportRef.current;
@@ -514,10 +539,31 @@ export default function MediaOverlay() {
 		};
 	}
 
+	async function downloadCurrent(e) {
+		e?.stopPropagation();
+		if (!currentRef || downloading) return;
+		setDownloading(true);
+		try {
+			await downloadMediaRef(currentRef);
+		} catch (err) {
+			pushToast({ title: errorMessage(err) });
+		} finally {
+			setDownloading(false);
+		}
+	}
+
 	useEffect(() => {
 		if (!session || session.display !== "full") return;
 		function handleKeyDown(e) {
-			if (e.key === "Escape") handleClose();
+			if (e.key === "Escape") {
+				// Живой тест 2026-10-21: Escape не закрывал просмотр видео из «Файлов».
+				// Ловим в фазе перехвата и гасим дальше — меню/диалоги под оверлеем
+				// (свои Escape-обработчики на document) больше не перехватывают его первыми.
+				e.preventDefault();
+				e.stopPropagation();
+				handleClose();
+				return;
+			}
 			else if (e.key === "ArrowLeft") mediaPrev();
 			else if (e.key === "ArrowRight") mediaNext();
 			else if (e.key === "+" || e.key === "=") zoom.zoomIn();
@@ -528,8 +574,8 @@ export default function MediaOverlay() {
 				mediaToggle();
 			}
 		}
-		window.addEventListener("keydown", handleKeyDown);
-		return () => window.removeEventListener("keydown", handleKeyDown);
+		window.addEventListener("keydown", handleKeyDown, true);
+		return () => window.removeEventListener("keydown", handleKeyDown, true);
 	}, [session?.display]);
 
 	// MEDIA-OVERLAY-UI.md, этап 1.2 — во весь экран .top-corner-actions (тема/
@@ -611,6 +657,20 @@ export default function MediaOverlay() {
 		window.addEventListener("resize", applyMiniViewportGeometry);
 		return () => window.removeEventListener("resize", applyMiniViewportGeometry);
 	}, [session?.display, session?.cls]);
+
+	// Перетаскивание плашки за имя файла (mini-bar-drag.js). Видео в свёрнутом
+	// виде стоит поверх слота превью по замеру — на каждом шаге сдвига его
+	// подгоняем (последняя версия applyMiniViewportGeometry — через ref:
+	// замыкание иначе видело бы сессию на момент монтирования).
+	const followMiniRef = useRef(null);
+	followMiniRef.current = () => {
+		if (session?.display === "mini") applyMiniViewportGeometry();
+	};
+	const hasSession = session != null;
+	useEffect(() => {
+		if (!hasSession || !miniShellRef.current || !nameBoxRef.current) return;
+		return attachMiniDrag(miniShellRef.current, nameBoxRef.current, { onMove: () => followMiniRef.current?.() });
+	}, [hasSession]);
 
 	// §8.2 — бегущая строка. Замер переполнения делается С ВЫКЛЮЧЕННОЙ
 	// обрезкой (снять is-marquee ДО замера) — при text-overflow:ellipsis
@@ -842,7 +902,9 @@ export default function MediaOverlay() {
 	// указателю, не быть угнанным вторым.
 	function handleGesturePointerDown(e) {
 		if (isMini) return;
-		if (e.target.closest("button, video, audio")) return;
+		// Нижняя панель (перемотка, плёнка, сведения) — свои жесты: протяжка по
+		// полосе перемотки раньше читалась как свайп и листала/закрывала.
+		if (e.target.closest("button, video, audio, .media-overlay-bottom")) return;
 		// Зум забирает жест, если картинка увеличена или на экране уже два пальца: тогда
 		// листание/закрытие свайпом не работают, а начатый свайп (первый палец щипка) отменяется.
 		if (zoom.pointerDown(e)) {
@@ -926,6 +988,37 @@ export default function MediaOverlay() {
 		const rect = e.currentTarget.getBoundingClientRect();
 		const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
 		el.currentTime = ratio * el.duration;
+		setMiniTime(el.currentTime); // timeupdate приходит ~4 раза в секунду — ползунок не ждёт его
+	}
+
+	// Полоса перемотки полного вида — ползунок: нажал и тянешь (мышь или
+	// палец), стрелки ←/→ — по 5 секунд, Home/End — к краям.
+	function handleScrubDown(e) {
+		if (e.button > 0) return;
+		e.stopPropagation();
+		scrubPointerRef.current = e.pointerId;
+		try {
+			e.currentTarget.setPointerCapture(e.pointerId);
+		} catch {
+			// указатель уже исчез
+		}
+		handleProgressSeek(e);
+	}
+	function handleScrubMove(e) {
+		if (scrubPointerRef.current !== e.pointerId) return;
+		handleProgressSeek(e);
+	}
+	function handleScrubUp(e) {
+		if (scrubPointerRef.current === e.pointerId) scrubPointerRef.current = null;
+	}
+	function handleScrubKey(e) {
+		const el = mediaElRef.current;
+		if (!el || !Number.isFinite(el.duration)) return;
+		const to = { ArrowLeft: el.currentTime - 5, ArrowRight: el.currentTime + 5, Home: 0, End: el.duration }[e.key];
+		if (to === undefined) return;
+		e.preventDefault();
+		el.currentTime = Math.max(0, Math.min(el.duration, to));
+		setMiniTime(el.currentTime);
 	}
 
 	const [stem, ext] = splitName(currentRef.name);
@@ -936,7 +1029,8 @@ export default function MediaOverlay() {
 	// и так никогда не были disabled, при repeat!=="all" doNext/doPrev
 	// по-прежнему no-op на границе).
 	const canGoPrev = session.repeat === "all" || rank > 0;
-	const canGoNext = session.repeat === "all" || rank < total - 1;
+	// «Случайный порядок» — бесконечный: «дальше» не упирается в конец.
+	const canGoNext = session.repeat === "all" || session.shuffle || rank < total - 1;
 
 	// Этап 10 (§10.5) — три состояния на одной кнопке: badge отличает "один"
 	// от "выключен" (иначе только оттенком, неразличимо на глаз).
@@ -951,7 +1045,7 @@ export default function MediaOverlay() {
 		<>
 			{/* MEDIA-OVERLAY-UI-2.md, И-K — .media-overlay ВСЕГДА рендерит full-
 			    структуру целиком, пока сессия жива; data-display переключает
-			    ВИДИМОСТЬ (custom.css), не монтирование — единственный <video>/
+			    ВИДИМОСТЬ (styles/screens/media.css), не монтирование — единственный <video>/
 			    <audio> (И-A) живёт внутри viewport'а неизменно, тот сам визуально
 			    сжимается в мини-плашку через FLIP (playViewportFlip), не
 			    пересоздаётся. */}
@@ -1019,24 +1113,38 @@ export default function MediaOverlay() {
 								onMeta={(m) => setMeta({ digest: currentRef.digest, ...m })}
 								onTimeUpdate={setMiniTime}
 								elRef={mediaElRef}
+								tags={tags}
 							/>
 						)}
 					</div>
 				</div>
 
 				<header class="media-overlay-top bar" onClick={(e) => e.stopPropagation()}>
-					<div class="media-overlay-title stack grow">
+					<div class="media-overlay-title stack grow" style={{ "--gap": "var(--space-3xs)" }}>
 						<span class="truncate">{currentRef.name}</span>
 						<small>{metaLine}</small>
 					</div>
 					<div class="media-overlay-acts bar rigid">
-						{/* Скачать и «сохранить к себе» — только для вложений сообщений/постов
-						    (у узла «Файлов» свои действия в самом экране). */}
+						{/* Скачать и «сохранить к себе» — для вложений сообщений/постов.
+						    Свой файл в «Файлах» качается из карточки. Файл доли — нет:
+						    «Сохранить себе» кладёт копию в Уголок, а не на устройство. */}
 						{currentRef.sourceKind === "attachment" && (
 							<span class="media-overlay-save bar" onClick={(e) => e.stopPropagation()}>
 								<AttachmentDownloadLink iconOnly attachment={attachmentOfRef(currentRef)} />
 								<AttachmentSaveButton iconOnly attachment={attachmentOfRef(currentRef)} />
 							</span>
+						)}
+						{currentRef.sourceMeta?.mountId && (
+							<button
+								type="button"
+								class="media-overlay-btn"
+								disabled={downloading}
+								onClick={withDragGuard(downloadCurrent)}
+								aria-label={downloading ? t("attachment.downloading") : t("attachment.download")}
+								title={downloading ? t("attachment.downloading") : t("attachment.download")}
+							>
+								<IconDownload />
+							</button>
 						)}
 						{session.cls === "image" && (
 							<>
@@ -1109,7 +1217,21 @@ export default function MediaOverlay() {
 								{playing ? <IconPlayerPause /> : <IconPlayerPlay />}
 							</button>
 							<span>{formatDuration(miniTime)}</span>
-							<div class="media-overlay-scrub-track" onClick={handleProgressSeek}>
+							<div
+								class="media-overlay-scrub-track"
+								role="slider"
+								tabIndex={0}
+								aria-label={t("media.player.seek")}
+								aria-valuemin={0}
+								aria-valuemax={Math.round(miniDuration)}
+								aria-valuenow={Math.round(miniTime)}
+								aria-valuetext={formatDuration(miniTime)}
+								onPointerDown={handleScrubDown}
+								onPointerMove={handleScrubMove}
+								onPointerUp={handleScrubUp}
+								onPointerCancel={handleScrubUp}
+								onKeyDown={handleScrubKey}
+							>
 								<span>
 									<i style={{ "--p": miniDuration > 0 ? miniTime / miniDuration : 0 }} />
 								</span>
@@ -1183,6 +1305,31 @@ export default function MediaOverlay() {
 				<div class="media-mini-bar-progress" onClick={handleProgressSeek}>
 					<i style={{ "--p": miniDuration > 0 ? miniTime / miniDuration : 0 }} />
 				</div>
+				{/* Сетка (styles/screens/media.css): квадратное превью слева на две
+				    строки — видео любой ориентации (4:3, вертикальное из соцсетей)
+				    садится в квадрат с обрезкой; справа сверху имя и «№ · время»,
+				    снизу кнопки тремя группами. */}
+				<div
+					ref={previewSlotRef}
+					class={`media-mini-bar-preview-slot${session.cls === "audio" ? " is-audio" : ""}${tags?.coverUrl ? " has-cover" : ""}`}
+					style={tags?.coverUrl ? { backgroundImage: `url(${tags.coverUrl})` } : undefined}
+					onClick={handleRestore}
+					title={t("media.player.restore")}
+				>
+					{/* Найдено пользователем живьём: нота и эквалайзер рендерились
+					    ОДНОВРЕМЕННО безусловно — "две иконки сразу". Взаимоисключающе:
+					    эквалайзер (единственная индикация "звук идёт") — только пока
+					    playing; в паузе — статичная нота. */}
+					{session.cls === "audio" && (playing ? (
+						<div class="media-mini-bar-eq" aria-hidden="true">
+							<b />
+							<b />
+							<b />
+						</div>
+					) : (
+						<IconMusicNote aria-hidden="true" />
+					))}
+				</div>
 				<div class="media-mini-bar-head">
 					<div ref={nameBoxRef} class="media-mini-bar-name media-mini-bar-grab" onClick={handleRestore} title={t("media.player.restore")}>
 						<span ref={nameInnerRef} class="media-mini-bar-name-inner">
@@ -1190,39 +1337,18 @@ export default function MediaOverlay() {
 							<span class="media-mini-bar-name-ext">{ext}</span>
 						</span>
 					</div>
-					<span class="media-mini-bar-rank">
-						{rank + 1}/{total}
-					</span>
-				</div>
-				<div class="media-mini-bar-row">
-					<div
-						ref={previewSlotRef}
-						class={`media-mini-bar-preview-slot${session.cls === "audio" ? " is-audio" : ""}`}
-						onClick={handleRestore}
-						title={t("media.player.restore")}
-					>
-						{/* Найдено пользователем живьём: нота и эквалайзер рендерились
-						    ОДНОВРЕМЕННО безусловно — "две иконки сразу". Взаимоисключающе:
-						    эквалайзер (единственная индикация "звук идёт", см. комментарий
-						    ниже) — только пока playing; в паузе — статичная нота. */}
-						{session.cls === "audio" && (playing ? (
-							<div class="media-mini-bar-eq" aria-hidden="true">
-								<b />
-								<b />
-								<b />
-							</div>
-						) : (
-							<IconMusicNote aria-hidden="true" />
-						))}
-					</div>
 					<span class="media-mini-bar-time">
+						{total > 1 && <>{rank + 1}/{total} · </>}
 						{formatDuration(miniTime)} / {formatDuration(miniDuration)}
 					</span>
-					<span class="grow" />
-					<div class="media-mini-bar-controls">
+				</div>
+				<div class="media-mini-bar-buttons">
+					<div class="media-mini-bar-group">
 						<button type="button" class="media-mini-bar-btn" onClick={mediaPrev} disabled={!canGoPrev} aria-label={t("media.player.prev")}>
 							<IconNavPrev />
 						</button>
+						{/* Пуск/пауза — не переключатель, а главное действие: всегда
+						    залит акцентом, иконка показывает, что будет по нажатию. */}
 						<button
 							type="button"
 							class="media-mini-bar-btn is-play"
@@ -1235,24 +1361,36 @@ export default function MediaOverlay() {
 							<IconNavNext />
 						</button>
 					</div>
-					<div class="media-mini-bar-aux">
-						{/* isPlayable, не "не image" — редизайн интерфейса, этап 3
-						    (DESIGN.md): практически недостижимо для image/other (canMinimize
-						    уже блокирует display:"mini" для обоих), правка ради
-						    согласованности с scrub-баром выше. */}
-						{isPlayable && (
+					{/* Режимы — настоящие переключатели (aria-pressed): включённый —
+					    акцентная иконка, мягкая подложка и точка под иконкой. */}
+					{isPlayable && (
+						<div class="media-mini-bar-group">
 							<button
 								type="button"
-								class="media-mini-bar-btn is-repeat"
+								class="media-mini-bar-btn is-toggle"
+								aria-pressed={!!session.shuffle}
+								onClick={() => setShuffle(!session.shuffle)}
+								aria-label={t(session.shuffle ? "media.player.shuffleOn" : "media.player.shuffleOff")}
+								title={t(session.shuffle ? "media.player.shuffleOn" : "media.player.shuffleOff")}
+							>
+								<IconShuffle />
+							</button>
+							<button
+								type="button"
+								class="media-mini-bar-btn is-toggle"
+								aria-pressed={session.repeat !== "off"}
 								data-mode={session.repeat}
 								onClick={handleRepeatCycle}
 								aria-label={repeatLabel}
+								title={repeatLabel}
 							>
 								{session.repeat === "one" ? <IconRepeatOnce /> : <IconRepeat />}
 							</button>
-						)}
+						</div>
+					)}
+					<div class="media-mini-bar-group">
 						<button type="button" class="media-mini-bar-btn is-restore" onClick={handleRestore} aria-label={t("media.player.restore")}>
-							<IconRestore />
+							<IconChevronUp />
 						</button>
 						<button type="button" class="media-mini-bar-btn is-close" onClick={closeMedia} aria-label={t("common.close")}>
 							<IconCross />
@@ -1262,7 +1400,7 @@ export default function MediaOverlay() {
 			</div>
 
 			{/* §9.1 — декоративный слой рамок каскада, ничего не двигает, не
-			    участвует в раскладке и не ловит события (custom.css). */}
+			    участвует в раскладке и не ловит события (styles/screens/media.css). */}
 			<div class="media-fold-layer" ref={foldLayerRef} aria-hidden="true" />
 		</>
 	);

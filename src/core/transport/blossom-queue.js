@@ -14,7 +14,8 @@ export { PRIORITY };
 
 export const QUEUE_LIMIT = 8; // всего одновременных запросов к origin
 export const QUEUE_PLAYER_MAX = 6; // не больше стольких занято PLAYER
-export const QUEUE_OTHER_MAX = 6; // не больше стольких занято OVERLAY+PREVIEW
+export const QUEUE_OTHER_MAX = 6; // не больше стольких занято OVERLAY+PREVIEW+BACKGROUND
+export const QUEUE_BACKGROUND_MAX = 2; // из них не больше стольких — фоновая докачка
 
 function readOverride(key, fallback) {
 	try {
@@ -32,4 +33,5 @@ export const blossomQueue = createRequestQueue({
 	limit: readOverride("ugolok:queue-limit", QUEUE_LIMIT),
 	playerMax: readOverride("ugolok:queue-player-max", QUEUE_PLAYER_MAX),
 	otherMax: readOverride("ugolok:queue-other-max", QUEUE_OTHER_MAX),
+	backgroundMax: readOverride("ugolok:queue-background-max", QUEUE_BACKGROUND_MAX),
 });

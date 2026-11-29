@@ -32,7 +32,7 @@ Caddy на хосте. Relay и Blossom слушают только localhost. c
 
 ## Push (Э-PUSH)
 
-ТЗ: `PROCESS-DOCS/NATIVE-APPS/TZ-PUSH-ANDROID.md`. Два новых сервиса, `ntfy` (доставка, self-hosted) и `push-bridge-server` (`agent/cmd/push-bridge-server/`, сопоставляет события пути записи relay с регистрациями и публикует в ntfy). Живут на `relay.ugolok.tech/push/*` (Caddy) — `/push/register` идёт на мост, всё остальное под `/push/` (топики) — на ntfy с срезанным префиксом. Только на боевом `island` — на `island-test` пока не заведено (у него и так нет `turncreds-server`/политики записи, сознательно упрощённый тестовый стек).
+ТЗ: `PROCESS-DOCS/NATIVE-APPS/TZ-PUSH-ANDROID.md`. Два новых сервиса, `ntfy` (доставка, self-hosted) и `push-bridge-server` (`agent/cmd/push-bridge-server/`, сопоставляет события пути записи relay с регистрациями и публикует в ntfy). Живут на `relay.ugolok.tech/push/*` (Caddy) — `/push/register` идёт на мост, всё остальное под `/push/` (топики) — на ntfy с срезанным префиксом. На боевом `island` — всегда; на `island-test` (notify-webhook, решение 10) — политика записи и push-forward ставятся каждым деплоем, а `ntfy` и `push-bridge-server` живут в compose-профиле `push` и поднимаются, только если оператор вручную положил на VPS `deploy/island-test/.env` с `COMPOSE_PROFILES=push` (порты 127.0.0.1:2587 / 127.0.0.1:8093, данные `/var/lib/ugolok/test/{ntfy,push-bridge}`, `relay.test.ugolok.tech/push/*` в test.caddy). Секреты тестового моста — свои, не боевые.
 
 **Перед первым `docker compose up` после этой правки — три файла ДОЛЖНЫ существовать (compose падает при старте без них, как и сейчас с `turncreds.env`):**
 
@@ -49,6 +49,20 @@ Caddy на хосте. Relay и Blossom слушают только localhost. c
 Без этих трёх шагов `push-bridge-server` не стартует (явные `log.Fatal` на пустые секреты, `agent/cmd/push-bridge-server/main.go`) — но это НЕ ломает остальной остров: `env_file` с пустыми/незаполненными значениями у `relay` (шаг 1) — валиден для docker compose, `push-forward.mjs` в этом случае просто ничего не пересылает (ИП6).
 
 Живой прогон П0 (черновая проверка выживания на реальном Android) — `PROCESS-DOCS/NATIVE/PUSH-E0-REPORT.md`. Врезка в путь записи — `server/strfry/push-forward.mjs` (вызывается из `whitelist-plugin.mjs`, см. комментарий там же про П0.3(Б)).
+
+### Канал «вебхук» (notify-webhook)
+
+ТЗ: `PROCESS-DOCS/notify-webhook/spec.md`. Тот же `push-bridge-server`: короткий подписанный POST «что-то пришло» на адрес владельца — без текста и без отправителя. Маршруты `/push/webhook` и `/push/webhook/test` (Caddy: `handle /push/webhook*` → мост, выше `handle_path /push/*`).
+
+**Выключено по умолчанию.** Включение — только в `push-bridge.env` на VPS (не в git), вручную, ввод секретов — скрытым вводом (`read -s`), не в истории shell:
+
+1. `PUSH_WEBHOOK_KEY` — `openssl rand -hex 32`, сразу в файл, не печатать. Ключ шифрует адреса/секреты/self-ключи в `push.db`; потерян — вебхуки заводятся заново.
+2. `PUSH_WEBHOOK_ENABLED=1`, `PUSH_WHITELIST_PATH=/app/policy-conf/whitelist.json` (решение 6 — только writers), при необходимости `PUSH_WEBHOOK_DENY_HOSTS` (по умолчанию запрещён весь `*.ugolok.tech`). `PUSH_CORS_ORIGINS` только добавляет origin'ы. Сайт, `https://localhost` (оболочка Android) и адреса Tauri остаются, даже если в переменной один сайт.
+3. `docker compose up -d push-bridge-server`. Проверка: `curl -s -o /dev/null -w '%{http_code}' -X GET https://relay.ugolok.tech/push/webhook` → `401` (маршрут есть, нужна подпись); `404` — рубильник не сработал.
+
+Аварийное выключение: убрать `PUSH_WEBHOOK_ENABLED` (или `=0`) и `docker compose up -d push-bridge-server` — маршруты пропадают, доставки и повторы останавливаются, записи в БД остаются (включить обратно — без перерегистрации).
+
+ntfy для вебхуков не нужен: мост стартует и без `PUSH_NTFY_*`, если включены вебхуки.
 
 ## Как выкатывать правку
 
@@ -142,5 +156,13 @@ systemctl daemon-reload && systemctl enable --now ugolok-watchdog.timer ugolok-b
 ```
 
 Скрипты деплой кладёт в `/opt/ugolok/bin/` (если каталог доступен на запись).
+
+**Пакеты для экрана «Скачать»** — `scripts/sync-downloads.sh` раз в 10 минут (cron пользователя `ugolok`) берёт последний опубликованный релиз из базы Forgejo (только чтение, без токена) и кладёт APK/exe/dmg/AppImage/deb с версией в имени в `/var/www/ugolok/dl/` вместе с `latest.json`; Caddy отдаёт их как `https://ugolok.tech/dl/…` (и `test.ugolok.tech/dl/…` — тот же каталог). Релизы Forgejo закрыты для анонимов, поэтому прямые ссылки туда посетителям не годятся. `deploy-env.sh` исключает `/dl/` из `rsync --delete`, саму копию скрипта в `/opt/ugolok/bin/` обновляет при каждой выкладке. Установка — без root, один раз от `ugolok`:
+
+```bash
+mkdir -p /var/www/ugolok/dl
+( crontab -l 2>/dev/null; echo '*/10 * * * * /opt/ugolok/bin/sync-downloads.sh 2>&1 | logger -t ugolok-sync-downloads' ) | crontab -
+/opt/ugolok/bin/sync-downloads.sh   # первый прогон сразу; журнал потом — journalctl -t ugolok-sync-downloads
+```
 
 **Чужие inbox-relay получателей.** Клиент больше не открывает WebSocket на relay из `kind:10050` получателя (иначе получатель, даже незнакомец, узнавал IP каждого, кто ему пишет). Событие уходит только на relay самого пользователя; между инстансами доставка — задача шлюза (GATEWAY-TZ-1). Мульти-инстансное развёртывание без шлюза может разрешить старое поведение флагом `"allowForeignInboxRelays": true` в `config.json` — тогда только `wss`, имена хостов (не IP-литералы и не частные сети), не более трёх.

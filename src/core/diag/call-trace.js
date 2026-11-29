@@ -48,6 +48,7 @@ const TRUNCATE_HEX_KEYS = new Set([
 	"selfpubkey",
 	"senderpubkey",
 	"mypubkey",
+	"contact",
 ]);
 
 // IP-адреса — маскировать до /24 (IPv4) либо аналогично для IPv6 (TZ не
@@ -338,6 +339,37 @@ export function traceAsJson() {
 
 // Выгрузка — три способа (TZ §5), каждый best-effort, ошибка одного не
 // должна мешать остальным (телефон без "Скачать", десктоп без Web Share…).
+// Журнал решений пуша на телефоне плюс то, что уже есть в трассировке звонка.
+// Кнопка в Диагностике не ждёт включённой записи: на релизе трассировка
+// часто выключена, а цепочку уведомления всё равно нужно забрать (NAY-76).
+export async function downloadCallChainFile() {
+	let pushChain = "";
+	try {
+		const read = getPlatform().push?.readChainLog;
+		if (typeof read === "function") {
+			const text = await read();
+			if (typeof text === "string") pushChain = text;
+		}
+	} catch {
+		pushChain = "";
+	}
+	const payload = {
+		exportedAt: nowIso(),
+		pushChain,
+		callTrace: { sid: SID, events: rows },
+	};
+	const name = `call-chain_${SID}_${nowIso().replace(/[:.]/g, "-")}.json`;
+	try {
+		await getPlatform().files.saveAs({
+			name,
+			mime: "application/json",
+			data: JSON.stringify(payload, null, 2),
+		});
+	} catch {
+		// тот же best-effort, что downloadTraceFile
+	}
+}
+
 export function downloadTraceFile() {
 	if (typeof document === "undefined") return;
 	// best-effort (см. комментарий выше) — platform.files.saveAs может быть ещё

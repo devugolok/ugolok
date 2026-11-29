@@ -9,12 +9,23 @@ import { privKeySig } from "./auth.js";
 import { deriveJournalKey, deriveJournalSigner } from "../../core/crypto/derivation.js";
 import { scheduleQuotaRefresh } from "./quota.js";
 import { getOrCreateDeviceId } from "../../domain/identity/device.js";
-import { bindJournal, unbindJournal, pullJournal, listFreed } from "../../domain/uploads/journal.js";
+import { bindJournal, unbindJournal, pullJournal, listFreed, removeUploads, listUploads } from "../../domain/uploads/journal.js";
 
 let generation = 0;
 
 // Хеши блобов, стёртых с сервера («освободить место»): по ним «Файлы» помечают узел.
 export const freedDigests = signal(new Set());
+
+// Когда файл был залит: единственная настоящая отметка времени у файла «Файлов» —
+// запись журнала загрузок (op "add", поле at) по хешу манифеста = node.blob. У узлов
+// дерева времени нет (метки Лампорта), у чужих долей журнала нет — там даты не будет.
+export const uploadedAtByHash = signal(new Map());
+
+export function uploadDatesFrom(rows) {
+	const map = new Map();
+	for (const r of rows ?? []) if (r?.hash && Number.isFinite(r.at)) map.set(r.hash, r.at);
+	return map;
+}
 
 export async function refreshFreed() {
 	try {
@@ -22,6 +33,23 @@ export async function refreshFreed() {
 	} catch {
 		// журнал не привязан / база недоступна — пометок просто нет
 	}
+	try {
+		uploadedAtByHash.value = uploadDatesFrom(await listUploads());
+	} catch {
+		// то же — без дат
+	}
+}
+
+// Сервер ответил 404 на байты файла: их там больше нет (освобождены с другого
+// устройства или пропали). Ставим ту же пометку «стёрто с сервера», что и
+// «освободить место», — через журнал, поэтому файл исчезает из «Файлов» и на
+// других устройствах. Без журнала — хотя бы до перезагрузки на этом.
+export async function markBlobGone(hash) {
+	if (!hash) return;
+	freedDigests.value = new Set([...freedDigests.value, hash]);
+	await removeUploads([hash], { markFreed: true }).catch(() => {});
+	await refreshFreed();
+	if (!freedDigests.value.has(hash)) freedDigests.value = new Set([...freedDigests.value, hash]);
 }
 
 effect(() => {

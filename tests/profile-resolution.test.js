@@ -58,21 +58,23 @@ test("ensureProfilesFresh: не запрашивает pubkey, по которо
 	assert.equal(called, false);
 });
 
-test("ensureProfilesFresh: запрашивает pubkey с null в кэше; сразу повторённый вызов не запрашивает; с force:true — запрашивает", async () => {
+test("ensureProfilesFresh: подтверждённое отсутствие (null) не запрашивает даже с force; непрошенный ключ — запрашивает", async () => {
 	profiles.value = { [ALICE_PK]: null };
 	let calls = 0;
-	const fetchStub = async (pks) => {
+	const fetchStub = async () => {
 		calls++;
 		return new Map();
 	};
 	await ensureProfilesFresh([ALICE_PK], fetchStub);
-	assert.equal(calls, 1, "первый вызов после null в кэше обязан запросить");
-
-	await ensureProfilesFresh([ALICE_PK], fetchStub);
-	assert.equal(calls, 1, "повтор сразу же — под остыванием, запрос не повторяется");
-
 	await ensureProfilesFresh([ALICE_PK], fetchStub, { force: true });
-	assert.equal(calls, 2, "force игнорирует остывание");
+	assert.equal(calls, 0, "реле уже сказало, что профиля нет — не долбим его снова");
+
+	profiles.value = {};
+	await ensureProfilesFresh([ALICE_PK], fetchStub);
+	assert.equal(calls, 1, "ключа ещё не спрашивали — запрос нужен");
+	assert.equal(profiles.value[ALICE_PK], null, "пустой ответ фиксируется как отсутствие");
+	await ensureProfilesFresh([ALICE_PK], fetchStub, { force: true });
+	assert.equal(calls, 1, "после фиксации отсутствия повтор, даже force, молчит");
 });
 
 test("ensureProfilesFresh: force:true не перезапрашивает уже известный (непустой) профиль", async () => {

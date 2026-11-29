@@ -15,6 +15,7 @@ import {
 	unpublishPost,
 	deletePost,
 	receivePost,
+	receivePostDeletion,
 	listChannelPosts,
 	republishAllPostsUnderCurrentKey,
 	setPostDue,
@@ -26,6 +27,7 @@ import {
 	listDueRecords,
 } from "../src/domain/content/post.js";
 import { toEncryptedRow, fromEncryptedRow } from "../src/core/store/encrypted-table.js";
+import { buildPostMarkerEvent, foldPostMarker } from "../src/domain/content/post-marker.js";
 import { CHANNEL_KEYS_PLAINTEXT_FIELDS, CHANNEL_KEY_META_PLAINTEXT_FIELDS } from "../src/core/store/table-fields.js";
 
 const ALICE_PRIV = new Uint8Array(32).fill(1);
@@ -48,6 +50,8 @@ beforeEach(async () => {
 	await db.table("groups").clear();
 	await db.table("groupMembers").clear();
 	await db.table("posts").clear();
+	await db.table("postTombstones").clear();
+	await db.table("postMarkers").clear();
 });
 
 after(() => {
@@ -115,7 +119,8 @@ test("publishPost: публикует kind 30061, Боб (VIEW-держател�
 
 	const bobKeyRow = fromEncryptedRow(await db.table("channelKeys").get([BOB_PUB, channelId, 1]), DB_KEY);
 	const plaintext = decryptChannelContent(event.content, { 1: bobKeyRow.channelKey });
-	assert.deepEqual(JSON.parse(plaintext), { text: "первая статья", attachments: [], status: "published", dueAt: null, done: null, title: null, linkUrl: null, tags: [] });
+	const aliceRow = fromEncryptedRow(await db.table("posts").get([ALICE_PUB, postId]), DB_KEY);
+	assert.deepEqual(JSON.parse(plaintext), { text: "первая статья", attachments: [], status: "published", dueAt: null, done: null, title: null, linkUrl: null, tags: [], publishedAt: aliceRow.createdAt });
 
 	const row = fromEncryptedRow(await db.table("posts").get([ALICE_PUB, postId]), DB_KEY);
 	assert.equal(row.status, "published");
@@ -269,6 +274,125 @@ test("deletePost: опубликованный пост -> kind 5 (NIP-09 addres
 	const delEvent = published.find((e) => e.kind === 5);
 	assert.ok(delEvent);
 	assert.deepEqual(delEvent.tags.find((t) => t[0] === "a"), ["a", `30061:${ALICE_PUB}:${channelId}:${postId}`]);
+	const topic = (await db.table("channels").get([ALICE_PUB, channelId])).channelTopic;
+	assert.deepEqual(delEvent.tags.find((t) => t[0] === "h"), ["h", topic]);
+});
+
+test("N12: receivePostDeletion применяет удаление автора и отклоняет чужое", async () => {
+	const { channelId } = await setupChannelWithBobViewing();
+	const { postId } = await createDraftPost(ALICE_PUB, DB_KEY, channelId, { text: "живой пост", attachments: [] });
+	const published = [];
+	await publishPost(ALICE_PUB, ALICE_PRIV, DB_KEY, postId, capturingPublish(published));
+	await receivePost(BOB_PUB, DB_KEY, published.find((e) => e.kind === 30061));
+	assert.equal((await listChannelPosts(BOB_PUB, DB_KEY, channelId)).length, 1);
+
+	const deleted = [];
+	await deletePost(ALICE_PUB, ALICE_PRIV, postId, capturingPublish(deleted));
+	const delEvent = deleted.find((e) => e.kind === 5);
+	const applied = await receivePostDeletion(BOB_PUB, DB_KEY, delEvent);
+	assert.equal(applied.applied, true);
+	assert.equal((await listChannelPosts(BOB_PUB, DB_KEY, channelId)).length, 0);
+
+	const { postId: otherId } = await createDraftPost(ALICE_PUB, DB_KEY, channelId, { text: "второй", attachments: [] });
+	const second = [];
+	await publishPost(ALICE_PUB, ALICE_PRIV, DB_KEY, otherId, capturingPublish(second));
+	await receivePost(BOB_PUB, DB_KEY, second.find((e) => e.kind === 30061));
+	const forged = {
+		...delEvent,
+		pubkey: MALLORY_PUB,
+		tags: [["a", `30061:${ALICE_PUB}:${channelId}:${otherId}`], delEvent.tags.find((t) => t[0] === "h")],
+	};
+	const rejected = await receivePostDeletion(BOB_PUB, DB_KEY, forged);
+	assert.equal(rejected.applied, false);
+	assert.equal((await listChannelPosts(BOB_PUB, DB_KEY, channelId)).length, 1);
+});
+
+test("NAY-87: kind 5 раньше строки поста не даёт ему появиться, повтор 30061 не воскрешает", async () => {
+	const { channelId } = await setupChannelWithBobViewing();
+	const { postId } = await createDraftPost(ALICE_PUB, DB_KEY, channelId, { text: "уже удалён", attachments: [] });
+	const published = [];
+	await publishPost(ALICE_PUB, ALICE_PRIV, DB_KEY, postId, capturingPublish(published));
+	const postEvent = published.find((e) => e.kind === 30061);
+	const deleted = [];
+	await deletePost(ALICE_PUB, ALICE_PRIV, postId, capturingPublish(deleted));
+	const delEvent = deleted.find((e) => e.kind === 5);
+
+	const buffered = await receivePostDeletion(BOB_PUB, DB_KEY, delEvent);
+	assert.equal(buffered.buffered, true);
+	assert.equal(await receivePost(BOB_PUB, DB_KEY, postEvent), true);
+	assert.equal((await listChannelPosts(BOB_PUB, DB_KEY, channelId)).length, 0);
+	assert.equal(await receivePost(BOB_PUB, DB_KEY, postEvent), true);
+	assert.equal((await listChannelPosts(BOB_PUB, DB_KEY, channelId)).length, 0);
+
+	const forged = { ...delEvent, pubkey: MALLORY_PUB, tags: [["a", `30061:${ALICE_PUB}:${channelId}:чужой`]] };
+	assert.equal((await receivePostDeletion(BOB_PUB, DB_KEY, forged)).applied, false);
+});
+
+test("NAY-87: срок опубликованного поста уходит новым 30061 и не откатывается старым событием", async () => {
+	const { channelId } = await setupChannelWithBobViewing();
+	const { postId } = await createDraftPost(ALICE_PUB, DB_KEY, channelId, { text: "срок", attachments: [] });
+	const published = [];
+	await publishPost(ALICE_PUB, ALICE_PRIV, DB_KEY, postId, capturingPublish(published));
+	const first = published.find((e) => e.kind === 30061);
+	await receivePost(BOB_PUB, DB_KEY, first);
+	const synced = [];
+	await setPostDue(ALICE_PUB, postId, 1700000000, { privKey: ALICE_PRIV, dbKey: DB_KEY, publish: capturingPublish(synced) });
+	const next = synced.find((e) => e.kind === 30061);
+	assert.ok(next);
+	assert.ok(next.created_at > first.created_at);
+	assert.equal(await receivePost(BOB_PUB, DB_KEY, next), true);
+	assert.equal((await listChannelPosts(BOB_PUB, DB_KEY, channelId))[0].dueAt, 1700000000);
+	assert.equal(await receivePost(BOB_PUB, DB_KEY, first), false);
+	assert.equal((await listChannelPosts(BOB_PUB, DB_KEY, channelId))[0].dueAt, 1700000000);
+});
+
+test("NAY-89: отвергнутый срок остаётся местным и не уезжает со следующим успешным «сделано»", async () => {
+	const { channelId } = await setupChannelWithBobViewing();
+	const { postId } = await createDraftPost(ALICE_PUB, DB_KEY, channelId, { text: "срок", attachments: [] });
+	const published = [];
+	await publishPost(ALICE_PUB, ALICE_PRIV, DB_KEY, postId, capturingPublish(published));
+	await receivePost(BOB_PUB, DB_KEY, published.find((e) => e.kind === 30061));
+	const dueAt = 1_800_000_000;
+	const synced = [];
+	await setPostDue(ALICE_PUB, postId, dueAt, { privKey: ALICE_PRIV, dbKey: DB_KEY, publish: capturingPublish(synced) });
+	await receivePost(BOB_PUB, DB_KEY, synced.find((e) => e.kind === 30061));
+	await assert.rejects(
+		() => setPostDue(ALICE_PUB, postId, dueAt + 80, { privKey: ALICE_PRIV, dbKey: DB_KEY, publish: async () => ({ ok: false, reason: "rejected" }) }),
+		/rejected/,
+	);
+	assert.equal((await db.table("posts").get([ALICE_PUB, postId])).dueAt, dueAt + 80);
+	const doneEvents = [];
+	await setPostDone(ALICE_PUB, postId, true, { privKey: ALICE_PRIV, dbKey: DB_KEY, publish: capturingPublish(doneEvents) });
+	assert.equal(await receivePost(BOB_PUB, DB_KEY, doneEvents.find((e) => e.kind === 30061)), true);
+	const bob = (await listChannelPosts(BOB_PUB, DB_KEY, channelId))[0];
+	assert.equal(bob.done, true);
+	assert.equal(bob.dueAt, dueAt);
+});
+
+test("NAY-87: срок черновика публикует kind 30082 себе и не выкладывает черновик в канал", async () => {
+	const { channelId } = await setupChannelWithBobViewing();
+	const { postId } = await createDraftPost(ALICE_PUB, DB_KEY, channelId, { text: "черновик", attachments: [] });
+	const published = [];
+	await setPostDue(ALICE_PUB, postId, 1700000000, { privKey: ALICE_PRIV, dbKey: DB_KEY, publish: capturingPublish(published) });
+	assert.equal(published.some((e) => e.kind === 30061), false);
+	assert.equal(published.filter((e) => e.kind === 30082).length, 1);
+	const row = await db.table("posts").get([ALICE_PUB, postId]);
+	assert.equal(row.status, "draft");
+	assert.equal(row.dueAt, 1700000000);
+});
+
+test("NAY-87: маркер срока, пришедший раньше строки, накладывается и уступает более новому посту", async () => {
+	const { channelId } = await setupChannelWithBobViewing();
+	const { postId } = await createDraftPost(ALICE_PUB, DB_KEY, channelId, { text: "срок", attachments: [] });
+	const published = [];
+	await publishPost(ALICE_PUB, ALICE_PRIV, DB_KEY, postId, capturingPublish(published));
+	const first = published.find((e) => e.kind === 30061);
+	const marker = buildPostMarkerEvent(ALICE_PRIV, { postId, dueAt: 42, done: false }, 5000);
+	assert.equal(await foldPostMarker(BOB_PUB, DB_KEY, marker, ALICE_PRIV), true);
+	assert.equal(await receivePost(BOB_PUB, DB_KEY, { ...first, created_at: 1000, id: "post-before-marker" }), true);
+	assert.equal((await listChannelPosts(BOB_PUB, DB_KEY, channelId))[0].dueAt, 42);
+	assert.equal(await receivePost(BOB_PUB, DB_KEY, { ...first, created_at: 9000, id: "post-after-marker" }), true);
+	assert.equal((await listChannelPosts(BOB_PUB, DB_KEY, channelId))[0].dueAt, null);
 });
 
 test("receivePost: Боб получает и расшифровывает пост Алисы, попадает в locally listChannelPosts", async () => {
@@ -387,7 +511,8 @@ test("republishAllPostsUnderCurrentKey: переиздаёт published-пост 
 	assert.deepEqual(republishedEvent.tags.find((t) => t[0] === "d"), ["d", `${channelId}:${postId}`], "тот же d-tag — replaceable замена на relay");
 
 	const plaintext = decryptChannelContent(republishedEvent.content, { 2: newKeyHex });
-	assert.deepEqual(JSON.parse(plaintext), { text: "старый пост", attachments: [], status: "published", dueAt: null, done: null, title: null, linkUrl: null, tags: [] });
+	const aliceRow = fromEncryptedRow(await db.table("posts").get([ALICE_PUB, postId]), DB_KEY);
+	assert.deepEqual(JSON.parse(plaintext), { text: "старый пост", attachments: [], status: "published", dueAt: null, done: null, title: null, linkUrl: null, tags: [], publishedAt: aliceRow.createdAt });
 
 	// Читатель, получивший грант именно ЭТОЙ (новой) версии, расшифровывает.
 	const aliceChannelRow = fromEncryptedRow(await db.table("channels").get([ALICE_PUB, channelId]), DB_KEY);
@@ -602,6 +727,7 @@ test("publishPost: relay-payload несёт dueAt/done/title/linkUrl вмест�
 	const event = published.find((e) => e.kind === 30061);
 	const bobKeyRow = fromEncryptedRow(await db.table("channelKeys").get([BOB_PUB, channelId, 1]), DB_KEY);
 	const plaintext = decryptChannelContent(event.content, { 1: bobKeyRow.channelKey });
+	const aliceRow = fromEncryptedRow(await db.table("posts").get([ALICE_PUB, postId]), DB_KEY);
 	assert.deepEqual(JSON.parse(plaintext), {
 		text: "текст",
 		attachments: [],
@@ -611,6 +737,7 @@ test("publishPost: relay-payload несёт dueAt/done/title/linkUrl вмест�
 		title: "Заголовок",
 		linkUrl: "https://example.com",
 		tags: [],
+		publishedAt: aliceRow.createdAt,
 	});
 });
 
@@ -849,4 +976,108 @@ test("listDueRecords: until ограничивает верхнюю границ
 
 	const unbounded = await listDueRecords(ALICE_PUB, DB_KEY);
 	assert.deepEqual(unbounded.map((r) => r.text), ["скоро", "потом"]);
+});
+
+// Размер поста против предела relay (strfry maxEventSize = 262144 с 2026-10-22). Решение владельца 2026-10-22:
+// видимый предел 40 000 знаков; проверяем, что реально уходит, а что нет.
+import { estimatePostEventBytes, relayMessageBytes, POST_MAX_EVENT_BYTES, RELAY_MAX_EVENT_BYTES } from "../src/domain/content/post-size.js";
+
+const ATTACHMENT = { type: "image", manifestDigest: "a".repeat(64), fileKey: "k".repeat(44), mime: "image/jpeg", size: 123456, name: "фото с длинным именем.jpg", server: "https://files.example.org", previewDigest: "b".repeat(64), previewKey: "p".repeat(44), position: "below", layout: "grid" };
+
+function markedLatin(n) {
+	// 40 000 видимых латинских знаков с разметкой: жирный, курсив, ссылки, заголовки
+	let s = "";
+	let i = 0;
+	while (s.length < n) s += i++ % 7 === 0 ? `\n\n## Heading ${i}\n\n` : `Some **bold** and *italic* words with a [link](https://example.com/${i}). `;
+	return s;
+}
+
+test("размер: оценка формы не меньше настоящего события и близка к нему (до 3 %)", async () => {
+	const { channelId } = await setupChannelWithBobViewing();
+	for (const [text, attachments] of [["коротко", []], ["я".repeat(15000), [ATTACHMENT]], [markedLatin(30000), [ATTACHMENT, ATTACHMENT]]]) {
+		const { postId } = await createDraftPost(ALICE_PUB, DB_KEY, channelId, { text, attachments, title: "Тема" });
+		const published = [];
+		await publishPost(ALICE_PUB, ALICE_PRIV, DB_KEY, postId, capturingPublish(published));
+		const actual = relayMessageBytes(published.find((e) => e.kind === 30061));
+		const known = estimatePostEventBytes({ text, title: "Тема", attachments });
+		const unknown = estimatePostEventBytes({ text, title: "Тема", extraAttachments: attachments.length });
+		assert.ok(known >= actual && unknown >= actual, `оценка ${known}/${unknown} < факта ${actual}`);
+		assert.ok(known - actual <= Math.max(1200, actual * 0.03), `оценка ${known} слишком далеко от факта ${actual}`);
+	}
+});
+
+test("размер: предел relay — 256 КБ, клиент держит запас и проверяет по нему", () => {
+	assert.equal(RELAY_MAX_EVENT_BYTES, 262144);
+	assert.ok(POST_MAX_EVENT_BYTES < RELAY_MAX_EVENT_BYTES && POST_MAX_EVENT_BYTES >= RELAY_MAX_EVENT_BYTES - 32768);
+});
+
+test("размер: 40 000 знаков латиницей с разметкой, кириллицей и иероглифами проходят relay; больше предела — нет, и наружу ничего не уходит", async () => {
+	const { channelId } = await setupChannelWithBobViewing();
+	const published = [];
+	let ok = null;
+	for (const text of [markedLatin(40000), "ж".repeat(40000), "字".repeat(40000)]) {
+		ok = await createDraftPost(ALICE_PUB, DB_KEY, channelId, { text, attachments: [ATTACHMENT] });
+		await publishPost(ALICE_PUB, ALICE_PRIV, DB_KEY, ok.postId, capturingPublish(published));
+		const event = published.at(-1);
+		assert.ok(relayMessageBytes(event) <= POST_MAX_EVENT_BYTES, `${relayMessageBytes(event)} > ${POST_MAX_EVENT_BYTES}`);
+	}
+
+	const huge = await createDraftPost(ALICE_PUB, DB_KEY, channelId, { text: "ж".repeat(130000), attachments: [] });
+	const none = [];
+	await assert.rejects(publishPost(ALICE_PUB, ALICE_PRIV, DB_KEY, huge.postId, capturingPublish(none)), (err) => err.key === "errors.postTooLarge" && err.params.maxKb === POST_MAX_EVENT_BYTES / 1024);
+	assert.equal(none.length, 0);
+	await assert.rejects(editPost(ALICE_PUB, ALICE_PRIV, DB_KEY, ok.postId, { text: "ж".repeat(130000), attachments: [] }, capturingPublish(none)), (err) => err.key === "errors.postTooLarge");
+	assert.equal(none.length, 0);
+});
+
+async function waitPastSecond(prevUnix) {
+	const deadline = Date.now() + 2500;
+	while (Math.floor(Date.now() / 1000) <= prevUnix) {
+		if (Date.now() > deadline) break;
+		await new Promise((resolve) => setTimeout(resolve, 20));
+	}
+}
+
+// NAY-91. У автора место поста — createdAt черновика, правка его не двигает.
+// Реле хранит только последнюю замену 30061. Читатель, у которого исходной
+// версии не было, не должен брать место из created_at правки.
+test("NAY-91: правка не поднимает пост у читателя без исходной версии", async () => {
+	const { channelId } = await setupChannelWithBobViewing();
+	const early = await createDraftPost(ALICE_PUB, DB_KEY, channelId, { text: "early", attachments: [] });
+	const earlyRow = fromEncryptedRow(await db.table("posts").get([ALICE_PUB, early.postId]), DB_KEY);
+	const earlyPublished = [];
+	await publishPost(ALICE_PUB, ALICE_PRIV, DB_KEY, early.postId, capturingPublish(earlyPublished));
+	await waitPastSecond(earlyRow.createdAt);
+	const late = await createDraftPost(ALICE_PUB, DB_KEY, channelId, { text: "late post", attachments: [] });
+	const lateRow = fromEncryptedRow(await db.table("posts").get([ALICE_PUB, late.postId]), DB_KEY);
+	const latePublished = [];
+	await publishPost(ALICE_PUB, ALICE_PRIV, DB_KEY, late.postId, capturingPublish(latePublished));
+	await waitPastSecond(lateRow.createdAt);
+	const edited = [];
+	await editPost(ALICE_PUB, ALICE_PRIV, DB_KEY, early.postId, { text: "early edited", attachments: [] }, capturingPublish(edited));
+	const lateEvent = latePublished.find((e) => e.kind === 30061);
+	const earlyEdit = edited.find((e) => e.kind === 30061);
+	assert.ok(earlyEdit.created_at > lateEvent.created_at, "правка позже позднего поста — иначе тест не ловит сдвиг");
+
+	await receivePost(BOB_PUB, DB_KEY, lateEvent);
+	await receivePost(BOB_PUB, DB_KEY, earlyEdit);
+	const bobEarly = fromEncryptedRow(await db.table("posts").get([BOB_PUB, early.postId]), DB_KEY);
+	const bobLate = fromEncryptedRow(await db.table("posts").get([BOB_PUB, late.postId]), DB_KEY);
+	assert.equal(bobEarly.text, "early edited");
+	assert.equal(bobEarly.createdAt, earlyRow.createdAt);
+	assert.ok(bobEarly.createdAt < bobLate.createdAt, "ранний пост остаётся ниже позднего");
+
+	const bobHadOriginal = await createDraftPost(ALICE_PUB, DB_KEY, channelId, { text: "seen", attachments: [] });
+	const seenPublished = [];
+	await publishPost(ALICE_PUB, ALICE_PRIV, DB_KEY, bobHadOriginal.postId, capturingPublish(seenPublished));
+	const seenOriginal = seenPublished.find((e) => e.kind === 30061);
+	await receivePost(BOB_PUB, DB_KEY, seenOriginal);
+	const before = fromEncryptedRow(await db.table("posts").get([BOB_PUB, bobHadOriginal.postId]), DB_KEY).createdAt;
+	await waitPastSecond(seenOriginal.created_at);
+	const seenEdited = [];
+	await editPost(ALICE_PUB, ALICE_PRIV, DB_KEY, bobHadOriginal.postId, { text: "seen edited", attachments: [] }, capturingPublish(seenEdited));
+	await receivePost(BOB_PUB, DB_KEY, seenEdited.find((e) => e.kind === 30061));
+	const after = fromEncryptedRow(await db.table("posts").get([BOB_PUB, bobHadOriginal.postId]), DB_KEY);
+	assert.equal(after.text, "seen edited");
+	assert.equal(after.createdAt, before, "у того, кто видел исходную версию, место не двигается");
 });

@@ -9,21 +9,24 @@ import {
 	listSubscribedChannels,
 	listAvailableChannels,
 	subscribeToChannelAction,
-	unsubscribeFromChannelAction,
+	countSubscribersForChannels,
 } from "../../domain/content/channel.js";
 import { validateAttachment } from "../../domain/files/attachment-validation.js";
 import { uploadMessageAttachment } from "../../domain/messaging/attachments.js";
 import { place, openChannel } from "../signals/place.js";
+import { desktopShell } from "../signals/shell-layout.js";
 import ChannelDetail from "./channel.jsx";
 import ChannelAvatarThumb from "../components/channel-avatar-thumb.jsx";
-import FavStar from "../components/fav-star.jsx";
+import FavStar, { pinnedIds } from "../components/fav-star.jsx";
+import { sortPinnedFirst } from "../pinned-order.js";
 import Screen from "../components/screen.jsx";
 import IconPlus from "../icons/plus.jsx";
 import IconHash from "../icons/hash.jsx";
 import IconReader from "../icons/reader.jsx";
 import IconScroll from "../icons/scroll.jsx";
 import IconCamera from "../icons/camera.jsx";
-import { t, currentLocale, errorMessage } from "../signals/i18n.js";
+import { t, tPlural, currentLocale, errorMessage } from "../signals/i18n.js";
+import { formatInLocalZone } from "../format-clock.js";
 import { pushToast } from "../signals/toasts.js";
 import { notifyConnectionTrouble } from "../signals/connection-notice.js";
 import { uploadTarget } from "../../domain/files/servers.js";
@@ -33,30 +36,37 @@ const DESCRIPTION_MAX_LENGTH = 500;
 const RULES_MAX_LENGTH = 1000;
 
 function formatUpdatedDate(unixSeconds) {
-	if (typeof unixSeconds !== "number") return null;
-	return new Date(unixSeconds * 1000).toLocaleDateString(currentLocale.value, { day: "2-digit", month: "long", year: "numeric" });
+	if (typeof unixSeconds !== "number" || !Number.isFinite(unixSeconds)) return null;
+	return formatInLocalZone(unixSeconds * 1000, currentLocale.value, { day: "2-digit", month: "long", year: "numeric" });
 }
 
-function ChannelCard({ channel, showSubscribe, onSubscribe, showUnsubscribe, onUnsubscribe, onOpen, busy }) {
-	const updated = formatUpdatedDate(channel.updatedAt);
+export function channelCardMeta(subscriberCount, updated) {
+	const parts = [];
+	if (typeof subscriberCount === "number") parts.push(tPlural("channel.subscribersCount", subscriberCount));
+	if (updated) parts.push(t("channels.card.updated", { date: updated }));
+	return parts.join(" · ");
+}
+
+function ChannelCard({ channel, subscriberCount, showSubscribe, onSubscribe, showUnsubscribe, onUnsubscribe, onOpen, busy }) {
+	const meta = channelCardMeta(subscriberCount, formatUpdatedDate(channel.updatedAt));
 	return (
 		<li class="channel-card-item row" style={{ "--gap": "var(--space-s)", "--align": "center", justifyContent: "space-between" }}>
 			<button type="button" onClick={() => onOpen(channel.id)} class="channel-card-link row grow" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
 				<ChannelAvatarThumb channel={channel} />
 				<span class="stack" style={{ "--gap": "var(--space-3xs)" }}>
 					<strong>{channel.name || t("channels.card.untitled")}</strong>
-					{channel.description && <small>{channel.description}</small>}
-					{updated && <small class="channel-card-updated">{t("channels.card.updated", { date: updated })}</small>}
+					{channel.description && <small class="channel-card__desc">{channel.description}</small>}
+					{meta && <small class="t-hint">{meta}</small>}
 				</span>
 			</button>
 			{showSubscribe ? (
-				<button type="button" disabled={busy} onClick={() => onSubscribe(channel.id)}>
+				<button class="btn btn--secondary" type="button" disabled={busy} onClick={() => onSubscribe(channel.id)}>
 					{t("channels.card.subscribeButton")}
 				</button>
 			) : showUnsubscribe ? (
 				<span class="row" style={{ "--gap": "var(--space-2xs)", "--align": "center" }}>
 					<FavStar kind="channel" id={channel.id} name={channel.name || t("channels.card.untitled")} />
-					<button type="button" class="btn--ghost" disabled={busy} onClick={() => onUnsubscribe(channel.id)}>
+					<button type="button" class="btn btn--secondary" disabled={busy} onClick={() => onUnsubscribe(channel.id)}>
 						{t("channels.card.unsubscribeButton")}
 					</button>
 				</span>
@@ -67,14 +77,14 @@ function ChannelCard({ channel, showSubscribe, onSubscribe, showUnsubscribe, onU
 	);
 }
 
-function ChannelList({ channels, emptyText, showSubscribe, onSubscribe, showUnsubscribe, onUnsubscribe, onOpen, busy }) {
+function ChannelList({ channels, subscriberCounts, emptyText, showSubscribe, onSubscribe, showUnsubscribe, onUnsubscribe, onOpen, busy }) {
 	if (channels.length === 0) {
 		return <p style={{ color: "var(--muted)" }}>{emptyText}</p>;
 	}
 	return (
 		<ul role="list" class="channel-list stack" style={{ "--gap": "var(--space-2xs)" }}>
 			{channels.map((channel) => (
-				<ChannelCard key={channel.id} channel={channel} showSubscribe={showSubscribe} onSubscribe={onSubscribe} showUnsubscribe={showUnsubscribe} onUnsubscribe={onUnsubscribe} onOpen={onOpen} busy={busy} />
+				<ChannelCard key={channel.id} channel={channel} subscriberCount={subscriberCounts?.[channel.id]} showSubscribe={showSubscribe} onSubscribe={onSubscribe} showUnsubscribe={showUnsubscribe} onUnsubscribe={onUnsubscribe} onOpen={onOpen} busy={busy} />
 			))}
 		</ul>
 	);
@@ -162,7 +172,7 @@ function CreateChannelForm({ ownerPubkey, privKey, dbKey, onCreated, onCancel })
 				<label for={`${instanceId}-name`}>{t("channels.create.nameLabel")}</label>
 				<div class="field-icon">
 					<IconHash class="icon field-icon__ico" aria-hidden="true" />
-					<input
+					<input class="field-icon__input"
 						id={`${instanceId}-name`}
 						type="text"
 						value={name}
@@ -175,9 +185,9 @@ function CreateChannelForm({ ownerPubkey, privKey, dbKey, onCreated, onCancel })
 
 			<div class="stack" style={{ "--gap": "var(--space-3xs)" }}>
 				<label for={`${instanceId}-description`}>{t("channels.create.descriptionLabel")}</label>
-				<div class="field-icon field-icon--area">
+				<div class="field-icon field-icon--area field-icon--tall">
 					<IconReader class="icon field-icon__ico" aria-hidden="true" />
-					<textarea
+					<textarea class="field-icon__input"
 						id={`${instanceId}-description`}
 						value={description}
 						maxLength={DESCRIPTION_MAX_LENGTH}
@@ -191,7 +201,7 @@ function CreateChannelForm({ ownerPubkey, privKey, dbKey, onCreated, onCancel })
 				<label for={`${instanceId}-rules`}>{t("channels.create.rulesLabel")}</label>
 				<div class="field-icon field-icon--area">
 					<IconScroll class="icon field-icon__ico" aria-hidden="true" />
-					<textarea
+					<textarea class="field-icon__input"
 						id={`${instanceId}-rules`}
 						value={rules}
 						maxLength={RULES_MAX_LENGTH}
@@ -257,10 +267,10 @@ function CreateChannelForm({ ownerPubkey, privKey, dbKey, onCreated, onCancel })
 			</fieldset>
 
 			<div class="row" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
-				<button type="submit" disabled={busy || name.length === 0}>
+				<button class="btn btn--primary" type="submit" disabled={busy || name.length === 0}>
 					{busy ? t("channels.create.submitting") : t("common.create")}
 				</button>
-				<button type="button" class="btn--ghost" onClick={onCancel} disabled={busy}>
+				<button type="button" class="btn btn--secondary" onClick={onCancel} disabled={busy}>
 					{t("common.cancel")}
 				</button>
 			</div>
@@ -274,8 +284,8 @@ function ChannelsList() {
 	const dbKey = dbKeySig.value;
 
 	const [owned, setOwned] = useState([]);
-	const [subscribed, setSubscribed] = useState([]);
 	const [available, setAvailable] = useState([]);
+	const [subscriberCounts, setSubscriberCounts] = useState({});
 	const [showCreateForm, setShowCreateForm] = useState(false);
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -285,9 +295,12 @@ function ChannelsList() {
 	}, [ownerPubkey]);
 
 	async function refreshLists() {
-		setOwned(await listOwnedChannels(ownerPubkey, dbKey));
-		setSubscribed(await listSubscribedChannels(ownerPubkey, dbKey));
-		setAvailable(await listAvailableChannels(ownerPubkey, dbKey));
+		const o = await listOwnedChannels(ownerPubkey, dbKey);
+		const s = await listSubscribedChannels(ownerPubkey, dbKey);
+		const a = await listAvailableChannels(ownerPubkey, dbKey);
+		setOwned(o);
+		setAvailable(a);
+		setSubscriberCounts(await countSubscribersForChannels(ownerPubkey, dbKey, [...o, ...s, ...a].map((c) => c.id)));
 	}
 
 	// messagingActivity — тот же диспетчерский сигнал, что чат/контакты (этап 27,
@@ -310,26 +323,12 @@ function ChannelsList() {
 		}
 	}
 
-	async function handleUnsubscribe(channelId) {
-		setBusy(true);
-		setError("");
-		try {
-			await unsubscribeFromChannelAction(ownerPubkey, privKey, channelId, publish);
-			pushToast({ title: t("channels.list.unsubscribedToast") });
-			await refreshLists();
-		} catch (err) {
-			setError(errorMessage(err));
-		} finally {
-			setBusy(false);
-		}
-	}
-
 	return (
 		<Screen
 			title={t("nav.channels")}
 			actions={
 				!showCreateForm && (
-					<button type="button" onClick={() => setShowCreateForm(true)}>
+					<button class="btn btn--primary" type="button" onClick={() => setShowCreateForm(true)}>
 						<IconPlus /> {t("channels.createChannelButton")}
 					</button>
 				)
@@ -361,24 +360,14 @@ function ChannelsList() {
 				<div class="channels-main stack" style={{ "--gap": "var(--space-l)" }}>
 					<section class="channels-block">
 						<h2>{t("channels.list.myChannelsTitle", { count: owned.length })}</h2>
-						<ChannelList channels={owned} emptyText={t("channels.list.myChannelsEmpty")} onOpen={openChannel} />
-					</section>
-					<section class="channels-block">
-						<h2>{t("channels.list.subscriptionsTitle", { count: subscribed.length })}</h2>
-						<ChannelList
-							channels={subscribed}
-							emptyText={t("channels.list.subscriptionsEmpty")}
-							showUnsubscribe
-							onUnsubscribe={handleUnsubscribe}
-							onOpen={openChannel}
-							busy={busy}
-						/>
+						<ChannelList channels={sortPinnedFirst(owned, pinnedIds("channel"), (channel) => channel.id, (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))} subscriberCounts={subscriberCounts} emptyText={t("channels.list.myChannelsEmpty")} onOpen={openChannel} />
 					</section>
 				</div>
 				<aside class="channels-aside" aria-label={t("channels.list.availableAriaLabel")}>
 					<h2>{t("channels.list.availableTitle", { count: available.length })}</h2>
 					<ChannelList
-						channels={available}
+						channels={sortPinnedFirst(available, pinnedIds("channel"), (channel) => channel.id, (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))}
+						subscriberCounts={subscriberCounts}
 						emptyText={t("channels.list.availableEmpty")}
 						showSubscribe
 						onSubscribe={handleSubscribe}
@@ -392,8 +381,21 @@ function ChannelsList() {
 }
 
 export default function Channels() {
-	if (place.value.kind === "channel" && place.value.id) {
-		return <ChannelDetail ownerPubkey={currentUser.value.id} privKey={privKeySig.value} dbKey={dbKeySig.value} channelId={place.value.id} />;
+	const split = desktopShell.value;
+	const detail =
+		place.value.kind === "channel" && place.value.id ? (
+			<ChannelDetail ownerPubkey={currentUser.value.id} privKey={privKeySig.value} dbKey={dbKeySig.value} channelId={place.value.id} />
+		) : null;
+	if (split) {
+		return (
+			<div class="split-pane">
+				<div class="split-pane__list">
+					<ChannelsList />
+				</div>
+				<div class="split-pane__main">{detail || <p class="split-pane__empty t-hint">{t("shell.splitEmptyChannel")}</p>}</div>
+			</div>
+		);
 	}
+	if (detail) return detail;
 	return <ChannelsList />;
 }

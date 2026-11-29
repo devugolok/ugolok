@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { test, before, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
 import { db } from "../src/core/store/database.js";
-import { createLamportClock, computeInitialLamportValue, persistLamportValue } from "../src/core/sync/lamport.js";
+import { createLamportClock, computeInitialLamportValue, persistLamportValue, maxOf } from "../src/core/sync/lamport.js";
 
 const OWNER_PUBKEY = "owner-pub";
 
@@ -44,6 +44,15 @@ test("L1: receive строго больше и текущего t, и remote (ha
 	}
 });
 
+test("P10: максимум длиннее предела аргументов Math.max не бросает", () => {
+	const n = 200000;
+	const values = new Array(n);
+	for (let i = 0; i < n; i++) values[i] = i % 1000;
+	values[123456] = 424242;
+	assert.equal(maxOf(values), 424242);
+	assert.equal(maxOf([]), -Infinity);
+});
+
 test("createLamportClock: initialValue по умолчанию 0", () => {
 	const clock = createLamportClock();
 	assert.equal(clock.getValue(), 0);
@@ -80,6 +89,15 @@ test("computeInitialLamportValue: owner-scoping — не путает сообщ
 	await db.table("messages").add({ ownerPubkey: "other-owner-pub", chatId: "c1", lamportTs: 999, senderPubkey: "pk", id: "id-2", status: "sent", deleted: false });
 	const value = await computeInitialLamportValue(OWNER_PUBKEY);
 	assert.equal(value, 4, "чужие (other-owner-pub) сообщения не должны влиять на счётчик этого владельца");
+});
+
+test("P16: тик в clock выше любого сообщения не выдаётся снова", async () => {
+	await db.table("messages").add({ ownerPubkey: OWNER_PUBKEY, chatId: "c1", lamportTs: 10, senderPubkey: "pk", id: "id-10", status: "sent", deleted: false });
+	await persistLamportValue(OWNER_PUBKEY, 12);
+	await persistLamportValue("other-owner-pub", 500);
+	const value = await computeInitialLamportValue(OWNER_PUBKEY);
+	assert.equal(value, 12);
+	assert.equal(createLamportClock(value).tick(), 13);
 });
 
 test("persistLamportValue -> записывает {ownerPubkey, id:'lamport', value} в таблицу clock", async () => {

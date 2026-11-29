@@ -1,0 +1,63 @@
+/* «Сохранить к себе» у картинки поста/комментария (attachment-view.jsx, AttachmentView):
+   вместо строки-кнопки под кадром — круглая кнопка-иконка в правом нижнем углу картинки.
+   Обёртка ужимается по картинке, чтобы угол кнопки был углом кадра, а не колонки.
+   Видимость: где есть наведение и точный указатель — проявляется по :hover и по
+   :focus-within (Tab доходит до кнопки — она видна); на сенсорных экранах (hover: none)
+   — видна всегда, иначе её не найти. */
+.att-save {
+	--att-save-size: 2.25rem;
+	--att-save-inset: var(--space-2xs);
+	position: relative;
+	inline-size: fit-content;
+	max-inline-size: 100%;
+}
+
+/* button[type="button"] — тот же запас специфичности, что у .media-overlay-btn
+   (глобальная группа кнопок даёт padding-inline); итог 0,2,1 → через :where 0,1,0. */
+:where(button[type="button"]).att-save__btn {
+	position: absolute;
+	inset-block-end: var(--att-save-inset);
+	inset-inline-end: var(--att-save-inset);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	inline-size: var(--att-save-size);
+	block-size: var(--att-save-size);
+	padding: 0;
+	border: var(--border-width) solid color-mix(in oklch, var(--fg), transparent 85%);
+	border-radius: var(--radius-pill);
+	background-color: color-mix(in oklch, var(--bg), transparent 12%);
+	color: var(--fg);
+	box-shadow: var(--shadow);
+	backdrop-filter: blur(6px);
+	font-size: var(--step-1);
+	cursor: pointer;
+	transition:
+		opacity var(--transition-speed) var(--transition-ease),
+		background-color var(--transition-speed) var(--transition-ease);
+}
+.att-save__btn .icon {
+	inline-size: 1em;
+	block-size: 1em;
+	max-inline-size: none;
+	flex-shrink: 0;
+}
+.att-save__btn:hover {
+	background-color: var(--bg);
+}
+.att-save__btn[aria-disabled="true"] {
+	cursor: default;
+}
+.att-save__btn[aria-busy="true"] {
+	opacity: 0.7;
+}
+
+/* Скрытие — через :where (0,0,0), чтобы правило показа (0,1,0) его перебивало. */
+@media (hover: hover) and (pointer: fine) {
+	:where(.att-save__btn:not([aria-busy="true"])) {
+		opacity: 0;
+	}
+	:where(.att-save:hover, .att-save:focus-within) .att-save__btn {
+		opacity: 1;
+	}
+}

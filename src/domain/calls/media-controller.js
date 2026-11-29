@@ -8,6 +8,51 @@
 // инъецируется, а не жёстко привязан к navigator.mediaDevices) — тестируется без
 // реального микрофона/RTCPeerConnection.
 
+// Причина, по которой микрофон не достался: разные советы пользователю.
+// "denied" — запрет в браузере/ОС; "no_device" — микрофона нет вовсе;
+// "busy" — устройство есть, но не открылось (занято, сбой драйвера).
+export function classifyMicError(err) {
+	const name = err?.name ?? "";
+	if (name === "NotAllowedError" || name === "SecurityError" || name === "PermissionDeniedError") return "denied";
+	if (name === "NotFoundError" || name === "OverconstrainedError" || name === "DevicesNotFoundError") return "no_device";
+	if (name === "NotReadableError" || name === "AbortError" || name === "TrackStartError") return "busy";
+	return "unknown";
+}
+
+// Ошибка ACQUIRE_MIC с разобранной причиной — call-runtime.js отличает её от
+// прочих сбоев медиа-команд (code) и решает, рвать звонок или слушать молча.
+export function micUnavailableError(cause) {
+	const err = new Error(`микрофон недоступен: ${cause?.name ?? cause?.message ?? cause}`);
+	err.code = "MIC_UNAVAILABLE";
+	err.micError = classifyMicError(cause);
+	err.cause = cause;
+	return err;
+}
+
+// Без локального трека offer/answer всё равно обязан нести audio m-line —
+// иначе в SDP нет ни одного транспорта, ICE не собирается, и звонок молча
+// висит в «соединении» (живой случай 2026-10-20: браузер без микрофона).
+// Offerer без трека добавляет приёмный трансивер; у answerer трансивер уже
+// создан из чужого offer — ему только явно ставим recvonly.
+function ensureAudioTransceiver(peerConnection, { canAdd }) {
+	if (typeof peerConnection.getTransceivers !== "function") return;
+	const transceivers = peerConnection.getTransceivers();
+	const audio = transceivers.find((t) => (t.receiver?.track?.kind ?? t.kind) === "audio");
+	if (!audio) {
+		if (canAdd && typeof peerConnection.addTransceiver === "function") {
+			peerConnection.addTransceiver("audio", { direction: "recvonly" });
+		}
+		return;
+	}
+	if (!audio.sender?.track && audio.direction !== "recvonly" && audio.direction !== "inactive") {
+		try {
+			audio.direction = "recvonly";
+		} catch {
+			// старые движки без записи direction — ответ всё равно будет recvonly
+		}
+	}
+}
+
 export function createMediaController(options = {}) {
 	const RTCPeerConnectionImpl = options.RTCPeerConnectionImpl ?? globalThis.RTCPeerConnection;
 	const getUserMediaImpl = options.getUserMediaImpl ?? ((constraints) => navigator.mediaDevices.getUserMedia(constraints));
@@ -36,7 +81,11 @@ export function createMediaController(options = {}) {
 	// onTrace отсутствует (undefined) => каждая точка ниже, включая опрос
 	// getStats(), буквально не выполняется — это и есть "нулевая стоимость
 	// при выключенном флаге" (TZ §0.4), а не отдельная проверка флага.
+	// traceEnabled — отдельно: колбэк может быть передан всегда, а запись
+	// включается тумблером уже после входа (NAY-75). Решение принимается
+	// в момент создания PeerConnection, не на весь сеанс вперёд.
 	const onTrace = options.onTrace;
+	const traceActive = typeof options.traceEnabled === "function" ? options.traceEnabled : () => !!onTrace;
 	// Тот же кэш, что resolveIceServers уже читает изнутри (bootstrap-endpoints.js) —
 	// НЕ повторный запрос кредов, просто чтение того, что уже там лежит (TZ §2.1).
 	const getIceCredsExpiryMs = options.getIceCredsExpiryMs ?? (() => null);
@@ -54,9 +103,11 @@ export function createMediaController(options = {}) {
 	// Теперь id живёт на сам RTCPeerConnection и переприсваивается в ensurePc() при
 	// каждом `new RTCPeerConnectionImpl(...)`.
 	let pcId = null;
+	let localCandidateCount = 0;
+	const candidateWaitMs = options.candidateWaitMs ?? 8000;
 
 	function trace(ev, payload) {
-		if (!onTrace) return;
+		if (!onTrace || !traceActive()) return;
 		try {
 			onTrace(ev, { pc: pcId, ...payload });
 		} catch {
@@ -92,7 +143,9 @@ export function createMediaController(options = {}) {
 				const config = { iceServers };
 				if (overrides?.iceTransportPolicy) config.iceTransportPolicy = overrides.iceTransportPolicy;
 				pc = new RTCPeerConnectionImpl(config);
-				if (onTrace) pcId = Math.random().toString(36).slice(2, 8);
+				localCandidateCount = 0;
+				const tracing = traceActive();
+				if (tracing) pcId = Math.random().toString(36).slice(2, 8);
 				trace("created", {
 					uris: iceServers.flatMap((s) => (Array.isArray(s.urls) ? s.urls : s.urls ? [s.urls] : [])),
 					hasCredentials: iceServers.some((s) => !!s.username),
@@ -102,8 +155,11 @@ export function createMediaController(options = {}) {
 				pc.onicecandidate = (e) => {
 					trace("icecandidate", e.candidate
 						? { candidateType: e.candidate.type, protocol: e.candidate.protocol, address: e.candidate.address, port: e.candidate.port, gatheringDone: false }
-						: { gatheringDone: true });
-					if (e.candidate) onEvent({ type: "LOCAL_ICE", candidate: e.candidate });
+						: { gatheringDone: true, localCandidateCount });
+					if (e.candidate) {
+						localCandidateCount += 1;
+						onEvent({ type: "LOCAL_ICE", candidate: e.candidate });
+					}
 				};
 				pc.oniceconnectionstatechange = () => {
 					const iceState = pc.iceConnectionState;
@@ -121,7 +177,7 @@ export function createMediaController(options = {}) {
 				// "нулевая стоимость при выключенном флаге" читается буквально: раз эти
 				// подписки не нужны никому, кроме трассировки, при onTrace=undefined их
 				// не должно существовать вообще, не просто "существуют, но no-op".
-				if (onTrace) {
+				if (tracing) {
 					pc.onconnectionstatechange = () => {
 						trace("statechange", { iceConnectionState: pc.iceConnectionState, connectionState: pc.connectionState, signalingState: pc.signalingState, iceGatheringState: pc.iceGatheringState });
 					};
@@ -137,7 +193,7 @@ export function createMediaController(options = {}) {
 				}
 				pc.ontrack = (e) => {
 					trace("track", { kind: e.track?.kind, added: true });
-					if (onTrace) {
+					if (tracing) {
 						e.track.onmute = () => trace("track", { kind: e.track.kind, muteEvent: "mute" });
 						e.track.onunmute = () => trace("track", { kind: e.track.kind, muteEvent: "unmute" });
 						e.track.onended = () => trace("track", { kind: e.track.kind, muteEvent: "ended" });
@@ -145,7 +201,7 @@ export function createMediaController(options = {}) {
 					const stream = e.streams?.[0] ?? (e.track && typeof MediaStream === "function" ? new MediaStream([e.track]) : undefined);
 					if (stream) onRemoteStream(stream);
 				};
-				if (onTrace) startStatsPolling();
+				if (tracing) startStatsPolling();
 				return pc;
 			})();
 		}
@@ -203,7 +259,11 @@ export function createMediaController(options = {}) {
 	}
 
 	async function acquireMic() {
-		localStream = await getUserMediaImpl({ audio: true });
+		try {
+			localStream = await getUserMediaImpl({ audio: true });
+		} catch (e) {
+			throw micUnavailableError(e);
+		}
 		onLocalStream(localStream);
 		const peerConnection = await ensurePc();
 		for (const track of localStream.getTracks()) {
@@ -211,10 +271,84 @@ export function createMediaController(options = {}) {
 		}
 	}
 
-	async function createOffer(iceRestart) {
+	// Живой звонок 12.11.2026 19:25 МСК (NAY-76): сбор закончился пустым
+	// (ни host, ни relay), iceConnectionState так и остался new, через 15 с
+	// обрыв. Пока оффер не ушёл, один раз пересоздаём pc со свежими кредами.
+	// Фейковый pc в тестах не имеет iceGatheringState — ждать нечего.
+	function awaitFirstCandidate(peerConnection) {
+		// null — сбор не смотрели (тест без iceGatheringState или ожидание выключено).
+		// 0 — сбор закончился, локальных кандидатов нет. Иначе — сколько пришло.
+		if (candidateWaitMs <= 0 || typeof peerConnection.iceGatheringState !== "string") return Promise.resolve(null);
+		if (localCandidateCount > 0 || peerConnection.iceGatheringState === "complete") return Promise.resolve(localCandidateCount);
+		return new Promise((resolve) => {
+			let settled = false;
+			const finish = () => {
+				if (settled) return;
+				settled = true;
+				clearTimeout(timer);
+				peerConnection.onicecandidate = prev;
+				resolve(localCandidateCount);
+			};
+			const timer = setTimeout(finish, candidateWaitMs);
+			const prev = peerConnection.onicecandidate;
+			peerConnection.onicecandidate = (e) => {
+				if (typeof prev === "function") prev(e);
+				if (localCandidateCount > 0 || !e?.candidate) finish();
+			};
+		});
+	}
+
+	async function bindLocalOffer(iceRestart) {
 		const peerConnection = await ensurePc();
+		ensureAudioTransceiver(peerConnection, { canAdd: true });
 		const offer = await peerConnection.createOffer(iceRestart ? { iceRestart: true } : undefined);
 		await peerConnection.setLocalDescription(offer);
+		return peerConnection;
+	}
+
+	async function recreatePcAfterEmptyGather(iceTransportPolicy) {
+		const iceServers = normalizeIceServers(await resolveIceServers({ forceRefresh: true }));
+		trace("gather-empty-retry", { urlCount: iceServers.length, iceTransportPolicy: iceTransportPolicy ?? "all" });
+		if (statsIntervalId !== null) {
+			clearIntervalImpl(statsIntervalId);
+			statsIntervalId = null;
+		}
+		if (pc) {
+			// Старый обработчик держит тот же счётчик. Иначе поздний кандидат
+			// мёртвого pc прибавит его уже новому соединению.
+			pc.onicecandidate = null;
+			pc.oniceconnectionstatechange = null;
+			pc.close();
+		}
+		pc = null;
+		pcPromise = null;
+		pendingRemoteIce = [];
+		const peerConnection = await ensurePc({ iceServers, iceTransportPolicy });
+		if (localStream) {
+			for (const track of localStream.getTracks()) peerConnection.addTrack(track, localStream);
+		}
+		return peerConnection;
+	}
+
+	async function createOffer(iceRestart) {
+		let peerConnection = await bindLocalOffer(iceRestart);
+		if (!iceRestart) {
+			let gathered = await awaitFirstCandidate(peerConnection);
+			if (gathered === 0) {
+				await recreatePcAfterEmptyGather();
+				peerConnection = await bindLocalOffer(false);
+				// Второй сбор тоже ждём. Раньше оффер уходил сразу после
+				// setLocalDescription, и кандидаты нового pc в SDP не попадали.
+				gathered = await awaitFirstCandidate(peerConnection);
+			}
+			// Ни host, ни relay при policy all (живой веб 13.11, NAY-77).
+			// Один раз просим только relay: так TURN не маскируется пустым host.
+			if (gathered === 0) {
+				await recreatePcAfterEmptyGather("relay");
+				peerConnection = await bindLocalOffer(false);
+				await awaitFirstCandidate(peerConnection);
+			}
+		}
 		onEvent({ type: "LOCAL_OFFER_READY", sdp: peerConnection.localDescription });
 	}
 
@@ -268,6 +402,7 @@ export function createMediaController(options = {}) {
 
 	async function createAnswer() {
 		const peerConnection = await ensurePc();
+		ensureAudioTransceiver(peerConnection, { canAdd: false });
 		const answer = await peerConnection.createAnswer();
 		await peerConnection.setLocalDescription(answer);
 		onEvent({ type: "LOCAL_ANSWER_READY", sdp: peerConnection.localDescription });

@@ -1,0 +1,22 @@
+{
+	"_comment": "Публичные ключи подписи config.signed.json (по ним клиент проверяет подпись). Это ЗАГЛУШКИ (placeholder: true) — клиент их игнорирует, пока подписанный слой выключен. Владелец создаёт настоящие ключи сам: node scripts/sign-config.mjs keygen --name primary --out ~/ugolok-keys --register deploy/config-keys.json (и то же для backup, см. docs/config.md, «Подписанный конфиг»). Приватные ключи сюда не попадают никогда.",
+	"keys": [
+		{
+			"name": "primary",
+			"role": "primary",
+			"pub": "7dc7c6a1c7b43d00c75105abee34c58e67c51fa9f36733981bb331061627d07f",
+			"kid": "f69baee5"
+		},
+		{
+			"name": "backup",
+			"role": "backup",
+			"pub": "491ea5d28587876411aa830b73ab1b5b682918d4ce1f18e6db35993902b8504e",
+			"kid": "f5da3824"
+		}
+	],
+	"mirrors": [],
+	"nativeMirrors": [
+		"https://ugolok.tech/config.signed.json"
+	],
+	"_comment_mirrors": "mirrors — доп. адреса config.signed.json для веб-сборки (первый проход: пусто, только свой origin); nativeMirrors — «домашний» адрес для нативных оболочек, где своего origin нет. Первый элемент nativeMirrors клиент опрашивает сразу, остальные — отложенно."
+}

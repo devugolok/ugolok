@@ -1,6 +1,6 @@
 {
 	"name": "ugolok",
-	"version": "0.0.15",
+	"version": "0.0.45",
 	"description": "Замкнутый мессенджер на Nostr для локальной сети",
 	"homepage": "https://github.com/devugolok/ugolok#readme",
 	"bugs": {
@@ -23,8 +23,18 @@
 	"scripts": {
 		"dev": "vite",
 		"build": "vite build",
+		"check:css": "node scripts/css-lint-check.mjs",
+		"lint:css": "stylelint \"src/styles/**/*.css\"",
+		"css:dead": "node scripts/css-atlas/dead-classes.mjs",
+		"atlas:seed": "node scripts/css-atlas/seed.mjs",
+		"atlas:shoot": "node scripts/css-atlas/shoot.mjs",
+		"atlas:diff": "node scripts/css-atlas/diff.mjs",
+		"atlas:styles": "node scripts/css-atlas/styles-diff.mjs",
 		"preview": "vite preview",
-		"test": "node --test tests/*.test.js tests/harness/*.test.js",
+		"test": "node --test tests/*.test.js tests/harness/*.test.js && vitest run",
+		"test:node": "node --test tests/*.test.js tests/harness/*.test.js",
+		"test:ui": "vitest run",
+		"test:e2e": "node --test --test-concurrency=1 tests/e2e/*.test.mjs",
 		"gen:icons": "node scripts/gen-icons.mjs",
 		"build:capacitor": "vite build --mode capacitor",
 		"build:tauri": "vite build --mode tauri",
@@ -32,7 +42,8 @@
 		"native:ios": "node -e \"console.error('native/mobile (Capacitor iOS) ещё не создан — Э3 ТЗ-NATIVE-APPS, отложено владельцем (недостаточно диска для Xcode)'); process.exit(1)\"",
 		"native:desktop:dev": "cd native/desktop/src-tauri && tauri dev",
 		"native:desktop:build": "cd native/desktop/src-tauri && tauri build",
-		"native:sync": "node -e \"console.error('native/mobile ещё не создан — нечего синхронизировать (Capacitor sync — Э3 ТЗ-NATIVE-APPS)'); process.exit(1)\""
+		"native:sync": "node -e \"console.error('native/mobile ещё не создан — нечего синхронизировать (Capacitor sync — Э3 ТЗ-NATIVE-APPS)'); process.exit(1)\"",
+		"prepare": "lefthook install || true"
 	},
 	"dependencies": {
 		"@capacitor/app": "^8.1.1",
@@ -55,6 +66,7 @@
 		"@scure/bip32": "^2.2.0",
 		"@scure/bip39": "^2.2.0",
 		"@tauri-apps/api": "^2.12.0",
+		"@tauri-apps/plugin-deep-link": "^2.6.1",
 		"@tauri-apps/plugin-dialog": "^2.8.0",
 		"@tauri-apps/plugin-fs": "^2.6.0",
 		"@tauri-apps/plugin-notification": "^2.5.0",
@@ -74,17 +86,24 @@
 		"prosemirror-schema-list": "^1.5.1",
 		"prosemirror-state": "^1.4.4",
 		"prosemirror-transform": "^1.12.0",
-		"prosemirror-view": "^1.42.2",
+		"prosemirror-view": "^1.42.9",
 		"ts-mls": "2.0.0-rc.14"
 	},
 	"devDependencies": {
 		"@phosphor-icons/core": "^2.1.1",
 		"@preact/preset-vite": "^2.10.5",
 		"@tauri-apps/cli": "^2.12.0",
+		"@testing-library/preact": "^3.2.4",
 		"fake-indexeddb": "^6.2.5",
+		"happy-dom": "^21.0.4",
+		"lefthook": "^1.13.6",
+		"pixelmatch": "^8.0.0",
 		"playwright": "^1.61.1",
+		"pngjs": "^7.0.0",
+		"stylelint": "^17.16.0",
 		"vite": "^8.1.0",
 		"vite-plugin-singlefile": "^2.3.3",
+		"vitest": "^5.0.5",
 		"ws": "^8.21.2"
 	}
 }

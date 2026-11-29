@@ -7,6 +7,10 @@ export const toasts = signal([]); // [{id, title, body, onClick, leaving}]
 
 const AUTO_DISMISS_MS = 4500;
 const LEAVE_ANIMATION_MS = 200;
+// Дюжина одинаковых заявок не должна становиться стеной. Три видимых тоста
+// хватает, чтобы заметить новое, и не закрывает экран. Повтор того же
+// текста не добавляет копию — первая ещё на экране.
+const MAX_VISIBLE_TOASTS = 3;
 
 let nextId = 0;
 
@@ -14,8 +18,14 @@ let nextId = 0;
 // см. signals/notification-nav.js. Клик по крестику закрытия НЕ должен его
 // вызывать — обрабатывается отдельно в toast-host.jsx (stopPropagation).
 export function pushToast({ title, body, onClick }) {
+	const active = toasts.value.filter((item) => !item.leaving);
+	const same = active.find((item) => item.title === title && item.body === body);
+	if (same) return same.id;
 	const id = nextId++;
-	toasts.value = [...toasts.value, { id, title, body, onClick, leaving: false }];
+	const toast = { id, title, body, onClick, leaving: false };
+	const leaving = toasts.value.filter((item) => item.leaving);
+	const nextActive = [...active, toast].slice(-MAX_VISIBLE_TOASTS);
+	toasts.value = [...leaving, ...nextActive];
 	setTimeout(() => dismissToast(id), AUTO_DISMISS_MS);
 	return id;
 }

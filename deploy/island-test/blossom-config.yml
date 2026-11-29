@@ -19,6 +19,17 @@ access_control_rules:
 # S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY). Ключи в этот файл не пишутся.
 storage:
   mode: disk
+  # Пороги кэша читаются отсюда, не из blossom.env, и работают только при s3
+  # (в режиме disk вытеснения нет). 32 МиБ — горячий хвост test-острова: сверх
+  # этого самые давно не читанные файлы, уже лежащие в R2, уходят с диска.
+  # min_free_pct 13 — замер диска 2026-11-14: раздел 40 ГБ, сторож режет запись
+  # на 92% (свободно 3,2 ГБ). Резерв под три файла по 300 МиБ и 1 ГБ на журнал
+  # и базу — ещё 1,9 ГБ. Вместе 5,1 ГБ, это 13% от 40 ГБ. Ниже этого порога
+  # кэш вытесняется, а новая запись и холодное чтение отказываются (507),
+  # не доводя общий диск до ENOSPC. У прода свой порог, не эти 32 МиБ.
+  cache:
+    max_bytes: 33554432
+    min_free_pct: 13
 
 # Квоты (ТЗ-04). true = квоты включены. false = поведение как до квот: /list открыт, предел файла = max_upload_size_bytes.
 # max_file_bytes должен совпадать с max_upload_size_bytes.
@@ -26,3 +37,24 @@ quota:
   enabled: true
   default_bytes: 1073741824
   max_file_bytes: 314572800
+
+allowed_mime_types:
+  - application/octet-stream
+  - image/jpeg
+  - image/png
+  - image/gif
+  - image/webp
+  - image/avif
+  - video/mp4
+  - video/webm
+  - audio/ogg
+  - audio/mpeg
+  - audio/mp4
+  - audio/webm
+  - application/pdf
+  - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+  - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+  - application/vnd.openxmlformats-officedocument.presentationml.presentation
+  - text/plain
+  - text/csv
+  - application/json

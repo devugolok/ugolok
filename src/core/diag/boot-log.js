@@ -12,8 +12,15 @@ const entries = [];
 const listeners = new Set();
 const startedAt = Date.now();
 
-function push(level, message) {
-	entries.push({ at: Date.now() - startedAt, level, message });
+// i18n — {key, params}: ключ перевода (экран показывает запись на языке интерфейса). core не знает
+// про t(), поэтому message — русский запасной текст для тестов и записей без ключа.
+function push(level, message, i18n) {
+	const entry = { at: Date.now() - startedAt, level, message };
+	if (i18n?.key) {
+		entry.key = i18n.key;
+		if (i18n.params) entry.params = i18n.params;
+	}
+	entries.push(entry);
 	if (entries.length > MAX_ENTRIES) entries.shift();
 	for (const listener of listeners) listener();
 }
@@ -21,16 +28,16 @@ function push(level, message) {
 // level: "info" | "warn" | "error". Разделение нужно не для цвета, а для
 // счётчика проблем на экране — "сколько всего записей" бесполезно,
 // "сколько из них тревожных" отвечает на вопрос человека.
-export function logInfo(message) {
-	push("info", message);
+export function logInfo(message, i18n) {
+	push("info", message, i18n);
 }
 
-export function logWarn(message) {
-	push("warn", message);
+export function logWarn(message, i18n) {
+	push("warn", message, i18n);
 }
 
-export function logError(message) {
-	push("error", message);
+export function logError(message, i18n) {
+	push("error", message, i18n);
 }
 
 export function getBootLog() {

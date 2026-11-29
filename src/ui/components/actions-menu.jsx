@@ -17,7 +17,7 @@ export default function ActionsMenu({ label, children, popClass, icon: SummaryIc
 			<summary class={summaryClass} aria-label={label}>
 				<SummaryIcon />
 			</summary>
-			<div class={`menu-pop stack${popClass ? ` ${popClass}` : ""}`} style={{ "--gap": "2px" }}>
+			<div class={`menu-pop${popClass ? ` ${popClass}` : ""}`}>
 				{children}
 			</div>
 		</details>

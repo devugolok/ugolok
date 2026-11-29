@@ -66,14 +66,15 @@ export async function sendUnsubscribeRequest(requesterPrivKey, ownerPubkey, chan
 	await requirePublishOk(publish, giftWrap);
 }
 
-// channelId — единственное содержимое: получатель узнаёт "какой канал" из
-// СВОЕЙ же локальной строки (composite-ключ [ownerPubkey+channelId], ownerPubkey —
-// его собственная identity, не сериализуется в rumor). Приватность обеспечивает
+// Получатель узнаёт канал по channelId из своей локальной строки
+// (composite-ключ [ownerPubkey+channelId]). Приватность обеспечивает
 // nip59Wrap целиком — второе шифрование содержимого не нужно (в отличие от
 // CHANNEL_BAN_KIND, который идёт ПУБЛИЧНО под #h и поэтому нуждается в
 // channelKey-шифровании поверх).
-export function buildChannelUnviewRumor(channelId) {
-	return { kind: CHANNEL_UNVIEW_KIND, content: JSON.stringify({ channelId }), tags: [], created_at: Math.floor(Date.now() / 1000) };
+// revokedThrough — последняя версия ключа, которая этому человеку больше не
+// действительна. Грант с версией больше неё (вернули в группу) отзыв не отменяет.
+export function buildChannelUnviewRumor(channelId, revokedThrough) {
+	return { kind: CHANNEL_UNVIEW_KIND, content: JSON.stringify({ channelId, revokedThrough }), tags: [], created_at: Math.floor(Date.now() / 1000) };
 }
 
 // channelId — та же схема, что buildChannelUnviewRumor выше (получатель узнаёт

@@ -145,6 +145,40 @@ test("oneShotRequest: EOSE приходит до срока -> резолвит�
 	assert.equal(conn._handlerCount(), 0, "обработчик снят сразу после EOSE, не остаётся до конца сессии (было известное ограничение)");
 });
 
+test("NAY-89: полная страница, кратная батчу подписи, не теряет хвост — EOSE ждёт ещё не записанный батч", async () => {
+	const conn = createFakeConnection();
+	let release;
+	const gate = new Promise((resolve) => {
+		release = resolve;
+	});
+	let batches = 0;
+	const verifyBatch = async (batch) => {
+		batches += 1;
+		if (batches === 1) await gate;
+		return batch.map(() => true);
+	};
+	const resultPromise = oneShotRequest(conn, [{ kinds: [1] }], { timeoutMs: 10000, verifyBatch });
+	const subId = conn.sent[0][1];
+	for (let i = 0; i < 100; i += 1) {
+		conn._deliver(["EVENT", subId, { id: "e" + i, kind: 1, tags: [], content: "", pubkey: "pk", sig: "sig", created_at: 2000 - i }]);
+	}
+	conn._deliver(["EOSE", subId]);
+	let settled = false;
+	resultPromise.then(
+		() => {
+			settled = true;
+		},
+		() => {
+			settled = true;
+		},
+	);
+	for (let i = 0; i < 8; i += 1) await Promise.resolve();
+	assert.equal(settled, false, "EOSE не должен закрывать страницу, пока последний батч подписи ещё не записан");
+	release();
+	const events = await resultPromise;
+	assert.equal(events.length, 100);
+});
+
 test("oneShotRequest: maxEvents -> резолвится досрочно, не дожидаясь EOSE", async () => {
 	const conn = createFakeConnection();
 	const resultPromise = oneShotRequest(conn, [{ kinds: [1] }], { timeoutMs: 10000, maxEvents: 1, verifyBatch: acceptAll });

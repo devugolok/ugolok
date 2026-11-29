@@ -15,6 +15,7 @@ export const pendingNavTarget = signal(null);
 // {screen: "messages", contactPubkey?}
 // {screen: "channels", channelId?, postId?, commentId?, subTab?}
 // {screen: "contacts"}
+// {screen: "files"}
 
 export function navigateFromNotification(target) {
 	pendingNavTarget.value = target;
@@ -28,6 +29,8 @@ export function applyNavTarget(target) {
 		openChannel(target.channelId ?? null, { postId: target.postId, commentId: target.commentId, subTab: target.subTab });
 	} else if (target.screen === "contacts") {
 		goTo({ kind: "people" });
+	} else if (target.screen === "files") {
+		goTo({ kind: "storage" });
 	} else if (target.screen === "discovery") {
 		goTo({ kind: "discovery" });
 	}

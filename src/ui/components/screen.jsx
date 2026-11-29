@@ -1,4 +1,5 @@
 import { useId } from "preact/hooks";
+import { useFitSteps } from "../hooks/use-fit-steps.js";
 import IconNavPrev from "../icons/nav-prev.jsx";
 import { place } from "../signals/place.js";
 import IconChatBubble from "../icons/chat-bubble.jsx";
@@ -40,6 +41,10 @@ function titleIconFor(current) {
 			return IconHelpCircle;
 		case "diagnostics":
 			return IconServer;
+		case "subscriptions":
+			return IconHash;
+		case "problems":
+			return IconHelpCircle;
 		default:
 			return null;
 	}
@@ -69,43 +74,54 @@ function titleIconFor(current) {
 // overflow-anchor:auto) на .content-wrapper для вкладки чата — прокрутка
 // держится низа при подгрузке старых сообщений. false по умолчанию — ни на
 // что, кроме чата, не влияет.
-export default function Screen({ breadcrumb, title, subtitle, lead, headerExtra, actions, slices, footer, feed, anchored, children }) {
+// Подписанные кнопки шапки сжимаются до иконок, как только из-за них
+// заголовок не помещается целиком (use-fit-steps.js) — не по ширине окна:
+// подписи и число кнопок у экранов разные.
+function titleSqueezed(head) {
+	if (!head.querySelector(".screen-head__actions .btn-label")) return false;
+	const label = head.querySelector(".screen-head__label");
+	return !!label && label.scrollWidth > label.clientWidth + 1;
+}
+
+export default function Screen({ breadcrumb, title, titleLink, titleMore, wrapTitle, subtitle, lead, headerExtra, actions, tabs, slices, footer, feed, anchored, children }) {
 	const titleId = useId();
+	const headRef = useFitSteps(["is-compact"], titleSqueezed);
 	// Иконка — только на корневых экранах: у экрана с «назад» или аватаром есть свой опознавательный знак.
 	const TitleIcon = breadcrumb || lead ? null : titleIconFor(place.value);
+	// Вид шапки — модификаторами (styles/components/screen-head.css).
+	const head = ["screen-head", breadcrumb && "screen-head--nested", breadcrumb && !lead && !actions && "screen-head--centered", (tabs || slices) && "screen-head--joined"].filter(Boolean).join(" ");
 
 	return (
 		<section class="content-section stack">
-			{/* HEADERS (CONTRACTS.md §HEADERS), этап 2 — grid вместо flex-ряда:
-			    четыре именованные зоны (back/lead/ident/actions), КАЖДАЯ —
-			    прямой ребёнок .section-header (grid-area не работает через
-			    обёртку). Раньше вся строка была ОДНИМ .row-контейнером
-			    (.header-actions, имя вводило в заблуждение — держал не только
-			    действия) — grid берёт на себя то, что раньше решал flex-ряд +
-			    margin-inline-start:auto, обёртка-ряд убрана целиком, не
-			    переименована. .screen-title рендерится ВСЕГДА (не только при
-			    subtitle, как раньше) — иначе заголовок жил бы в двух разных
-			    структурах и grid-area пришлось бы описывать дважды. */}
-			<header class="section-header rigid">
+			{/* Шапка — сетка из именованных зон (back/lead/ident/actions), каждая
+			    зона — прямой ребёнок (grid-area не проходит через обёртку). */}
+			<header ref={headRef} class={head}>
 				{/* Пользователь: не нужна подпись "Назад" — aria-label несёт весь
 				    смысл кнопки, видимого текста нет. Иконка — caret-left
 				    (Phosphor), было "уголок"/arrow-u-up-left, заменено по
 				    прямой просьбе пользователя. */}
 				{breadcrumb && (
-					<button type="button" class="header-back" onClick={breadcrumb.onBack} aria-label={t("screen.backToSectionAria", { label: breadcrumb.label })}>
+					<button type="button" class="icon-btn screen-head__back" onClick={breadcrumb.onBack} aria-label={t("screen.backToSectionAria", { label: breadcrumb.label })}>
 						<IconNavPrev />
 					</button>
 				)}
-				{lead && <div class="header-lead">{lead}</div>}
-				<div class="screen-title">
-					<h1 id={titleId} class="screen-title__text">
-							{TitleIcon && <TitleIcon class="icon screen-title__icon" aria-hidden="true" />}
-							<span class="screen-title__label">{title}</span>
+				{lead && <div class="screen-head__lead">{lead}</div>}
+				<div class="screen-head__ident">
+					<h1 id={titleId} class={`screen-head__title${wrapTitle ? " screen-head__title--wrap" : ""}`}>
+							{TitleIcon && <TitleIcon class="icon screen-head__icon" aria-hidden="true" />}
+							{titleLink ? (
+								<button type="button" class="screen-head__label screen-head__label--link" onClick={titleLink}>
+									<span class="screen-head__name">{title}</span>
+									{titleMore && <span class="screen-head__more">{titleMore}</span>}
+								</button>
+							) : (
+								<span class="screen-head__label">{title}</span>
+							)}
 						</h1>
-					{subtitle && <div class="screen-title__sub">{subtitle}</div>}
+					{subtitle && <div class="screen-head__sub t-hint">{subtitle}</div>}
 				</div>
 				{actions && (
-					<div class="header-actions" role="group" aria-label={t("screen.sectionActionsAria")}>
+					<div class="screen-head__actions" role="group" aria-label={t("screen.sectionActionsAria")}>
 						{actions}
 					</div>
 				)}
@@ -116,18 +132,15 @@ export default function Screen({ breadcrumb, title, subtitle, lead, headerExtra,
 				    бы .stack в любом другом месте проекта). grid-column:1/-1
 				    (CSS) — под именованными зонами, во всю ширину, в обеих
 				    ширинах контейнера без дублирования правила. */}
-				{headerExtra && <div class="header-extra">{headerExtra}</div>}
+				{headerExtra && <div class="screen-head__extra">{headerExtra}</div>}
 			</header>
 
-			{/* HEADERS (CONTRACTS.md §HEADERS), этап 1 — слот сужен: ТОЛЬКО
-			    навигация по разделам ЭКРАНА (табы channel.jsx). Срезы по
-			    типу вложения (были здесь через MediaButtons) переехали
-			    внутрь конкретной ленты (chat.jsx/channel.jsx/channel-
-			    chat.jsx рендерят их сами, первым элементом children) — в
-			    канале на вкладке "Чат" разделы и срез по вложениям нужны
-			    ОДНОВРЕМЕННО, один слот их не вмещал. Пусто/undefined ->
-			    ничего не рендерится, ноль верстки для остальных экранов. */}
-			{slices && <div class="slices-zone">{slices}</div>}
+			{/* Полоса под шапкой: tabs — вкладки разделов экрана, slices — срезы
+			    по типу вложения (у ленты, где срезы нужны вместе с вкладками,
+			    они рисуются внутри самой ленты). */}
+			{tabs && <div class="screen-strip screen-strip--tabs">{tabs}</div>}
+			{slices && <div class="screen-strip">{slices}</div>}
+
 
 			{/* content-area/content-wrapper — REGLAMENT.md §3 п.3: наложение это
 			    .layer (display:grid, grid-area:1/1 на единственного ребёнка), не

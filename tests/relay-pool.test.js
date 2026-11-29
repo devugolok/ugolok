@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computeBackoffDelay, createRelayConnection, createRelayPool, publishToRelay, fetchFromRelay } from "../src/core/transport/relay-pool.js";
+import { computeBackoffDelay, createRelayConnection, createRelayPool, publishToRelay, fetchFromRelay, MAX_RELAY_FRAME_CHARS, SEEN_EVENT_LIMIT } from "../src/core/transport/relay-pool.js";
 
 class FakeWebSocket {
 	static instances = [];
@@ -73,6 +73,118 @@ test("битый кадр в onmessage не роняет обработчик с
 	assert.equal(conn.getState(), "connected");
 	WS.instances[0].onmessage({ data: JSON.stringify(["EOSE", "sub1"]) });
 	assert.deepEqual(messages, [["EOSE", "sub1"]]);
+});
+
+test("N9: null, не-массив и слишком длинный кадр не доходят до обработчика", () => {
+	const WS = freshWS();
+	const messages = [];
+	const conn = createRelayConnection("ws://test", { WebSocketImpl: WS, onMessage: (msg) => messages.push(msg) });
+	conn.connect();
+	WS.instances[0]._open();
+	const atLimit = `["EOSE","${"a".repeat(MAX_RELAY_FRAME_CHARS - 11)}"]`;
+	assert.equal(atLimit.length, MAX_RELAY_FRAME_CHARS);
+	assert.doesNotThrow(() => {
+		WS.instances[0].onmessage({ data: "null" });
+		WS.instances[0].onmessage({ data: "123" });
+		WS.instances[0].onmessage({ data: JSON.stringify({ nope: true }) });
+		WS.instances[0].onmessage({ data: `${atLimit} ` });
+	});
+	assert.deepEqual(messages, []);
+	WS.instances[0].onmessage({ data: atLimit });
+	assert.equal(messages.length, 1);
+	assert.equal(messages[0][0], "EOSE");
+	assert.equal(messages[0][1].length, MAX_RELAY_FRAME_CHARS - 11);
+});
+
+test("N9: EVENT без строкового id не роняет пул и не доходит до обработчика", () => {
+	const WS = freshWS();
+	const pool = createRelayPool([{ url: "wss://a", read: true, write: true }], { WebSocketImpl: WS });
+	pool.connect();
+	WS.instances[0]._open();
+	const received = [];
+	pool.addMessageHandler((msg) => {
+		received.push(msg[2].id);
+		return true;
+	});
+	assert.doesNotThrow(() => {
+		WS.instances[0].onmessage({ data: "null" });
+		WS.instances[0].onmessage({ data: JSON.stringify(["EVENT", "sub1", null]) });
+		WS.instances[0].onmessage({ data: JSON.stringify(["EVENT", "sub1", { id: 1 }]) });
+		WS.instances[0].onmessage({ data: JSON.stringify(["EVENT", "sub1", {}]) });
+	});
+	WS.instances[0].onmessage({ data: JSON.stringify(["EVENT", "sub1", { id: "ok" }]) });
+	assert.deepEqual(received, ["ok"]);
+});
+
+test("N8: таймер реконнекта не держит цикл событий", () => {
+	const WS = freshWS();
+	const conn = createRelayConnection("ws://test", {
+		WebSocketImpl: WS,
+		backoff: { baseMs: 60_000, maxMs: 60_000, multiplier: 1, jitter: 0 },
+	});
+	conn.connect();
+	WS.instances[0]._open();
+	const original = globalThis.setTimeout;
+	let captured;
+	globalThis.setTimeout = (fn, ms, ...rest) => {
+		captured = original(fn, ms, ...rest);
+		return captured;
+	};
+	try {
+		WS.instances[0]._remoteClose();
+	} finally {
+		globalThis.setTimeout = original;
+	}
+	assert.equal(captured.hasRef(), false);
+	conn.close();
+});
+
+test("N7: множество увиденных id вытесняет самый старый", () => {
+	const WS = freshWS();
+	const pool = createRelayPool([{ url: "wss://a", read: true, write: true }], { WebSocketImpl: WS, autoReconnect: false });
+	pool.connect();
+	WS.instances[0]._open();
+	const received = [];
+	pool.addMessageHandler((msg) => {
+		received.push(msg[2].id);
+		return true;
+	});
+	for (let i = 0; i < SEEN_EVENT_LIMIT; i++) {
+		WS.instances[0].onmessage({ data: JSON.stringify(["EVENT", "sub1", { id: `id-${i}` }]) });
+	}
+	received.length = 0;
+	WS.instances[0].onmessage({ data: JSON.stringify(["EVENT", "sub1", { id: "id-0" }]) });
+	assert.deepEqual(received, []);
+	WS.instances[0].onmessage({ data: JSON.stringify(["EVENT", "sub1", { id: "fresh" }]) });
+	WS.instances[0].onmessage({ data: JSON.stringify(["EVENT", "sub1", { id: "id-0" }]) });
+	assert.deepEqual(received, ["fresh", "id-0"]);
+});
+
+test("N7: close пула забывает id и EOSE, новый REQ снова отдаёт EOSE", () => {
+	const WS = freshWS();
+	const pool = createRelayPool([{ url: "wss://a", read: true, write: true }], { WebSocketImpl: WS, autoReconnect: false });
+	pool.connect();
+	WS.instances[0]._open();
+	const received = [];
+	pool.addMessageHandler((msg) => {
+		received.push(msg[0] === "EVENT" ? msg[2].id : "EOSE");
+		return true;
+	});
+	WS.instances[0].onmessage({ data: JSON.stringify(["EVENT", "sub1", { id: "e1" }]) });
+	WS.instances[0].onmessage({ data: JSON.stringify(["EOSE", "sub1"]) });
+	WS.instances[0].onmessage({ data: JSON.stringify(["EVENT", "sub1", { id: "e1" }]) });
+	WS.instances[0].onmessage({ data: JSON.stringify(["EOSE", "sub1"]) });
+	assert.deepEqual(received, ["e1", "EOSE"]);
+
+	pool.send(["REQ", "sub1", {}]);
+	WS.instances[0].onmessage({ data: JSON.stringify(["EVENT", "sub1", { id: "e1" }]) });
+	WS.instances[0].onmessage({ data: JSON.stringify(["EOSE", "sub1"]) });
+	assert.deepEqual(received, ["e1", "EOSE", "EOSE"]);
+
+	pool.close();
+	WS.instances[0].onmessage({ data: JSON.stringify(["EVENT", "sub1", { id: "e1" }]) });
+	WS.instances[0].onmessage({ data: JSON.stringify(["EOSE", "sub1"]) });
+	assert.deepEqual(received, ["e1", "EOSE", "EOSE", "e1", "EOSE"]);
 });
 
 test("connect() -> connecting -> OPEN -> connected (НЕ authenticating — ключевая правка автомата)", () => {
@@ -233,7 +345,7 @@ test("после RECONNECT_STABLE_MS стабильной работы заде�
 // --- TZ-recovery-policy.md §5 — возобновление подписки от метки времени
 // последнего полученного события, не с начала. ---
 
-test("после реконнекта REQ реплеится с since = created_at последнего виденного EVENT (включительно, чтобы не потерять пачку той же секунды)", () => {
+test("после реконнекта REQ реплеится с since проверенного события; сырой кадр курсор не двигает", () => {
 	const WS = freshWS();
 	// autoReconnect:false — реконнект вызывается вручную, без реальных
 	// таймеров backoff (не предмет этого теста, только резюмирование since).
@@ -242,8 +354,9 @@ test("после реконнекта REQ реплеится с since = created_
 	WS.instances[0]._open();
 	conn.send(["REQ", "sub1", { kinds: [1] }]);
 
-	WS.instances[0].onmessage({ data: JSON.stringify(["EVENT", "sub1", { id: "e1", created_at: 1000 }]) });
-	WS.instances[0].onmessage({ data: JSON.stringify(["EVENT", "sub1", { id: "e2", created_at: 1500 }]) });
+	WS.instances[0].onmessage({ data: JSON.stringify(["EVENT", "sub1", { id: "e-future", created_at: 9_000_000_000 }]) });
+	conn.noteVerified("sub1", 1000);
+	conn.noteVerified("sub1", 1500);
 
 	WS.instances[0]._remoteClose();
 	conn.connect(); // ручной реконнект (activeReqs пережил close по remote-обрыву, не намеренный close())
@@ -284,7 +397,7 @@ test("reportProcessed(): withResumedSince использует МЕНЬШИЙ в
 	);
 });
 
-test("reportProcessed(): без единого вызова для subId — поведение не меняется (водяной знак 'видел' как раньше)", () => {
+test("N3: сырой EVENT не подставляет since, noteVerified — подставляет", () => {
 	const WS = freshWS();
 	const conn = createRelayConnection("ws://test", { WebSocketImpl: WS, autoReconnect: false });
 	conn.connect();
@@ -296,28 +409,131 @@ test("reportProcessed(): без единого вызова для subId — п�
 	conn.connect();
 	WS.instances[1]._open();
 
-	const replayed = WS.instances[1].sent.map((s) => JSON.parse(s));
-	assert.deepEqual(replayed, [["REQ", "sub-other", { kinds: [1], since: 42 }]]);
+	const without = WS.instances[1].sent.map((s) => JSON.parse(s));
+	assert.equal(without[0][2].since, undefined);
+
+	conn.noteVerified("sub-other", 42);
+	WS.instances[1]._remoteClose();
+	conn.connect();
+	WS.instances[2]._open();
+	const withNote = WS.instances[2].sent.map((s) => JSON.parse(s));
+	assert.deepEqual(withNote, [["REQ", "sub-other", { kinds: [1], since: 42 }]]);
 });
 
-test("без единого полученного EVENT по subId после обрыва — REQ реплеится с since = (обрыв − 10с)", () => {
+test("N10: удержание курсора не даёт since перешагнуть необработанное событие", () => {
+	const WS = freshWS();
+	const conn = createRelayConnection("ws://test", { WebSocketImpl: WS, autoReconnect: false });
+	conn.connect();
+	WS.instances[0]._open();
+	conn.send(["REQ", "channel-content", { kinds: [30061] }]);
+	conn.noteVerified("channel-content", 1500);
+	conn.holdCursor("channel-content", "e-fail", 1000);
+
+	WS.instances[0]._remoteClose();
+	conn.connect();
+	WS.instances[1]._open();
+	assert.equal(WS.instances[1].sent.map((s) => JSON.parse(s))[0][2].since, 1000);
+
+	conn.releaseCursor("channel-content", "e-fail");
+	WS.instances[1]._remoteClose();
+	conn.connect();
+	WS.instances[2]._open();
+	assert.equal(WS.instances[2].sent.map((s) => JSON.parse(s))[0][2].since, 1500);
+});
+
+test("N3: noteVerified не ставит since дальше локального сейчас, даже на 100000 секунд вперёд", () => {
 	const WS = freshWS();
 	const conn = createRelayConnection("ws://test", { WebSocketImpl: WS, autoReconnect: false });
 	conn.connect();
 	WS.instances[0]._open();
 	conn.send(["REQ", "sub1", { kinds: [1] }]);
-	const beforeClose = Date.now();
+	const before = Math.floor(Date.now() / 1000);
+	conn.noteVerified("sub1", before + 100_000);
+	WS.instances[0]._remoteClose();
+	conn.connect();
+	WS.instances[1]._open();
+	const since = WS.instances[1].sent.map((s) => JSON.parse(s))[0][2].since;
+	const after = Math.floor(Date.now() / 1000);
+	assert.ok(since >= before && since <= after);
+});
+
+test("R3: noteVerified на 100 секунд вперёд не уводит since дальше локального сейчас", () => {
+	const WS = freshWS();
+	const conn = createRelayConnection("ws://test", { WebSocketImpl: WS, autoReconnect: false });
+	conn.connect();
+	WS.instances[0]._open();
+	conn.send(["REQ", "sub1", { kinds: [1] }]);
+	const before = Math.floor(Date.now() / 1000);
+	conn.noteVerified("sub1", before + 100);
+	WS.instances[0]._remoteClose();
+	conn.connect();
+	WS.instances[1]._open();
+	const since = WS.instances[1].sent.map((s) => JSON.parse(s))[0][2].since;
+	const after = Math.floor(Date.now() / 1000);
+	assert.ok(since <= after);
+	assert.ok(since >= before);
+});
+
+test("без единого полученного EVENT по subId после обрыва — REQ реплеится как был, без since", () => {
+	const WS = freshWS();
+	const conn = createRelayConnection("ws://test", { WebSocketImpl: WS, autoReconnect: false });
+	conn.connect();
+	WS.instances[0]._open();
+	conn.send(["REQ", "sub1", { kinds: [1] }]);
 	WS.instances[0]._remoteClose();
 	conn.connect();
 	WS.instances[1]._open();
 	const replayed = WS.instances[1].sent.map((s) => JSON.parse(s));
-	assert.equal(replayed.length, 1);
-	assert.equal(replayed[0][0], "REQ");
-	assert.equal(replayed[0][1], "sub1");
-	const since = replayed[0][2].since;
-	assert.equal(typeof since, "number");
-	assert.ok(since >= Math.floor((beforeClose - 10000) / 1000) - 1);
-	assert.ok(since <= Math.floor(Date.now() / 1000));
+	assert.deepEqual(replayed, [["REQ", "sub1", { kinds: [1] }]]);
+	assert.equal(replayed[0][2].since, undefined);
+});
+
+test("без единого EVENT явный since фильтра не сужается", () => {
+	const WS = freshWS();
+	const conn = createRelayConnection("ws://test", { WebSocketImpl: WS, autoReconnect: false });
+	conn.connect();
+	WS.instances[0]._open();
+	const filter = { authors: ["aa"], since: 1000 };
+	conn.send(["REQ", "incremental-sync", filter]);
+	WS.instances[0]._remoteClose();
+	conn.connect();
+	WS.instances[1]._open();
+	const replayed = WS.instances[1].sent.map((s) => JSON.parse(s));
+	assert.deepEqual(replayed, [["REQ", "incremental-sync", filter]]);
+});
+
+test("incoming-giftwrap после реконнекта реплеится без since, даже если EVENT уже видели", () => {
+	const WS = freshWS();
+	const conn = createRelayConnection("ws://test", { WebSocketImpl: WS, autoReconnect: false });
+	conn.connect();
+	WS.instances[0]._open();
+	const filter = { "#p": ["aa"], kinds: [1059] };
+	conn.send(["REQ", "incoming-giftwrap", filter]);
+	WS.instances[0].onmessage({ data: JSON.stringify(["EVENT", "incoming-giftwrap", { id: "e1", created_at: 1500 }]) });
+	conn.noteVerified("incoming-giftwrap", 1500);
+
+	WS.instances[0]._remoteClose();
+	conn.connect();
+	WS.instances[1]._open();
+
+	const replayed = WS.instances[1].sent.map((s) => JSON.parse(s));
+	assert.deepEqual(replayed, [["REQ", "incoming-giftwrap", filter]]);
+	assert.equal(replayed[0][2].since, undefined);
+});
+
+test("incoming-giftwrap без единого EVENT после обрыва тоже без since (обрыв − 10с не применяется)", () => {
+	const WS = freshWS();
+	const conn = createRelayConnection("ws://test", { WebSocketImpl: WS, autoReconnect: false });
+	conn.connect();
+	WS.instances[0]._open();
+	const filter = { "#p": ["aa"], kinds: [1059] };
+	conn.send(["REQ", "incoming-giftwrap", filter]);
+	WS.instances[0]._remoteClose();
+	conn.connect();
+	WS.instances[1]._open();
+	const replayed = WS.instances[1].sent.map((s) => JSON.parse(s));
+	assert.deepEqual(replayed, [["REQ", "incoming-giftwrap", filter]]);
+	assert.equal(replayed[0][2].since, undefined);
 });
 
 // TZ-diag-trace.md §2.5 — открытие/закрытие(код)/ошибка/каждая попытка
@@ -534,6 +750,31 @@ test("createRelayPool: EVENT-дедупликация по (subId, event.id) —
 	assert.equal(received.length, 1, "второй экземпляр того же event.id по тому же subId должен быть поглощён пулом");
 });
 
+test("forgetSeen: событие, уже виденное пулом, после сброса id снова доходит до обработчика", () => {
+	const WS = freshWS();
+	const pool = createRelayPool([{ url: "wss://a", read: true, write: true }], { WebSocketImpl: WS });
+	pool.connect();
+	WS.instances[0]._open();
+
+	let calls = 0;
+	pool.addMessageHandler(() => {
+		calls += 1;
+		if (calls === 1) throw new Error("обработчик сорвался");
+		return true;
+	});
+
+	const event = { id: "gw-fail", created_at: 10 };
+	assert.doesNotThrow(() => {
+		WS.instances[0].onmessage({ data: JSON.stringify(["EVENT", "incoming-giftwrap", event]) });
+	});
+	WS.instances[0].onmessage({ data: JSON.stringify(["EVENT", "incoming-giftwrap", event]) });
+	assert.equal(calls, 1, "без forgetSeen повтор того же id пул глотает до обработчика");
+
+	pool.forgetSeen("incoming-giftwrap", event.id);
+	WS.instances[0].onmessage({ data: JSON.stringify(["EVENT", "incoming-giftwrap", event]) });
+	assert.equal(calls, 2, "forgetSeen возвращает событие в обработчик");
+});
+
 test("createRelayPool: EVENT с одним и тем же id, но РАЗНЫМИ subId, доставляется по каждому subId отдельно (дедуп — не глобальный)", () => {
 	const WS = freshWS();
 	const pool = createRelayPool([{ url: "wss://a", read: true, write: true }], { WebSocketImpl: WS });
@@ -747,10 +988,13 @@ test("heartbeat: REQ {limit:0} уходит через heartbeatIntervalMs по�
 
 	WS.instances[0].onmessage({ data: JSON.stringify(["EOSE", subId]) });
 	assert.equal(conn.getState(), "connected", "EOSE вовремя — соединение не должно закрываться");
+	const afterEose = WS.instances[0].sent.map((raw) => JSON.parse(raw));
+	assert.deepEqual(afterEose[1], ["CLOSE", subId], "после EOSE heartbeat обязан закрыть REQ, иначе подписка живёт вечно и ловит все события");
 
 	// Следующий heartbeat запланирован заново (не завис после первого цикла).
 	t.mock.timers.tick(1000);
-	assert.equal(WS.instances[0].sent.length, 2, "второй heartbeat должен уйти через ещё heartbeatIntervalMs");
+	const reqs = WS.instances[0].sent.map((raw) => JSON.parse(raw)).filter((frame) => frame[0] === "REQ");
+	assert.equal(reqs.length, 2, "второй heartbeat должен уйти через ещё heartbeatIntervalMs");
 	t.mock.timers.reset();
 });
 
@@ -849,4 +1093,76 @@ test("heartbeat через createRelayPool: EOSE должен доходить �
 	assert.equal(WS.instances[0].readyState, 1, "heartbeatHandler должен был получить EOSE и не закрывать соединение");
 	assert.equal(WS.instances.length, 1, "не должно было произойти форсированного reconnect");
 	t.mock.timers.reset();
+});
+
+test("dropSocket: зомби закрывается и переподключается, это не намеренный STOP", (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const WS = freshWS();
+	const conn = createRelayConnection("ws://test", {
+		WebSocketImpl: WS,
+		heartbeatIntervalMs: 0,
+		backoff: { baseMs: 1000, maxMs: 1000, jitter: 0 },
+	});
+	conn.connect();
+	WS.instances[0]._open();
+	assert.equal(conn.dropSocket("publish-timeout"), true);
+	assert.equal(WS.instances[0].readyState, 3);
+	assert.equal(conn.getState(), "disconnected");
+	assert.equal(WS.instances.length, 1, "пауза ещё не прошла");
+	t.mock.timers.tick(1000);
+	assert.equal(WS.instances.length, 2, "после паузы новый сокет");
+	conn.close();
+	t.mock.timers.reset();
+});
+
+test("wake: мёртвое соединение переподключается сразу, не дожидаясь паузы, и с первой ступени", () => {
+	const WS = freshWS();
+	const conn = createRelayConnection("ws://test", { WebSocketImpl: WS, heartbeatIntervalMs: 0, backoff: { baseMs: 60000, maxMs: 60000, jitter: 0 } });
+	assert.equal(conn.wake(), "idle", "до connect() будить нечего");
+	conn.connect();
+	WS.instances[0]._open();
+	WS.instances[0]._remoteClose();
+	assert.equal(conn.getState(), "disconnected");
+	assert.equal(WS.instances.length, 1, "плановое переподключение ещё через минуту");
+	assert.equal(conn.wake(), "reconnect");
+	assert.equal(WS.instances.length, 2, "новый сокет — сразу");
+	assert.equal(conn.wake(), "pending", "уже соединяемся — второй сокет не открываем");
+	assert.equal(WS.instances.length, 2);
+	WS.instances[1]._open();
+	assert.equal(conn.getState(), "connected");
+	conn.close();
+});
+
+test("wake: живое на вид соединение — пульс сейчас; без ответа сторож закрывает «зомби»", async () => {
+	const WS = freshWS();
+	const conn = createRelayConnection("ws://test", { WebSocketImpl: WS, heartbeatIntervalMs: 60000, heartbeatTimeoutMs: 20, autoReconnect: false });
+	conn.connect();
+	WS.instances[0]._open();
+	assert.equal(conn.wake(), "ping");
+	const req = WS.instances[0].sent.map((d) => JSON.parse(d)).find((m) => m[0] === "REQ" && String(m[1]).startsWith("hb-"));
+	assert.ok(req, "пульс ушёл сразу, не через 60 с");
+	assert.equal(conn.wake(), "pinging", "второй пульс поверх ждущего не шлём");
+	await new Promise((r) => setTimeout(r, 40));
+	assert.equal(conn.getState(), "disconnected", "ответа нет — сокет закрыт сторожем");
+	assert.equal(conn.wake(), "reconnect", "закрыт сторожем, не намеренно — wake переподключает");
+	conn.close();
+});
+
+test("wake: ответ на пульс — соединение остаётся живым; пул будит всех членов", () => {
+	const WS = freshWS();
+	const pool = createRelayPool(
+		[
+			{ url: "ws://a", read: true, write: true },
+			{ url: "ws://b", read: true, write: true },
+		],
+		{ WebSocketImpl: WS, heartbeatIntervalMs: 60000, heartbeatTimeoutMs: 5000, backoff: { baseMs: 60000, maxMs: 60000, jitter: 0 } },
+	);
+	pool.connect();
+	WS.instances[0]._open();
+	WS.instances[1]._remoteClose();
+	assert.deepEqual(pool.wake(), ["ping", "reconnect"]);
+	const hb = WS.instances[0].sent.map((d) => JSON.parse(d)).find((m) => m[0] === "REQ" && String(m[1]).startsWith("hb-"));
+	WS.instances[0].onmessage({ data: JSON.stringify(["EOSE", hb[1]]) });
+	assert.equal(pool.getMembers()[0].state, "connected");
+	pool.close();
 });

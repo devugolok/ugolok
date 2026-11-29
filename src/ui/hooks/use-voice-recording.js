@@ -3,6 +3,7 @@ import { createVoiceRecorder, shouldInlineVoice } from "../../domain/messaging/v
 import { uploadMessageAttachment } from "../../domain/messaging/attachments.js";
 import { t, errorMessage } from "../signals/i18n.js";
 import { uploadTarget } from "../../domain/files/servers.js";
+import { putMemoryCachedAttachment } from "../attachment-memory-cache.js";
 
 
 function base64FromBytes(bytes) {
@@ -12,6 +13,15 @@ function base64FromBytes(bytes) {
 // Живой фидбег — вынесено из chat.jsx (была единственным местом с голосовыми
 // сообщениями), чтобы CommentComposer/ChannelComposer могли предложить ту же
 // возможность без копипасты state-машины idle->recording->recorded.
+export function seedVoiceCache(descriptor, bytes, put = putMemoryCachedAttachment) {
+	if (!descriptor?.manifestDigest || !bytes?.length) return null;
+	try {
+		return put(descriptor.manifestDigest, bytes, descriptor.mime || "audio/webm");
+	} catch {
+		return null; // кэш — ускорение, не условие отправки
+	}
+}
+
 export function useVoiceRecording() {
 	const [recordingState, setRecordingState] = useState("idle");
 	const [recordedVoiceBlob, setRecordedVoiceBlob] = useState(null);
@@ -91,6 +101,10 @@ export function useVoiceRecording() {
 		}
 		const descriptor = await uploadMessageAttachment(uploadTarget(), bytes, { mime: "audio/webm", name: t("chat.voiceMessageName") }, privKey, { journal: options.journal });
 		descriptor.voice = true;
+		// Живой тест 2026-10-21: своё голосовое под постом канала ~10с висело
+		// «Загрузка…» — AudioAttachment скачивал обратно только что
+		// загруженные байты. Кладём их в кэш памяти сразу: плеер берёт оттуда.
+		seedVoiceCache(descriptor, bytes);
 		return descriptor;
 	}
 

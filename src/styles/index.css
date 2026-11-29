@@ -1,0 +1,76 @@
+/* Вход стилей приложения: порядок слоёв каскада и подключение файлов.
+ * Порядок решает спор правил раньше специфичности: правило из слоя ниже
+ * по списку проигрывает любому правилу из слоя выше. Вне слоёв — только
+ * prefers-reduced-motion в minimal.css.
+ *
+ *   reset, tokens, base, elements, utilities — minimal.css
+ *   prose        — журнальная типографика внутри .prose (рефакторинг, шаг 4)
+ *   composition  — примитивы раскладки (minimal.css)
+ *   components   — компоненты; сюда же стили редактора (prosemirror.css)
+ *   screens      — экраны: screens/<экран>.css, правило — в файле экрана,
+ *                  где стоит его класс; блок нескольких экранов — это
+ *                  компонент. Порядок импорта — порядок их появления в
+ *                  бывшем custom.css: спорящие правила разных файлов
+ *                  сохраняют прежний порядок.
+ *
+ * utilities пока стоит низко, как раньше: экраны переопределяют .eyebrow,
+ * .spinner и другие. Наверх — когда их содержимое разойдётся по ролям. */
+@layer reset, tokens, base, elements, utilities, prose, composition, components, screens;
+
+@import "./fonts.css";
+@import "./minimal.css";
+@import "./prosemirror.css" layer(components);
+@import "./components/btn.css" layer(components);
+@import "./components/text.css" layer(components);
+@import "./components/avatar.css" layer(components);
+@import "./components/chip.css" layer(components);
+@import "./components/screen-head.css" layer(components);
+@import "./components/slices.css" layer(components);
+@import "./components/list-row.css" layer(components);
+@import "./components/toggle.css" layer(components);
+@import "./components/set-row.css" layer(components);
+@import "./components/nav-item.css" layer(components);
+@import "./components/shell-chrome.css" layer(components);
+@import "./components/panel.css" layer(components);
+@import "./components/callout.css" layer(components);
+@import "./components/field.css" layer(components);
+@import "./components/menu.css" layer(components);
+@import "./components/empty.css" layer(components);
+@import "./components/modal.css" layer(components);
+@import "./components/composer.css" layer(components);
+@import "./components/disclosure.css" layer(components);
+@import "./components/att-row.css" layer(components);
+@import "./components/bubble.css" layer(components);
+@import "./components/ucard.css" layer(components);
+@import "./components/file-table.css" layer(components);
+@import "./components/file-grid.css" layer(components);
+@import "./components/shared.css" layer(components);
+@import "./components/audio.css" layer(components);
+@import "./components/overlay-btn.css" layer(components);
+@import "./components/att-save.css" layer(components);
+@import "./components/reactions.css" layer(components);
+@import "./components/feed-item.css" layer(components);
+@import "./components/format-bar.css" layer(components);
+@import "./components/progress.css" layer(components);
+@import "./components/emoji-glyph.css" layer(components);
+@import "./components/post-card.css" layer(components);
+@import "./components/comments.css" layer(components);
+@import "./components/contact-modal.css" layer(components);
+@import "./components/storage.css" layer(components);
+@import "./components/moderation.css" layer(components);
+@import "./components/article.css" layer(components);
+@import "./screens/shell.css" layer(screens);
+@import "./screens/unlock.css" layer(screens);
+@import "./screens/start.css" layer(screens);
+@import "./screens/diagnostics.css" layer(screens);
+@import "./screens/journal.css" layer(screens);
+@import "./screens/chat.css" layer(screens);
+@import "./screens/quick.css" layer(screens);
+@import "./screens/media.css" layer(screens);
+@import "./screens/channel.css" layer(screens);
+@import "./screens/people.css" layer(screens);
+@import "./screens/search.css" layer(screens);
+@import "./screens/settings.css" layer(screens);
+@import "./screens/files.css" layer(screens);
+@import "./screens/help.css" layer(screens);
+@import "./screens/discovery.css" layer(screens);

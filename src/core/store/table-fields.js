@@ -47,11 +47,16 @@ export const MESSAGES_PLAINTEXT_FIELDS = ["seq", "ownerPubkey", "chatId", "msgId
 // (нужен индекс [ownerPubkey+dueAt] для выборки "Сегодня" без полного
 // перебора, этап 4): сырой дамп локальной БД раскрывает наличие и дату
 // срока, но не текст. title/linkUrl остаются зашифрованными.
-export const POSTS_PLAINTEXT_FIELDS = ["ownerPubkey", "id", "channelId", "createdAt", "deleted", "status", "keyVersion", "lastEventCreatedAt", "lastEventId", "dueAt", "done"];
+// syncedDueAt/syncedDone — срок и «сделано», которые реле уже приняло.
+// Не в индексе: новая версия схемы не нужна. Локальные dueAt/done после
+// отказа реле остаются у автора и в следующий снимок другого поля не попадают.
+export const POSTS_PLAINTEXT_FIELDS = ["ownerPubkey", "id", "channelId", "createdAt", "deleted", "status", "keyVersion", "lastEventCreatedAt", "lastEventId", "dueAt", "done", "syncedDueAt", "syncedDone", "dueRejected", "doneRejected"];
 
-export const COMMENTS_PLAINTEXT_FIELDS = ["ownerPubkey", "id", "postId", "parentId", "deleted"];
+// NAY-87. lastEventCreatedAt/lastEventId — версия последнего применённого события,
+// как у постов. Не в индексе: новая версия схемы не нужна.
+export const COMMENTS_PLAINTEXT_FIELDS = ["ownerPubkey", "id", "postId", "parentId", "deleted", "lastEventCreatedAt", "lastEventId"];
 
-export const CHANNEL_MESSAGES_PLAINTEXT_FIELDS = ["ownerPubkey", "id", "channelId", "createdAt", "deleted", "authorPubkey"];
+export const CHANNEL_MESSAGES_PLAINTEXT_FIELDS = ["ownerPubkey", "id", "channelId", "createdAt", "deleted", "authorPubkey", "lastEventCreatedAt", "lastEventId"];
 
 // Этап 74 — Часть C, C-2: lastEventId — LWW-гейт живого пути 30060 (editChannel
 // republish, тот же d-tag) — старая версия не должна откатывать name/description/
@@ -67,6 +72,8 @@ export const GROUPS_PLAINTEXT_FIELDS = ["owner", "id"];
 // Этап 42 (Tier 3 — модерация/черновики, CONTRACTS.md). channelIgnores/
 // bannedMembers/channelVisibilityGroups/channelReaders не шифруются вовсе (голые
 // id/pubkey-списки, тот же принцип, что groupMembers/contacts на этапе 41).
+// Черновики постов: открыты владелец и ключ, текст/заголовок/время — в шифртексте.
+export const POST_DRAFTS_PLAINTEXT_FIELDS = ["ownerPubkey", "key"];
 export const CHAT_SYNC_STATE_PLAINTEXT_FIELDS = ["ownerPubkey", "chatId", "lastReadLamportTs", "oldestLoadedSeq", "sentCursorD", "sentCursorR"];
 
 export const CONTACT_REQUESTS_PLAINTEXT_FIELDS = ["owner", "senderPubkey"];
@@ -137,7 +144,15 @@ export const CONTACT_RELATIONSHIPS_PLAINTEXT_FIELDS = ["owner", "peer", "state",
 // createdAt/category/read — структурные метаданные и индексы; title/body/
 // navTarget — содержательные поля (текст уведомления + куда перейти),
 // остаются зашифрованными — прямое продолжение CONTACT_REQUESTS_PLAINTEXT_FIELDS.
-export const JOURNAL_ENTRIES_PLAINTEXT_FIELDS = ["id", "owner", "createdAt", "category", "read"];
+// dedupKey — открытый ключ «одна заявка = одна запись» (inbox:<pubkey>).
+// Не секрет: pubkey и так виден в уведомлении. Индекс не нужен — журнал
+// одного человека читается целиком.
+export const JOURNAL_ENTRIES_PLAINTEXT_FIELDS = ["id", "owner", "createdAt", "category", "read", "dedupKey"];
+
+// NAY-71 — курсор прочитанности журнала. ownerPubkey — ключ строки.
+// updatedAt открыт: сравнение «чья копия новее» не требует расшифровки.
+// readUntil, курсоры чатов и каналов, ключи исключений — в шифротексте.
+export const JOURNAL_READ_CURSOR_PLAINTEXT_FIELDS = ["ownerPubkey", "updatedAt"];
 
 // Редизайн интерфейса, этап 5 (CONTRACTS.md) — chatActivity: свежесть
 // переписок для сортировки боковой панели (этап 10). Все поля plaintext

@@ -53,7 +53,7 @@ export default function ConnectionStatusPanel() {
 	// элемент, место зарезервировано всегда.
 	return (
 		<div class="conn bar" style={{ "--gap": "var(--space-2xs)", "--align": "center" }} aria-live="polite" aria-hidden={isQuiet || undefined} data-quiet={isQuiet || undefined}>
-			<span class="conn-dot" aria-hidden="true" />
+			<span class="dot dot--current" aria-hidden="true" />
 			{worst.labelKey ? t(worst.labelKey) : worst.label}
 		</div>
 	);

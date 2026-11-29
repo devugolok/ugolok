@@ -1,4 +1,5 @@
 import { chacha20poly1305 } from "@noble/ciphers/chacha.js";
+import { bytesToBase64 } from "./bytes-base64.js";
 
 // Найдено реальным использованием (этап 39): голый JSON.stringify/parse ТЕРЯЕТ
 // Uint8Array-тип (сериализует как {"0":1,"1":2,...} — обычный объект с числовыми
@@ -8,7 +9,7 @@ import { chacha20poly1305 } from "@noble/ciphers/chacha.js";
 // только top-level), поэтому корректно ловят Uint8Array на любой глубине.
 function replacer(key, value) {
   if (value instanceof Uint8Array) {
-    return { __u8__: btoa(String.fromCharCode.apply(null, value)) };
+    return { __u8__: bytesToBase64(value) };
   }
   // typeof value === "bigint" никогда не проходит через JSON.stringify(replacer)
   // напрямую (BigInt не сериализуем в принципе) — ловим его ДО этого, через
@@ -31,20 +32,37 @@ function reviver(key, value) {
 // движок бросает TypeError ДО того, как отдать управление replacer'у (в отличие
 // от Uint8Array, для которого replacer успевает вмешаться). Поэтому BigInt
 // заменяется рекурсивным обходом ДО JSON.stringify, не внутри него.
-function replaceBigIntDeep(value) {
+// seen снимается после ветки: общий потомок копируется дважды, как это делает
+// JSON. Обратная ссылка на объект, который ещё в обходе, становится null,
+// иначе рекурсия не заканчивается.
+function replaceBigIntDeep(value, seen) {
   if (typeof value === "bigint") return { __bigint__: value.toString() };
-  if (Array.isArray(value)) return value.map(replaceBigIntDeep);
   if (value instanceof Uint8Array) return value;
+  if (Array.isArray(value)) {
+    if (seen.has(value)) return null;
+    seen.add(value);
+    try {
+      return value.map((item) => replaceBigIntDeep(item, seen));
+    } finally {
+      seen.delete(value);
+    }
+  }
   if (value && typeof value === "object") {
-    const out = {};
-    for (const [k, v] of Object.entries(value)) out[k] = replaceBigIntDeep(v);
-    return out;
+    if (seen.has(value)) return null;
+    seen.add(value);
+    try {
+      const out = {};
+      for (const [k, v] of Object.entries(value)) out[k] = replaceBigIntDeep(v, seen);
+      return out;
+    } finally {
+      seen.delete(value);
+    }
   }
   return value;
 }
 
 export function encryptRow(value, dbKey) {
-  const plaintext = new TextEncoder().encode(JSON.stringify(replaceBigIntDeep(value), replacer));
+  const plaintext = new TextEncoder().encode(JSON.stringify(replaceBigIntDeep(value, new WeakSet()), replacer));
   const nonce = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = chacha20poly1305(dbKey, nonce).encrypt(plaintext);
   return { nonce, ciphertext };

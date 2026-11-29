@@ -93,7 +93,9 @@ pre_deploy_backup() {
 
 snapshot_www() {
 	[[ "$HAVE_STATE_DIR" == 1 && -d "$WWW" ]] || return 0
-	mkdir -p "$WWW_PREV" && rsync -a --delete --omit-dir-times "$WWW/" "$WWW_PREV/" || echo "deploy-env: снимок PWA не сохранён" >&2
+	# /dl/ — пакеты экрана «Скачать» (scripts/sync-downloads.sh по cron), не
+	# часть сборки: ни в снимок, ни под --delete при откате/выкладке.
+	mkdir -p "$WWW_PREV" && rsync -a --delete --omit-dir-times --exclude '/dl/' "$WWW/" "$WWW_PREV/" || echo "deploy-env: снимок PWA не сохранён" >&2
 }
 
 snapshot_island() {
@@ -130,10 +132,10 @@ restart_if_changed() {
 rollback_deploy() {
 	echo "deploy-env: ОТКАТ кода к предыдущей версии" >&2
 	if [[ -d "$WWW_PREV" ]]; then
-		rsync -a --delete --omit-dir-times "$WWW_PREV/" "$WWW/" || echo "deploy-env: не удалось откатить PWA" >&2
+		rsync -a --delete --omit-dir-times --exclude '/dl/' "$WWW_PREV/" "$WWW/" || echo "deploy-env: не удалось откатить PWA" >&2
 	fi
 	if [[ -d "$ISLAND_PREV" ]]; then
-		rsync -a --delete --omit-dir-times "${ISLAND_EXCLUDES[@]}" --exclude coturn.conf --exclude turncreds.env --exclude push-bridge.env --exclude push-bridge-plugin.env "$ISLAND_PREV/" "$ISLAND_DST/" || echo "deploy-env: не удалось откатить конфиги" >&2
+		rsync -a --delete --omit-dir-times "${ISLAND_EXCLUDES[@]}" --exclude coturn.conf --exclude turncreds.env --exclude push-bridge.env --exclude push-bridge-plugin.env --exclude .env --exclude blossom.env "$ISLAND_PREV/" "$ISLAND_DST/" || echo "deploy-env: не удалось откатить конфиги" >&2
 	fi
 	for img in "${DEPLOY_IMAGES[@]}"; do
 		docker image inspect "$img:prev" >/dev/null 2>&1 && docker tag "$img:prev" "$img:local" || true
@@ -181,6 +183,7 @@ docker run --rm \
 	-e BUILD_BOOTSTRAP_RELAYS="$RELAY_JSON" \
 	-e BUILD_DEFAULT_BLOSSOM_SERVERS="$BLOSSOM_JSON" \
 	-e UGOLK_INSTANCE="$ENV" \
+	-e CONFIG_SIGNED="${CONFIG_SIGNED:-optional}" \
 	-e BUILD_HASH="$BUILD_HASH" \
 	node:22-bookworm \
 	bash -lc 'set -euo pipefail
@@ -204,7 +207,31 @@ fs.writeFileSync(\"dist/config.json\", JSON.stringify({
   turnCredentialsUrl:\"/api/turn-credentials\",
   ...(isProd ? {pushBridge:\"https://relay.ugolok.tech/push\"} : {})
 }, null, 2)+\"\\n\");
-"'
+"
+# Подписанный config (docs/config.md, «Подписанный конфиг»): подписывает ВЛАДЕЛЕЦ у себя на Mac
+# (scripts/sign-config.mjs sign), в репозиторий кладётся только результат deploy/config.<env>.signed.json.
+# Здесь только проверка и копирование: подпись, audience, срок и совпадение с только что собранным config.json.
+# CONFIG_SIGNED=required — деплой падает без годного файла; optional (по умолчанию) — предупреждение и выкладка
+# только плоского config.json (клиент в переходном режиме его примет). Нет файла и optional — тихо ничего не делаем.
+signed="deploy/config.${UGOLK_INSTANCE}.signed.json"
+mode="${CONFIG_SIGNED:-optional}"
+if [ -f "$signed" ]; then
+  aud=test.ugolok.tech; [ "$UGOLK_INSTANCE" = prod ] && aud=ugolok.tech
+  rc=0
+  node scripts/sign-config.mjs verify "$signed" --audience "$aud" --match dist/config.json || rc=$?
+  if [ "$rc" = 0 ] || [ "$rc" = 3 ]; then
+    cp "$signed" dist/config.signed.json
+    echo "deploy-env: config.signed.json выложен ($signed)"
+  elif [ "$mode" = required ]; then
+    echo "deploy-env: $signed не годен (код $rc), CONFIG_SIGNED=required" >&2
+    exit 1
+  else
+    echo "deploy-env: ПРЕДУПРЕЖДЕНИЕ — $signed не годен (код $rc), выкладываю только config.json" >&2
+  fi
+elif [ "$mode" = required ]; then
+  echo "deploy-env: нет $signed, CONFIG_SIGNED=required" >&2
+  exit 1
+fi'
 
 if [[ ! -f dist/index.html || ! -f dist/service-worker.js || ! -f dist/config.json ]]; then
 	echo "deploy-env: нет dist/index.html, service-worker.js или config.json" >&2
@@ -225,6 +252,7 @@ mkdir -p "$WWW"
 # ПОСЛЕ того, как все файлы уже скопировались.
 rsync -rltD --omit-dir-times --delete --delay-updates \
 	--exclude '.git' \
+	--exclude '/dl/' \
 	dist/ "$WWW/"
 
 if [[ -d "$ISLAND_SRC" ]]; then
@@ -240,6 +268,12 @@ if [[ -d "$ISLAND_SRC" ]]; then
 	# «Секрет push-моста»), этот rsync стёр их в первом же prod-деплое после
 	# добавления push-bridge-server в docker-compose.yml, тот тут же потребовал
 	# их обратно (env_file) и упал.
+	# .env (notify-webhook, island-test) — COMPOSE_PROFILES=push оператора, живёт только
+	# на VPS; без исключения --delete стирал бы его до docker compose up, и профиль push
+	# (ntfy + мост) никогда бы не поднялся.
+	# blossom.env — ключи S3/R2 оператора (не в git). Тот же класс: --delete стёр бы
+	# файл в этом прогоне, до docker compose up. env_file у Blossom необязателен
+	# (нет файла — остаётся диск), но уже положенный секрет затирать нельзя.
 	rsync -a --omit-dir-times --delete \
 		--exclude 'relay-src' \
 		--exclude 'blossom-src' \
@@ -248,6 +282,8 @@ if [[ -d "$ISLAND_SRC" ]]; then
 		--exclude 'turncreds.env' \
 		--exclude 'push-bridge.env' \
 		--exclude 'push-bridge-plugin.env' \
+		--exclude '.env' \
+		--exclude 'blossom.env' \
 		--exclude 'policy' \
 		--exclude 'policy-conf' \
 		--exclude '.git' \
@@ -265,13 +301,15 @@ if [[ -d "$ISLAND_SRC" ]]; then
 	# см. deploy/island/docker-compose.yml) и редактируемые оператором файлы.
 	# policy — код, перезаписывается каждый деплой; policy-conf — правки оператора
 	# на хосте, НИКОГДА не перезаписываются (создаются только если их нет).
-	if [[ "$ENV" == "prod" ]]; then
+	# notify-webhook (решение 10): политика записи и push-forward — и на test,
+	# чтобы тестовый relay пересылал события мосту так же, как боевой.
+	if [[ "$ENV" == "prod" || "$ENV" == "test" ]]; then
 		POLICY_DST="$ISLAND_DST/policy"
 		mkdir -p "$POLICY_DST/server/strfry" "$POLICY_DST/src/domain/discovery" "$ISLAND_DST/policy-conf"
 		for f in whitelist-plugin.mjs write-policy.mjs rate-limit.mjs push-forward.mjs; do
 			install -m 755 "$ROOT/server/strfry/$f" "$POLICY_DST/server/strfry/$f"
 		done
-		for f in wordfilter.js stopwords.json; do
+		for f in wordfilter.js discovery-expiry.js stopwords.json; do
 			install -m 644 "$ROOT/src/domain/discovery/$f" "$POLICY_DST/src/domain/discovery/$f"
 		done
 		# В контейнере нет корневого package.json репозитория: без "type":"module"
@@ -281,10 +319,12 @@ if [[ -d "$ISLAND_SRC" ]]; then
 		[[ -f "$ISLAND_DST/policy-conf/whitelist.json" ]] || echo '["*"]' >"$ISLAND_DST/policy-conf/whitelist.json"
 		[[ -f "$ISLAND_DST/policy-conf/peers.json" ]] || printf '{\n\t"kinds": [],\n\t"peers": []\n}\n' >"$ISLAND_DST/policy-conf/peers.json"
 		[[ -f "$ISLAND_DST/policy-conf/policy.json" ]] || printf '{\n\t"mode": "open"\n}\n' >"$ISLAND_DST/policy-conf/policy.json"
+	fi
+	if [[ "$ENV" == "prod" ]]; then
 		# скрипты эксплуатации — рядом с apply-caddy.sh, чтобы systemd-юниты не
 		# зависели от временного каталога раннера
 		if [[ -d "$BIN_DIR" && -w "$BIN_DIR" ]]; then
-			for f in island-backup.sh island-health.sh island-watchdog.sh; do
+			for f in island-backup.sh island-health.sh island-watchdog.sh sync-downloads.sh; do
 				install -m 755 "$ROOT/scripts/$f" "$BIN_DIR/$f" || true
 			done
 		fi
@@ -296,6 +336,19 @@ if [[ -d "$ISLAND_SRC" ]]; then
 	# (prod и test). Ничего не собираем: смена тега в compose + up -d сама
 	# подтягивает образ и пересоздаёт контейнер. Раньше здесь был checkout
 	# апстрима, применение deploy/island/patches и docker compose build.
+	# Buildx 0.38 не читает Dockerfile снаружи build context: Compose 5.6
+	# даёт --allow fs.read только на сам context. Живая проверка (прод,
+	# run 364) — up --build падал сразу на turncreds-server.Dockerfile,
+	# лежавшем на уровень выше agent-src. Тестовый остров эти файлы не
+	# несёт и образы не собирает.
+	if [[ -f "$ISLAND_DST/turncreds-server.Dockerfile" ]]; then
+		install -m 644 "$ISLAND_DST/turncreds-server.Dockerfile" "$ISLAND_DST/agent-src/turncreds-server.Dockerfile"
+		install -m 644 "$ISLAND_DST/push-bridge-server.Dockerfile" "$ISLAND_DST/agent-src/push-bridge-server.Dockerfile"
+		install -m 644 "$ISLAND_DST/relay.Dockerfile" "$ISLAND_DST/relay-src/relay.Dockerfile"
+	elif [[ -d "$ISLAND_DST/agent-src" ]]; then
+		# test: собирается только push-bridge-server (профиль "push"), Dockerfile — боевой.
+		install -m 644 "$ROOT/deploy/island/push-bridge-server.Dockerfile" "$ISLAND_DST/agent-src/push-bridge-server.Dockerfile"
+	fi
 	if [[ -f "$ISLAND_DST/docker-compose.yml" ]]; then
 		# --build: без него compose переиспользует уже существующий образ
 		# ugolok-turncreds-server:local как есть, даже если agent-src только что
@@ -320,8 +373,8 @@ if [[ -d "$ISLAND_SRC" ]]; then
 		STAMP_DIR="$ISLAND_DST/.restart-stamps"
 		mkdir -p "$STAMP_DIR" 2>/dev/null || true
 		RELAY_FILES=("$ISLAND_SRC/strfry.conf")
-		if [[ "$ENV" == "prod" ]]; then
-			RELAY_FILES+=("$ROOT/server/strfry/whitelist-plugin.mjs" "$ROOT/server/strfry/write-policy.mjs" "$ROOT/server/strfry/rate-limit.mjs" "$ROOT/server/strfry/push-forward.mjs" "$ROOT/src/domain/discovery/wordfilter.js" "$ROOT/src/domain/discovery/stopwords.json")
+		if [[ "$ENV" == "prod" || "$ENV" == "test" ]]; then
+			RELAY_FILES+=("$ROOT/server/strfry/whitelist-plugin.mjs" "$ROOT/server/strfry/write-policy.mjs" "$ROOT/server/strfry/rate-limit.mjs" "$ROOT/server/strfry/push-forward.mjs" "$ROOT/src/domain/discovery/wordfilter.js" "$ROOT/src/domain/discovery/discovery-expiry.js" "$ROOT/src/domain/discovery/stopwords.json")
 		fi
 		restart_if_changed "$RELAY_RESTART_C" "$STAMP_DIR/relay" "${RELAY_FILES[@]}"
 		restart_if_changed "$BLOSSOM_RESTART_C" "$STAMP_DIR/blossom" "$ISLAND_SRC/blossom-config.yml"

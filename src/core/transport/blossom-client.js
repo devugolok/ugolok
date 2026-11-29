@@ -219,6 +219,10 @@ export async function uploadBlob(serverUrl, encryptedBytes, sha256Hex, privateKe
     { Authorization: encodeAuthHeader(authEvent) },
     { fetchImpl, signal, timeoutMs, retries, backoffMs, onUploadProgress },
   );
+  // 200 — байты приняты на диск сервера и есть строка в его базе.
+  // Это не подтверждение копии в R2: сервер досылает её очередью после ответа
+  // (заголовок X-Storage-Durability: local). 507 и X-Reason: disk-reserve —
+  // места меньше резерва, файл не сохранён; это не временный 502/503/504.
   if (!response.ok) {
     const text = await response.text().catch(() => '');
     const reason = response.headers?.get?.('X-Reason');
@@ -231,7 +235,9 @@ export async function uploadBlob(serverUrl, encryptedBytes, sha256Hex, privateKe
       }
       throw new BlossomRefusal(response.status, reason, info);
     }
-    throw new Error('Blossom upload failed: ' + response.status + ' ' + text);
+    const err = new Error('Blossom upload failed: ' + response.status + ' ' + text);
+    err.status = response.status; // автоповтор загрузки отличает временный отказ (502/503/504) от осмысленного
+    throw err;
   }
   return await response.json();
 }

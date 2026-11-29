@@ -33,7 +33,23 @@ const PERSIST_INTERVAL_MS = 5000;
 
 const DENY_KEYS = new Set(["text", "content", "plaintext", "privkey", "privatekey", "seckey", "secretkey", "mnemonic", "dbkey", "attachments"]);
 
-const TRUNCATE_HEX_KEYS = new Set(["pubkey", "peer", "contactpubkey", "ownerpubkey", "senderpubkey", "groupidhex", "groupid", "eventid", "msgid"]);
+const TRUNCATE_HEX_KEYS = new Set(["pubkey", "peer", "contact", "contactpubkey", "ownerpubkey", "senderpubkey", "groupidhex", "groupid", "eventid", "msgid"]);
+
+const CLIP_IDENTITY_KEYS = new Set(["ownerpubkey", "senderpubkey", "chatid", "contactpubkey", "authorpubkey", "pubkey", "peer", "contact", "creatorpubkey"]);
+
+// Снимок диагностики — тот же срез, что журнал: 64-символьный hex в этих
+// полях не уходит в файл целиком. Короткое значение и не-hex не трогаем.
+export function clipIdentityFields(value) {
+	if (Array.isArray(value)) return value.map(clipIdentityFields);
+	if (!value || typeof value !== "object") return value;
+	const out = {};
+	for (const [key, raw] of Object.entries(value)) {
+		const lower = key.toLowerCase();
+		if (CLIP_IDENTITY_KEYS.has(lower) && typeof raw === "string" && raw.length > 10) out[key] = truncateHex(raw);
+		else out[key] = clipIdentityFields(raw);
+	}
+	return out;
+}
 
 function truncateHex(value) {
 	if (typeof value !== "string" || value.length <= 10) return value;

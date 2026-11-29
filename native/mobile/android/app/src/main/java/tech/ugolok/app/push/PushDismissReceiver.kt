@@ -18,5 +18,7 @@ class PushDismissReceiver : BroadcastReceiver() {
         if (id != -1) {
             context.getSystemService(NotificationManager::class.java).cancel(id)
         }
+        CallAcceptGate.decline(context)
+        IncomingCallActivity.dismissFromNotification()
     }
 }

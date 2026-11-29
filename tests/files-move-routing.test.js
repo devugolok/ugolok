@@ -8,9 +8,9 @@ import { getPublicKey } from "../src/core/crypto/keys.js";
 import { decryptSubtreeOp, deriveShareFileKey } from "../src/core/crypto/share-key.js";
 import { share, FILE_SUBTREE_OP_KIND } from "../src/domain/files/share.js";
 import { getShareKey, loadGrantsIndex, loadShareMeta, saveFileKey } from "../src/domain/files/store.js";
-import { routeMove } from "../src/domain/files/move-routing.js";
+import { routeMove, isInTrash } from "../src/domain/files/move-routing.js";
 import { putStream, getManifest, getRange } from "../src/domain/files/content.js";
-import { createInitialState, applyOp, ROOT_ID } from "../src/domain/files/tree.js";
+import { createInitialState, applyOp, ROOT_ID, TRASH_ID } from "../src/domain/files/tree.js";
 import { createFolder, createFile, move } from "../src/domain/files/ops.js";
 
 const OWNER_PRIV = new Uint8Array(32).fill(6);
@@ -201,4 +201,22 @@ test("routeMove: move ИЗ НЕ-доли В долю -> только entering (�
 	assert.equal(ops.length, 1);
 	assert.equal(ops[0].id, w);
 	assert.equal(ops[0].parentId, ROOT_ID, "прямой ребёнок корня доли — под виртуальным ROOT_ID читателя");
+});
+
+test("P4: узел глубже предела подъёма в корзине считается лежащим в ней", () => {
+	let S = createInitialState();
+	let parent = TRASH_ID;
+	let deep;
+	for (let i = 0; i < 130; i++) {
+		const newId = `trash-deep-${i}`;
+		const op = createFolder(S, parent, `t${i}`, newId, label());
+		assert.equal(op.type, "create");
+		S = applyOp(S, op);
+		deep = newId;
+		parent = newId;
+	}
+	assert.equal(isInTrash(S, deep), true);
+	const outside = createFolder(S, ROOT_ID, "вне", "outside", label());
+	S = applyOp(S, outside);
+	assert.equal(isInTrash(S, "outside"), false);
 });

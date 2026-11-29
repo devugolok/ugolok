@@ -1,0 +1,48 @@
+/* Панель хранилища (storage-panel.jsx, настройки и «Файлы»): полоса
+   занятого места, легенда, таблица крупных файлов.
+   Вынесено из экранов (шаг 6) как есть. */
+/* ТЗ-04 — полоса заполнения хранилища (storage-bar): три состояния по data-level. */
+.storage-bar {
+	block-size: 0.5rem;
+	border-radius: 999px;
+	overflow: hidden;
+	background: color-mix(in oklch, var(--muted), transparent 80%);
+}
+.storage-bar__fill {
+	block-size: 100%;
+	border-radius: inherit;
+	background: var(--good, var(--accent, currentColor));
+	transition: inline-size 0.3s ease;
+}
+.storage-bar[data-level="warning"] .storage-bar__fill {
+	background: var(--warn);
+}
+.storage-bar[data-level="full"] .storage-bar__fill,
+.storage-bar[data-level="readonly"] .storage-bar__fill {
+	background: var(--bad);
+}
+
+/* ---- Хранилище: «Самые крупные загрузки» (пункт 15) -------------------- */
+.storage-table {
+	inline-size: 100%;
+	border-collapse: collapse;
+}
+/* Первая колонка забирает всё свободное место и обрезает текст многоточием
+   (max-inline-size:0 + inline-size:100% — приём для таблиц с авторазмером колонок). */
+.storage-table__file {
+	inline-size: 100%;
+	max-inline-size: 0;
+}
+.storage-table__name,
+.storage-table__meta {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.storage-table__action {
+	inline-size: 1%;
+	padding-inline-start: var(--space-s);
+	text-align: end;
+	white-space: nowrap;
+}

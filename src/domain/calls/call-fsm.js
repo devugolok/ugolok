@@ -19,7 +19,10 @@
 // handleIncomingSignal использует то же значение как порог устаревания
 // REMOTE_OFFER (живой баг "звонок-призрак", 2026-10-04): один и тот же
 // RING_TIMEOUT, не рассинхронизированная копия числа.
-export const RING_TIMEOUT = 30000;
+// 60 с — холодный Android после свайпа из недавних поднимает процесс
+// примерно на 35-й секунде (живой тест 13.11.2026, NAY-77). 30 с звонящий
+// уже сбрасывал, когда трубка ещё не успела открыться.
+export const RING_TIMEOUT = 60000;
 const CONNECT_TIMEOUT = 15000;
 
 // TZ-recovery-policy.md §2.2 — пауза после ICE_DISCONNECTED/ICE_FAILED перед
@@ -139,7 +142,7 @@ export function reduce(state, event) {
 
 function reduceIdle(state, event) {
 	if (event.type === "USER_PLACE_CALL") {
-		const sessionId = crypto.randomUUID();
+		const sessionId = event.sessionId ?? crypto.randomUUID();
 		const polite = event.myPubkey < event.peerPubkey;
 		return {
 			state: {
@@ -196,6 +199,14 @@ function handleGlare(state, event) {
 
 function reduceOutgoingRinging(state, event) {
 	switch (event.type) {
+		// Микрофон не достался ДО CREATE_OFFER (call-runtime.js прерывает
+		// остаток перехода): offer не ушёл, собеседнику не звонили — hangup
+		// слать некому. Завершаем сразу, а не 15 с «соединения» в пустоту.
+		case "MIC_UNAVAILABLE":
+			return {
+				state: { ...state, name: "ENDED", reason: "mic_unavailable", micError: event.micError ?? "unknown" },
+				commands: [{ type: "CLOSE_PC" }, { type: "CANCEL_TIMER", name: "ring" }, emit("ENDED", "mic_unavailable")],
+			};
 		case "LOCAL_OFFER_READY":
 			return { state, commands: [{ type: "SEND_OFFER", sdp: event.sdp }] };
 		case "LOCAL_ICE":

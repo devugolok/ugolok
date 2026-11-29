@@ -3,10 +3,11 @@ import { bytesToHex, concatBytes } from "@noble/hashes/utils.js";
 import { generateFileKey, encryptChunk, decryptChunk } from "./crypto.js";
 import { planChunks, rangeToChunks } from "./manifest.js";
 import { uploadBlob, downloadBlob, downloadBlobRange, checkUploadRequirements } from "./blob.js";
-import { getCachedCipherChunk, putCachedCipherChunk } from "./blob-cache.js";
+import { getCachedCipherChunk, putCachedCipherChunk, seedCipherChunks } from "./blob-cache.js";
 import { DomainError } from "../errors.js";
 import { resolveReadServers, sanitizeServerHint } from "./servers.js";
 import { refusalFromRequirements, toDomainRefusal } from "../uploads/quota.js";
+import { blossomThroughput, coalesceBytesFor, runConcurrencyFor } from "./range-throughput.js";
 
 export const DEFAULT_CHUNK_SIZE = 256 * 1024; // 256 КБ, ALGO.MD §9.2 — рекомендация, не замер
 const GET_RANGE_CONCURRENCY = 6;
@@ -92,7 +93,7 @@ export async function putStream(
 	// сырой ключ — сырой fileKey возвращается ОТДЕЛЬНЫМ полем, персистентность/
 	// обёртка ключа (share.js, И6) вне ответственности content.js.
 	const manifest = {
-		v: MANIFEST_VERSION,
+		v: 1, // один блоб на файл. Порции по отдельному блобу — манифест v2 (stream-upload.js).
 		size,
 		chunkSize,
 		chunks: chunkDigests,
@@ -106,6 +107,7 @@ export async function putStream(
 	const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest));
 	const manifestDigest = bytesToHex(sha256(manifestBytes));
 	await uploadBlob(serverUrl, manifestBytes, manifestDigest, privateKey, uploadOptions);
+	if (uploadResponse.sha256 === blobSha256Local) seedUploadedFile({ manifest, manifestDigest, parts: cipherParts });
 
 	// ТЗ-03: список залитых блобов (для журнала загрузок) — аддитивно, остальные поля прежние.
 	const blobs = [
@@ -121,7 +123,7 @@ export async function putStream(
 // как версия 1 навсегда — файлы, уже лежащие на Blossom, не перезаливаются.
 // Клиент, встретивший версию новее известной, отказывает ЧЕСТНО (иначе битое
 // видео вместо ошибки — «ошибка на единицу не ловится глазами»).
-export const MANIFEST_VERSION = 1;
+export const MANIFEST_VERSION = 2;
 
 export function assertManifestSupported(manifest) {
 	const v = manifest.v ?? 1;
@@ -130,12 +132,47 @@ export function assertManifestSupported(manifest) {
 	}
 }
 
+// v2 — каждый чанк своим блобом (blobs[i]). v1 и манифест без поля v — один blobSha256.
+export function isSplitManifest(manifest) {
+	return (manifest?.v ?? 1) >= 2 && Array.isArray(manifest?.blobs);
+}
+
+// Ключ локального кэша шифротекста. У v1 это адрес единственного блоба.
+// У v2 отдельного общего блоба нет: пространство имён — адрес первого куска
+// (уникален, файл шифруется случайным ключом). Это не адрес «всего файла» на сервере.
+export function cipherNamespace(manifest) {
+	if (isSplitManifest(manifest)) return manifest.blobs[0] || "";
+	return manifest?.blobSha256;
+}
+
+// Блобы содержимого, которые надо стереть вместе с файлом. Манифест сюда не входит.
+export function contentBlobHashes(manifest) {
+	if (isSplitManifest(manifest)) return manifest.blobs.filter(Boolean);
+	return manifest?.blobSha256 ? [manifest.blobSha256] : [];
+}
+
 const MANIFEST_CACHE_MAX = 64;
 const manifestCache = new Map();
 
 export function clearManifestCache() {
 	manifestCache.clear();
 	cipherRam.clear();
+}
+
+function rememberManifest(manifestDigest, manifest) {
+	if (manifestCache.has(manifestDigest)) manifestCache.delete(manifestDigest);
+	else if (manifestCache.size >= MANIFEST_CACHE_MAX) manifestCache.delete(manifestCache.keys().next().value);
+	manifestCache.set(manifestDigest, manifest);
+}
+
+// После успешной заливки: манифест — в память, шифротекст — в постоянный кэш
+// (blob-cache.js::seedCipherChunks), чтобы собственный пузырь отправителя не
+// качал файл обратно. Возвращает промис записи (тесты ждут; отправка — нет).
+export function seedUploadedFile({ manifest, manifestDigest, parts }) {
+	if (!manifest || !manifestDigest) return Promise.resolve(false);
+	rememberManifest(manifestDigest, manifest);
+	if (!parts?.length) return Promise.resolve(true);
+	return seedCipherChunks(cipherNamespace(manifest), parts);
 }
 
 export async function getManifest(manifestDigest, { serverUrl, fetchImpl, priority } = {}) {
@@ -245,12 +282,22 @@ export async function getChunk(manifest, fileKey, chunkIndex, { serverUrl, fetch
 // отданное нельзя без переделки очереди. Размен осознанный — дубль стоил бы
 // слота и полного тела чанка, а тут проигрыш только в задержке.
 const chunkInflight = new Map(); // cipherRamKey -> Promise<Uint8Array>
+// cipherRamKey -> promote(priority) склейки, которая везёт этот чанк и ещё стоит
+// в очереди (blossomQueue onQueued). Плеер, дошедший до чанка из упреждения
+// (PRIORITY.AHEAD), поднимает её до PLAYER — иначе ждал бы за превью и прочим.
+const chunkPromote = new Map();
+
+function promoteInflight(ramKey, priority) {
+	if (priority === undefined) return;
+	chunkPromote.get(ramKey)?.(priority);
+}
 
 function obtainCipherChunk(manifest, chunkIndex, { serverUrl, options, trace }) {
-	const ramKey = cipherRamKey(manifest.blobSha256, chunkIndex);
+	const ramKey = cipherRamKey(cipherNamespace(manifest), chunkIndex);
 	const inflight = chunkInflight.get(ramKey);
 	if (inflight) {
 		trace?.count("dedup");
+		promoteInflight(ramKey, options?.priority);
 		return inflight;
 	}
 	const promise = fetchCipherChunk(manifest, chunkIndex, ramKey, { serverUrl, options, trace });
@@ -267,12 +314,13 @@ function obtainCipherChunk(manifest, chunkIndex, { serverUrl, options, trace }) 
 }
 
 async function fetchCipherChunk(manifest, chunkIndex, ramKey, { serverUrl, options, trace }) {
+	const ns = cipherNamespace(manifest);
 	let cipherChunk = cipherRam.get(ramKey);
 	if (cipherChunk) {
 		cipherRam.delete(ramKey);
 		cipherRam.set(ramKey, cipherChunk);
 	} else {
-		cipherChunk = await getCachedCipherChunk(manifest.blobSha256, chunkIndex);
+		cipherChunk = await getCachedCipherChunk(ns, chunkIndex);
 		if (cipherChunk) {
 			if (cipherRam.has(ramKey)) cipherRam.delete(ramKey);
 			cipherRam.set(ramKey, cipherChunk);
@@ -280,10 +328,14 @@ async function fetchCipherChunk(manifest, chunkIndex, ramKey, { serverUrl, optio
 		}
 	}
 	if (!cipherChunk) {
-		const cipherStart = cipherChunkOffset(chunkIndex, manifest.chunkSize);
+		// v2: блоб куска равен самому куску, Range с нуля. Сервер держит в памяти
+		// этот блоб, а не весь файл. v1: смещение внутри единственного блоба.
+		const split = isSplitManifest(manifest);
+		const hash = split ? manifest.blobs[chunkIndex] : manifest.blobSha256;
+		const cipherStart = split ? 0 : cipherChunkOffset(chunkIndex, manifest.chunkSize);
 		const cipherEnd = cipherStart + cipherChunkLength(manifest, chunkIndex) - 1;
 		const netStart = trace ? nowMs() : 0;
-		cipherChunk = await downloadBlobRange(resolveReadServers(manifest.servers, serverUrl), manifest.blobSha256, cipherStart, cipherEnd, options);
+		cipherChunk = await downloadBlobRange(resolveReadServers(manifest.servers, serverUrl), hash, cipherStart, cipherEnd, options);
 		if (trace) {
 			trace.mark("net", nowMs() - netStart);
 			// Только у владельца запроса: счётчик обязан показывать число
@@ -291,11 +343,191 @@ async function fetchCipherChunk(manifest, chunkIndex, ramKey, { serverUrl, optio
 			trace.count("requests");
 		}
 		assertChunkDigest(manifest, chunkIndex, cipherChunk);
-		rememberCipherChunk(manifest.blobSha256, chunkIndex, cipherChunk);
+		rememberCipherChunk(ns, chunkIndex, cipherChunk);
 	} else {
 		assertChunkDigest(manifest, chunkIndex, cipherChunk);
 	}
 	return cipherChunk;
+}
+
+// Склейка запросов. Замер на проде (2026-10-11, файл 16 МБ, 8 параллельно):
+// 244 Range-GET по 64 КБ — 19.8 с, 16 запросов по 1 МБ — 4.3 с. Время
+// уходит на накладные расходы КАЖДОГО запроса (~0.4 с), а не на байты.
+// Поэтому соседние недостающие чанки качаются одним Range до ~1 МБ и
+// режутся на месте; каждый чанк по-прежнему проверяется по своему digest
+// (assertChunkDigest), шифрование и формат блоба не меняются.
+export const COALESCE_BYTES = 1024 * 1024;
+const RUN_CONCURRENCY = 6;
+
+// Группы подряд идущих индексов, каждая — не больше COALESCE_BYTES
+// шифротекста (одиночный чанк крупнее предела — сам по себе группа).
+export function coalesceRuns(manifest, indices, maxBytes = COALESCE_BYTES) {
+	const runs = [];
+	let run = null;
+	let runBytes = 0;
+	for (const i of indices) {
+		const len = cipherChunkLength(manifest, i);
+		if (run && i === run[run.length - 1] + 1 && runBytes + len <= maxBytes) {
+			run.push(i);
+			runBytes += len;
+		} else {
+			run = [i];
+			runBytes = len;
+			runs.push(run);
+		}
+	}
+	return runs;
+}
+
+// Заранее занимает реестр «в полёте» для всех чанков indices, которых нет ни
+// в памяти, ни уже в полёте, и качает недостающие склеенными диапазонами.
+// Вызывающий потом берёт чанки обычным getChunk — тот найдёт промис в
+// реестре (тот же механизм дедупликации, что для prefetch плеера).
+// Синхронная часть — только регистрация промисов: два одновременных вызова
+// с пересекающимися indices не закажут один чанк дважды.
+// Возвращает промис, который разрешается, когда все заказанные здесь чанки
+// получены или отвергнуты (никогда не отклоняется) — фоновой докачке нужно
+// знать, когда файл готов, остальным вызывающим не нужно.
+// Склейка качается ПОТОКОМ: каждый чанк отдаётся ожидающим (getChunk/плеер),
+// как только его байты пришли и digest сошёлся, — не после всей склейки (замер
+// 2026-10-21: склейка 1 МБ на канале ~60 КБ/с шла 17–20 с, и всё это время
+// плеер не получал ни одного чанка). Размер склейки и число одновременных —
+// по замеру канала (range-throughput.js): на медленном 256 КБ и по одной.
+export function prefetchCipherChunks(manifest, indices, { serverUrl, fetchImpl, trace, priority } = {}) {
+	const ns = cipherNamespace(manifest);
+	const own = [];
+	for (const i of indices) {
+		const ramKey = cipherRamKey(ns, i);
+		if (cipherRam.has(ramKey)) continue;
+		if (chunkInflight.has(ramKey)) {
+			promoteInflight(ramKey, priority);
+			continue;
+		}
+		let resolve;
+		let reject;
+		const promise = new Promise((res, rej) => {
+			resolve = res;
+			reject = rej;
+		});
+		promise.catch(() => {}); // отказ увидит тот, кто ждёт getChunk; здесь — не «необработанный»
+		chunkInflight.set(ramKey, promise);
+		const clear = () => {
+			if (chunkInflight.get(ramKey) === promise) chunkInflight.delete(ramKey);
+		};
+		promise.then(clear, clear);
+		own.push({ index: i, ramKey, resolve, reject, settled: false });
+	}
+	if (own.length === 0) return Promise.resolve();
+	const options = { ...(fetchImpl ? { fetchImpl } : {}), ...(priority !== undefined ? { priority } : {}) };
+	const byIndex = new Map(own.map((o) => [o.index, o]));
+	const settle = (o, err, chunk) => {
+		if (o.settled) return;
+		o.settled = true;
+		chunkPromote.delete(o.ramKey);
+		if (err) o.reject(err);
+		else o.resolve(chunk);
+	};
+	return (async () => {
+		// Сначала постоянный кэш: найденное в IndexedDB в сеть не идёт.
+		const missing = [];
+		await Promise.all(
+			own.map(async (o) => {
+				const cached = await getCachedCipherChunk(ns, o.index).catch(() => null);
+				if (!cached) {
+					missing.push(o.index);
+					return;
+				}
+				try {
+					assertChunkDigest(manifest, o.index, cached);
+					if (cipherRam.has(o.ramKey)) cipherRam.delete(o.ramKey);
+					cipherRam.set(o.ramKey, cached);
+					evictCipherRam();
+					settle(o, null, cached);
+				} catch {
+					missing.push(o.index); // испорченная запись кэша — качаем заново
+				}
+			}),
+		);
+		missing.sort((a, b) => a - b);
+		const speed = blossomThroughput.estimate();
+		// v2: соседние куски лежат в разных блобах, один Range их не склеит.
+		// Каждый запрос — свой блоб размером с кусок (сервер грузит его целиком).
+		if (isSplitManifest(manifest)) {
+			await mapPool(missing, runConcurrencyFor(speed, RUN_CONCURRENCY), async (index) => {
+				const o = byIndex.get(index);
+				const len = cipherChunkLength(manifest, index);
+				try {
+					const netStart = trace ? nowMs() : 0;
+					const bytes = await downloadBlobRange(resolveReadServers(manifest.servers, serverUrl), manifest.blobs[index], 0, len - 1, options);
+					if (trace) {
+						trace.mark("net", nowMs() - netStart);
+						trace.count("requests");
+					}
+					if (bytes.length !== len) {
+						throw new DomainError(`Blossom вернул ${bytes.length} байт вместо ${len} для чанка ${index}`, "errors.blossomChunkTampered", { chunkIndex: index });
+					}
+					assertChunkDigest(manifest, index, bytes);
+					rememberCipherChunk(ns, index, bytes);
+					settle(o, null, bytes);
+				} catch (err) {
+					settle(o, err);
+				}
+			});
+			return;
+		}
+		const runs = coalesceRuns(manifest, missing, coalesceBytesFor(speed));
+		await mapPool(runs, runConcurrencyFor(speed, RUN_CONCURRENCY), async (run) => {
+			const first = run[0];
+			const start = cipherChunkOffset(first, manifest.chunkSize);
+			const lengths = run.map((i) => cipherChunkLength(manifest, i));
+			const ends = [];
+			let acc = 0;
+			for (const len of lengths) ends.push((acc += len));
+			const total = acc;
+			let next = 0; // первый ещё не отданный чанк склейки
+			const deliver = (received, buffer) => {
+				while (next < run.length && received >= ends[next]) {
+					const i = run[next];
+					const o = byIndex.get(i);
+					const chunk = buffer.slice(ends[next] - lengths[next], ends[next]);
+					next++;
+					try {
+						assertChunkDigest(manifest, i, chunk);
+						rememberCipherChunk(ns, i, chunk);
+						settle(o, null, chunk);
+					} catch (err) {
+						settle(o, err);
+					}
+				}
+			};
+			try {
+				const netStart = trace ? nowMs() : 0;
+				const bytes = await downloadBlobRange(resolveReadServers(manifest.servers, serverUrl), manifest.blobSha256, start, start + total - 1, {
+					...options,
+					onData: deliver,
+					onQueued: (handle) => {
+						for (const i of run) {
+							const o = byIndex.get(i);
+							if (!o.settled) chunkPromote.set(o.ramKey, (p) => handle.promote(p));
+						}
+					},
+				});
+				if (trace) {
+					trace.mark("net", nowMs() - netStart);
+					trace.count("requests");
+				}
+				if (bytes.length !== total) {
+					throw new DomainError(`Blossom вернул ${bytes.length} байт вместо ${total} для чанков ${first}…${run[run.length - 1]}`, "errors.blossomChunkTampered", { chunkIndex: first });
+				}
+				deliver(bytes.length, bytes);
+			} catch (err) {
+				for (const i of run) settle(byIndex.get(i), err);
+				return;
+			}
+		});
+	})().catch((err) => {
+		for (const o of own) settle(o, err);
+	});
 }
 
 function nowMs() {
@@ -328,6 +560,7 @@ export async function getRange(manifest, fileKey, start, end, opts = {}) {
 	const bytesTotal = end - start;
 	let chunksDone = 0;
 	let bytesDone = 0;
+	prefetchCipherChunks(manifest, indices, opts);
 	const decryptedChunks = await mapPool(indices, GET_RANGE_CONCURRENCY, async (i) => {
 		const bytes = await getChunk(manifest, fileKey, i, opts);
 		chunksDone += 1;

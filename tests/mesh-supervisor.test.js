@@ -661,3 +661,73 @@ test("pollHealth: stats старого generation не записываются 
 	applyRoster(supervisor, [ALICE, BOB], 100);
 	assert.equal(supervisor.getEdgeStates()[0].phase, "opening", "свежее ребро не стало live по чужим пакетам");
 });
+
+// Макет А2 (2026-10-11) — «Микрофон»: заглушить себя, не разрывая рёбер.
+function mutableStream(id) {
+	const tracks = [{ kind: "audio", enabled: true, stopped: false, stop() { this.stopped = true; } }];
+	const stream = {
+		id,
+		tracks,
+		clones: [],
+		getTracks: () => tracks,
+		clone() {
+			const cloneTracks = tracks.map((t) => ({ kind: t.kind, enabled: t.enabled, stop() {} }));
+			const clone = { id: `${id}-clone`, getTracks: () => cloneTracks, tracks: cloneTracks };
+			stream.clones.push(clone);
+			return clone;
+		},
+	};
+	return stream;
+}
+
+function setupMutable() {
+	const { createFakeCallRuntime, instances } = fakeCallRuntimeFactory();
+	const stream = mutableStream("shared");
+	const supervisor = createMeshSupervisor({
+		selfPubkey: ALICE,
+		selfPrivKey: new Uint8Array(32),
+		hTopic: "topic".padStart(64, "0"),
+		publish: async () => ({ ok: true }),
+		maxVoice: 5,
+		getUserMedia: async () => stream,
+		createCallRuntime: createFakeCallRuntime,
+	});
+	return { supervisor, instances, stream };
+}
+
+test("setMicEnabled(false): глушит свой поток и клоны всех рёбер, рёбра не закрываются", async () => {
+	const { supervisor, instances, stream } = setupMutable();
+	await supervisor.joinVoice();
+	applyRoster(supervisor, [ALICE, BOB, CAROL]);
+	for (const inst of instances) await inst.options.getUserMediaImpl();
+	supervisor.setMicEnabled(false);
+	assert.equal(supervisor.isMicEnabled(), false);
+	assert.equal(stream.tracks[0].enabled, false, "свой поток заглушён (уровень на своём аватаре гаснет)");
+	assert.ok(stream.clones.length >= 2);
+	for (const clone of stream.clones) assert.equal(clone.tracks[0].enabled, false, "клон ребра тоже заглушён");
+	assert.equal(instances.reduce((n, i) => n + i.hangupCalls, 0), 0, "ни одно ребро не повешено");
+	assert.equal(supervisor.getEdgeStates().length, 2);
+	supervisor.setMicEnabled(true);
+	for (const clone of stream.clones) assert.equal(clone.tracks[0].enabled, true, "включение мгновенное — тот же трек");
+});
+
+test("setMicEnabled(false): клон, созданный ПОСЛЕ выключения (переподключение ребра), тоже заглушён", async () => {
+	const { supervisor, instances, stream } = setupMutable();
+	await supervisor.joinVoice();
+	supervisor.setMicEnabled(false);
+	stream.tracks[0].enabled = true; // даже если исходный трек кто-то включил — клон берёт состояние супервизора
+	applyRoster(supervisor, [ALICE, BOB]);
+	const clone = await instances[0].options.getUserMediaImpl();
+	assert.equal(clone.tracks[0].enabled, false);
+});
+
+test("повторный joinVoice() после leaveVoice(): микрофон снова включён", async () => {
+	const { supervisor, stream } = setupMutable();
+	await supervisor.joinVoice();
+	supervisor.setMicEnabled(false);
+	supervisor.leaveVoice();
+	stream.tracks[0].enabled = false;
+	await supervisor.joinVoice();
+	assert.equal(supervisor.isMicEnabled(), true);
+	assert.equal(stream.tracks[0].enabled, true);
+});

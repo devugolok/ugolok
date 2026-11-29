@@ -13,8 +13,9 @@ set -euo pipefail
 # workflow там не запустится вовсе.
 #
 # Публикация готовых пакетов в Forgejo Releases (git.ugolok.tech) происходит
-# ВНУТРИ этого GitHub workflow (job publish-to-forgejo, через API с токеном
-# FORGEJO_RELEASE_TOKEN) — отдельно пушить ничего больше не нужно.
+# ВНУТРИ этого GitHub workflow (каждый job вызывает
+# scripts/publish-forgejo-assets.sh с токеном FORGEJO_RELEASE_TOKEN) —
+# отдельно пушить ничего больше не нужно.
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"

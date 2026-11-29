@@ -53,8 +53,8 @@ export default function MnemonicReveal({ ownerPubkey, hasMnemonic }) {
             required
           />
           <div class="row" style={{ "--gap": "var(--space-s)", "--align": "center" }}>
-            <button type="submit">{t("common.confirm")}</button>
-            <button type="button" class="btn--ghost" onClick={handleCancel}>{t("common.cancel")}</button>
+            <button class="btn btn--primary" type="submit">{t("common.confirm")}</button>
+            <button type="button" class="btn btn--secondary" onClick={handleCancel}>{t("common.cancel")}</button>
           </div>
           {error && (
             <p role="alert" style={{ color: "var(--bad)" }}>
@@ -65,10 +65,10 @@ export default function MnemonicReveal({ ownerPubkey, hasMnemonic }) {
       ) : phrase ? (
         <>
           <MnemonicDisplay words={phrase.split(" ")} />
-          <button type="button" onClick={handleCancel}>{t("settings.hidePhraseButton")}</button>
+          <button class="btn btn--secondary" type="button" onClick={handleCancel}>{t("settings.hidePhraseButton")}</button>
         </>
       ) : (
-        <button type="button" onClick={handleShowPhrase}>{t("settings.showPhraseButton")}</button>
+        <button class="btn btn--primary" type="button" onClick={handleShowPhrase}>{t("settings.showPhraseButton")}</button>
       )}
     </>
   );

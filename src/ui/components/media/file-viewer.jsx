@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { acquireMediaUrl, mediaElementSrc } from "../../../domain/media/adapters/media-url.js";
+import { acquireMediaUrl, mediaElementSrc } from "../../media-gone.js";
 import { t, errorMessage } from "../../signals/i18n.js";
 import { formatFileSize } from "../attachment-view.jsx";
 import IconFileText from "../../icons/file-text.jsx";

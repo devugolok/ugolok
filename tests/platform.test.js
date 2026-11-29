@@ -76,6 +76,7 @@ test("web: push — available()=false, остальное ничего не де
 	await assert.doesNotReject(() => platform.push.syncFilters([{ accountId: "a", endpoint: "https://x" }]));
 	await assert.doesNotReject(() => platform.push.openBatterySettings());
 	await assert.doesNotReject(() => platform.push.openAutostartSettings());
+	await assert.doesNotReject(() => platform.push.dismissIncomingCall());
 	assert.deepEqual(await platform.push.status(), {
 		running: false,
 		batteryExempt: false,
@@ -248,6 +249,39 @@ test("web: notifications.setBadge — зовёт navigator.setAppBadge/clearAppB
 
 test("web: lifecycle.onNetworkChange — подписывается/отписывается на online/offline", () => {
 	const platform = createWebPlatform();
+	const listeners = {};
+	const savedAdd = globalThis.addEventListener;
+	const savedRemove = globalThis.removeEventListener;
+	globalThis.addEventListener = (type, fn) => {
+		listeners[type] = fn;
+	};
+	globalThis.removeEventListener = (type, fn) => {
+		if (listeners[type] === fn) delete listeners[type];
+	};
+	try {
+		const seen = [];
+		const off = platform.lifecycle.onNetworkChange((online) => seen.push(online));
+		assert.equal(typeof listeners.online, "function");
+		assert.equal(typeof listeners.offline, "function");
+		listeners.online();
+		listeners.offline();
+		assert.deepEqual(seen, [true, false]);
+		off();
+		assert.equal(listeners.online, undefined);
+		assert.equal(listeners.offline, undefined);
+	} finally {
+		if (savedAdd === undefined) delete globalThis.addEventListener;
+		else globalThis.addEventListener = savedAdd;
+		if (savedRemove === undefined) delete globalThis.removeEventListener;
+		else globalThis.removeEventListener = savedRemove;
+	}
+});
+
+test("capacitor: lifecycle.onNetworkChange — online/offline WebView (плагина @capacitor/network в сборке нет), onResume/onPause реализованы", () => {
+	const platform = createCapacitorPlatform();
+	assert.equal(typeof platform.lifecycle.onResume, "function");
+	assert.doesNotThrow(() => platform.lifecycle.onResume(() => {})(), "App.addListener(resume) — не заглушка");
+	assert.doesNotThrow(() => platform.lifecycle.onPause(() => {})());
 	const listeners = {};
 	const savedAdd = globalThis.addEventListener;
 	const savedRemove = globalThis.removeEventListener;

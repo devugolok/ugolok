@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadRuntimeConfig, getRuntimeConfig, resetRuntimeConfig } from "../src/domain/settings/runtime-config.js";
+import { loadRuntimeConfig, getRuntimeConfig, resetRuntimeConfig, ensureRuntimeConfig } from "../src/domain/settings/runtime-config.js";
 
 function fakeFetch(handler) {
 	return async (url, init) => handler(url, init);
@@ -105,4 +105,32 @@ test("loadRuntimeConfig: pushBridge отсутствует/не строка -> 
 test("getRuntimeConfig: до первой загрузки — {}", () => {
 	resetRuntimeConfig();
 	assert.deepEqual(getRuntimeConfig(), {});
+});
+
+test("P11: два ensureRuntimeConfig делят одну загрузку и не получают пустой кэш раньше времени", async () => {
+	resetRuntimeConfig();
+	let calls = 0;
+	let release;
+	const gate = new Promise((resolve) => {
+		release = resolve;
+	});
+	const fetchImpl = async () => {
+		calls += 1;
+		await gate;
+		return jsonResponse({ turnCredentialsUrl: "/api/turn-credentials" });
+	};
+	const first = ensureRuntimeConfig({ fetchImpl });
+	const second = ensureRuntimeConfig({ fetchImpl });
+	assert.equal(calls, 1);
+	let early;
+	second.then((value) => {
+		early = value;
+	});
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	assert.equal(early, undefined);
+	release();
+	const [a, b] = await Promise.all([first, second]);
+	assert.equal(calls, 1);
+	assert.equal(a.turnCredentialsUrl, "/api/turn-credentials");
+	assert.equal(b.turnCredentialsUrl, "/api/turn-credentials");
 });

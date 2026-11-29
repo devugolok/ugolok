@@ -13,6 +13,10 @@ import { t } from "../signals/i18n.js";
 // поэтому переключатель живёт там, где человек видит сам чат/канал. Данные и
 // события те же (domain/contacts/pinned.js, kind 30066) — здесь только кнопка.
 const pinnedState = signal({ channels: [], people: [] });
+
+export function pinnedIds(kind) {
+	return kind === "channel" ? pinnedState.value.channels : pinnedState.value.people;
+}
 let loadedFor = null;
 
 async function reload(ownerPubkey, dbKey) {

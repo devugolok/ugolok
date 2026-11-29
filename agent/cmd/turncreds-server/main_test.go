@@ -8,9 +8,35 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/nbd-wtf/go-nostr"
 )
+
+// httptest.NewRequest ставит Host example.com и схему http. Подпись должна
+// совпасть с publicURL: http://example.com + RequestURI.
+func signRequest(t *testing.T, req *http.Request) {
+	t.Helper()
+	sk := nostr.GeneratePrivateKey()
+	evt := nostr.Event{
+		Kind:      27235,
+		CreatedAt: nostr.Timestamp(time.Now().Unix()),
+		Tags: nostr.Tags{
+			{"u", publicURL(req)},
+			{"method", req.Method},
+		},
+	}
+	if err := evt.Sign(sk); err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	raw, err := json.Marshal(evt)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	req.Header.Set("Authorization", "Nostr "+base64.StdEncoding.EncodeToString(raw))
+}
 
 func testAllowedOrigins() map[string]bool {
 	return map[string]bool{"https://ugolok.tech": true, "https://test.ugolok.tech": true}
@@ -23,6 +49,7 @@ func TestHandler_FormatAndCredentialMatchesHMAC(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/turn-credentials", nil)
 	req.RemoteAddr = "203.0.113.1:5555"
+	signRequest(t, req)
 	rec := httptest.NewRecorder()
 	handler(rec, req)
 
@@ -56,6 +83,7 @@ func TestHandler_CORS_AllowedOriginEchoed(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/turn-credentials", nil)
 	req.RemoteAddr = "203.0.113.2:5555"
 	req.Header.Set("Origin", "https://ugolok.tech")
+	signRequest(t, req)
 	rec := httptest.NewRecorder()
 	handler(rec, req)
 
@@ -72,6 +100,7 @@ func TestHandler_CORS_UnknownOriginNotEchoed(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/turn-credentials", nil)
 	req.RemoteAddr = "203.0.113.3:5555"
 	req.Header.Set("Origin", "https://evil.example")
+	signRequest(t, req)
 	rec := httptest.NewRecorder()
 	handler(rec, req)
 
@@ -98,6 +127,49 @@ func TestHandler_OPTIONS_Preflight(t *testing.T) {
 	}
 }
 
+func TestHandler_OPTIONS_PreflightAllowsAuthorizationForNativeOrigin(t *testing.T) {
+	origins := map[string]bool{"https://localhost": true, "tauri://localhost": true}
+	handler := newHandler([]byte("s"), time.Hour, defaultURIs(), origins, newRateLimiter(30))
+	for _, origin := range []string{"https://localhost", "tauri://localhost"} {
+		req := httptest.NewRequest(http.MethodOptions, "/api/turn-credentials", nil)
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Access-Control-Request-Method", "GET")
+		req.Header.Set("Access-Control-Request-Headers", "authorization")
+		rec := httptest.NewRecorder()
+		handler(rec, req)
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("%s: expected 204, got %d", origin, rec.Code)
+		}
+		if got := rec.Header().Get("Access-Control-Allow-Origin"); got != origin {
+			t.Fatalf("%s: Allow-Origin = %q", origin, got)
+		}
+		allow := strings.ToLower(rec.Header().Get("Access-Control-Allow-Headers"))
+		if !strings.Contains(allow, "authorization") {
+			t.Fatalf("%s: Allow-Headers без authorization: %q", origin, allow)
+		}
+		if rec.Header().Get("Access-Control-Max-Age") == "" {
+			t.Fatalf("%s: нет Access-Control-Max-Age", origin)
+		}
+	}
+}
+
+func TestHandler_SignedGET_NativeOriginEchoed(t *testing.T) {
+	origins := map[string]bool{"https://localhost": true}
+	handler := newHandler([]byte("s"), time.Hour, defaultURIs(), origins, newRateLimiter(30))
+	req := httptest.NewRequest(http.MethodGet, "/api/turn-credentials", nil)
+	req.RemoteAddr = "203.0.113.9:5555"
+	req.Header.Set("Origin", "https://localhost")
+	signRequest(t, req)
+	rec := httptest.NewRecorder()
+	handler(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "https://localhost" {
+		t.Fatalf("Allow-Origin = %q", got)
+	}
+}
+
 func TestHandler_MethodNotAllowed(t *testing.T) {
 	handler := newHandler([]byte("s"), time.Hour, defaultURIs(), testAllowedOrigins(), newRateLimiter(30))
 	req := httptest.NewRequest(http.MethodPost, "/turn-credentials", nil)
@@ -115,6 +187,7 @@ func TestHandler_RateLimit_31stRequestSameIPWithinHourIs429(t *testing.T) {
 	for i := 0; i < 30; i++ {
 		req := httptest.NewRequest(http.MethodGet, "/turn-credentials", nil)
 		req.RemoteAddr = "203.0.113.6:5555"
+		signRequest(t, req)
 		rec := httptest.NewRecorder()
 		handler(rec, req)
 		if rec.Code != http.StatusOK {
@@ -123,6 +196,7 @@ func TestHandler_RateLimit_31stRequestSameIPWithinHourIs429(t *testing.T) {
 	}
 	req := httptest.NewRequest(http.MethodGet, "/turn-credentials", nil)
 	req.RemoteAddr = "203.0.113.6:5555"
+	signRequest(t, req)
 	rec := httptest.NewRecorder()
 	handler(rec, req)
 	if rec.Code != http.StatusTooManyRequests {
@@ -134,6 +208,7 @@ func TestHandler_RateLimit_DifferentIPsNotSharedBucket(t *testing.T) {
 	handler := newHandler([]byte("s"), time.Hour, defaultURIs(), testAllowedOrigins(), newRateLimiter(1))
 	req1 := httptest.NewRequest(http.MethodGet, "/turn-credentials", nil)
 	req1.RemoteAddr = "203.0.113.7:1111"
+	signRequest(t, req1)
 	rec1 := httptest.NewRecorder()
 	handler(rec1, req1)
 	if rec1.Code != http.StatusOK {
@@ -142,6 +217,7 @@ func TestHandler_RateLimit_DifferentIPsNotSharedBucket(t *testing.T) {
 
 	req2 := httptest.NewRequest(http.MethodGet, "/turn-credentials", nil)
 	req2.RemoteAddr = "203.0.113.8:2222"
+	signRequest(t, req2)
 	rec2 := httptest.NewRecorder()
 	handler(rec2, req2)
 	if rec2.Code != http.StatusOK {
@@ -158,6 +234,7 @@ func TestHandler_BothPaths_ServeSameHandler(t *testing.T) {
 	for _, path := range []string{"/turn-credentials", "/api/turn-credentials"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.RemoteAddr = "203.0.113.9:5555"
+		signRequest(t, req)
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
@@ -187,6 +264,7 @@ func TestClientIP_BehindTrustedProxyUsesForwardedFor(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/turn-credentials", nil)
 		req.RemoteAddr = "127.0.0.1:40000"
 		req.Header.Set("X-Forwarded-For", xff)
+		signRequest(t, req)
 		rec := httptest.NewRecorder()
 		handler(rec, req)
 		return rec.Code
@@ -227,6 +305,26 @@ func TestClientIP_IPv6GroupedBy64(t *testing.T) {
 	b.RemoteAddr = "[2001:db8:1:2:ffff::9]:1"
 	if clientIP(a) != clientIP(b) {
 		t.Fatalf("адреса из одного /64 должны попадать в одно ведро: %q vs %q", clientIP(a), clientIP(b))
+	}
+}
+
+func TestHandler_MissingAuthIs401AndDoesNotBurnLimit(t *testing.T) {
+	handler := newHandler([]byte("s"), time.Hour, defaultURIs(), testAllowedOrigins(), newRateLimiter(1))
+	bare := httptest.NewRequest(http.MethodGet, "/turn-credentials", nil)
+	bare.RemoteAddr = "203.0.113.40:5555"
+	rec := httptest.NewRecorder()
+	handler(rec, bare)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("без подписи ожидался 401, получен %d", rec.Code)
+	}
+
+	signed := httptest.NewRequest(http.MethodGet, "/turn-credentials", nil)
+	signed.RemoteAddr = "203.0.113.40:5555"
+	signRequest(t, signed)
+	rec2 := httptest.NewRecorder()
+	handler(rec2, signed)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("401 не должен сжигать ведро лимита, подписанный запрос: %d %s", rec2.Code, rec2.Body.String())
 	}
 }
 

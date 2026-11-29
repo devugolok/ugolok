@@ -161,6 +161,52 @@ test("ферма ключей: новых pubkey с одного IP в час н
 	assert.equal(w(5, 3_600_001 + 4), "accept", "через час окно сброшено");
 });
 
+test("kind 445 не занимает квоту новых аккаунтов и не отвергается ей", () => {
+	const limiter = createLimiter();
+	const policy = { limits: { newPubkeysPerIpPerHour: 2, perPubkeyPerMinute: 100, perIpPerMinute: 1000 } };
+	const key = (prefix, i) => String(i).padStart(64, prefix);
+	const ip = "198.51.100.40";
+	const send = (pubkey, kind, t) => decide(clientFrom(ip, pubkey, kind), { ...open, policy, limiter, now: t });
+	for (let i = 0; i < 5; i++) assert.equal(send(key("a", i), 445, i).action, "accept");
+	const afterChat = limiter.drainStats();
+	assert.equal(afterChat.newPubkeys, 0, "сообщения не увеличивают newPubkeys");
+	assert.equal(afterChat.limitedNewKeys, 0);
+	assert.equal(afterChat.accepted, 5);
+	assert.equal(send(key("b", 1), 1, 10).action, "accept");
+	assert.equal(send(key("b", 2), 0, 11).action, "accept", "kind 0 по-прежнему считается новым аккаунтом");
+	const call = send(key("b", 3), 20075, 12);
+	assert.equal(call.action, "reject");
+	assert.match(call.msg, /new keys/);
+	const still = send(key("a", 9), 445, 13);
+	assert.equal(still.action, "accept", "новый kind 445 проходит при полной квоте");
+	const unnamed = limiter.check({ ip, pubkey: key("b", 4), now: 14, limits: policy.limits });
+	assert.equal(unnamed?.reason, "too many new keys from this address", "без kind квота действует");
+	const stats = limiter.drainStats();
+	assert.equal(stats.newPubkeys, 2);
+	assert.equal(stats.limitedNewKeys, 2);
+});
+
+test("kind 445 остаётся под поминутными лимитами IP и ключа", () => {
+	const limiter = createLimiter();
+	const policy = { limits: { perIpPerMinute: 2, perPubkeyPerMinute: 100, newPubkeysPerIpPerHour: 1 } };
+	const key = (i) => String(i).padStart(64, "c");
+	const from = (i, t) => decide(clientFrom("198.51.100.41", key(i), 445), { ...open, policy, limiter, now: t });
+	assert.equal(from(1, 0).action, "accept");
+	assert.equal(from(2, 1).action, "accept");
+	const ipDenied = from(3, 2);
+	assert.equal(ipDenied.action, "reject");
+	assert.match(ipDenied.msg, /this address/);
+	assert.doesNotMatch(ipDenied.msg, /new keys/);
+	const oneKey = createLimiter();
+	const keyPolicy = { limits: { perPubkeyPerMinute: 2, perIpPerMinute: 1000, newPubkeysPerIpPerHour: 1 } };
+	const same = (t) => decide(clientFrom("198.51.100.42", key(7), 445), { ...open, policy: keyPolicy, limiter: oneKey, now: t });
+	assert.equal(same(0).action, "accept");
+	assert.equal(same(1).action, "accept");
+	const keyDenied = same(2);
+	assert.equal(keyDenied.action, "reject");
+	assert.match(keyDenied.msg, /this key/);
+});
+
 test("лимиты не применяются к Import/Stored и к зеркалу, только к клиентским сокетам", () => {
 	const limiter = createLimiter();
 	const policy = { limits: { perPubkeyPerMinute: 1 } };
@@ -189,10 +235,26 @@ test("статистика: счётчики копятся и сбрасыва�
 // ---- ТЗ-03: журнал загрузок и whitelist ----
 import { JOURNAL_KIND, openKindsOf } from "../server/strfry/write-policy.mjs";
 
+function journalEv(pubkey) {
+	return {
+		id: "e".repeat(64),
+		pubkey,
+		kind: JOURNAL_KIND,
+		content: "A".repeat(40),
+		tags: [["d", "uploads-2026-10-19-abcdef12-1"]],
+	};
+}
+
 test("журнал загрузок (kind 30076) принимается от ключа вне whitelist — автор пачек производный", () => {
 	assert.equal(JOURNAL_KIND, 30076);
-	const res = decide(client(ev(FOREIGN, JOURNAL_KIND)), ctx());
+	const res = decide(client(journalEv(FOREIGN)), ctx());
 	assert.equal(res.action, "accept");
+});
+
+test("журнал произвольной формы не принимается, даже от открытого kind", () => {
+	const res = decide(client(ev(FOREIGN, JOURNAL_KIND)), ctx());
+	assert.equal(res.action, "reject");
+	assert.match(res.msg, /journal/);
 });
 
 test("исключение только для открытых kind'ов: остальные от ключа вне whitelist по-прежнему отвергаются", () => {
@@ -216,8 +278,53 @@ test("лимиты на исключение действуют: открыты�
 	const limiter = createLimiter();
 	const policy = { limits: { perPubkeyPerMinute: 2 } };
 	const now = 1_000_000;
-	const r = () => decide(client(ev(FOREIGN, JOURNAL_KIND)), ctx({ policy, limiter, now }));
+	const r = () => decide(client(journalEv(FOREIGN)), ctx({ policy, limiter, now }));
 	assert.equal(r().action, "accept");
 	assert.equal(r().action, "accept");
 	assert.equal(r().action, "reject");
+});
+
+test("документ решений контактов (30078, d=ugolok/contact-decisions): никогда не зеркалится, форма проверяется", async () => {
+	const { CONTACT_DECISIONS_D, contactDecisionsShapeOK } = await import("../server/strfry/write-policy.mjs");
+	assert.ok(NEVER_MIRROR_KINDS.has ? NEVER_MIRROR_KINDS.has(30078) : NEVER_MIRROR_KINDS.includes(30078));
+	const content = "A".repeat(200);
+	const good = { ...ev(OWN, 30078), content, tags: [["d", CONTACT_DECISIONS_D]] };
+	assert.equal(contactDecisionsShapeOK(good), true);
+	assert.equal(decide(client(good), ctx()).action, "accept");
+	// чужой 30078 из зеркала — не принимается даже если kind в списке пиров
+	const peers = { ...PEERS, kinds: [...PEERS.kinds, 30078] };
+	assert.equal(decide(mirror({ ...good, pubkey: FOREIGN }), ctx({ peers })).action, "reject");
+	// открытые p-теги, лишние теги, открытый JSON — отказ
+	for (const bad of [
+		{ ...good, tags: [["d", CONTACT_DECISIONS_D], ["p", FOREIGN]] },
+		{ ...good, tags: [["d", CONTACT_DECISIONS_D, "extra"]] },
+		{ ...good, content: JSON.stringify({ v: 1, peers: { [FOREIGN]: { s: "blocked", at: 1 } } }) },
+		{ ...good, content: "" },
+	]) {
+		const res = decide(client(bad), ctx());
+		assert.equal(res.action, "reject");
+		assert.match(res.msg, /contact decisions/);
+	}
+	// другие 30078 (другие d) — правило не касается
+	assert.equal(decide(client({ ...ev(OWN, 30078), content: "{}", tags: [["d", "other/app"]] }), ctx()).action, "accept");
+});
+
+test("надгробия чатов (30080): не зеркалятся, форма — один d из 64 hex и шифротекст", async () => {
+	const { chatTombstoneShapeOK } = await import("../server/strfry/write-policy.mjs");
+	assert.equal(NEVER_MIRROR_KINDS.has(30080), true);
+	const content = "A".repeat(200);
+	const good = { ...ev(OWN, 30080), content, tags: [["d", "ab".repeat(32)]] };
+	assert.equal(chatTombstoneShapeOK(good), true);
+	assert.equal(decide(client(good), ctx()).action, "accept");
+	const peers = { ...PEERS, kinds: [...PEERS.kinds, 30080] };
+	assert.equal(decide(mirror({ ...good, pubkey: FOREIGN }), ctx({ peers })).action, "reject");
+	for (const bad of [
+		{ ...good, tags: [["d", "ab".repeat(32)], ["p", FOREIGN]] },
+		{ ...good, tags: [["d", "zz"]] },
+		{ ...good, content: JSON.stringify({ v: 1, items: [] }) },
+	]) {
+		const res = decide(client(bad), ctx());
+		assert.equal(res.action, "reject");
+		assert.match(res.msg, /chat tombstone/);
+	}
 });

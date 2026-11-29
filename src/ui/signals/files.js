@@ -5,12 +5,13 @@
 // Lamport-счётчик, undo-стек) — но принцип тот же.
 import { signal, computed } from "@preact/signals";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
-import { createInitialState, merge, project, ROOT_ID, TRASH_ID } from "../../domain/files/tree.js";
-import { createFolder as opCreateFolder, createFile as opCreateFile, rename as opRename, move as opMove, copy as opCopy, remove as opRemove, purge as opPurge, setMime as opSetMime, PreconditionError } from "../../domain/files/ops.js";
+import { createInitialState, merge, project, walkLiveNodes, ROOT_ID, TRASH_ID, LOST_FOUND_ID } from "../../domain/files/tree.js";
+import { carriedTimes } from "../../domain/files/node-times.js";
+import { createFolder as opCreateFolder, createFile as opCreateFile, rename as opRename, move as opMove, copy as opCopy, remove as opRemove, purge as opPurge, setMime as opSetMime, PreconditionError, ASCEND_LIMIT } from "../../domain/files/ops.js";
 import { saveTreeState, loadTreeState, loadFilesClockValue, saveFilesClockValue, saveFileKey, getFileKey, listUnannouncedFileKeys, markFileKeyAnnounced } from "../../domain/files/store.js";
 import { buildFilesLogEvent, parseFilesLogEvent, KIND_FILES_OP, KIND_FILES_OP_LEGACY } from "../../domain/files/sync.js";
 import { db } from "../../core/store/database.js";
-import { dbKeySig } from "./auth.js";
+import { dbKeySig, onLock } from "./auth.js";
 import { publishDurably } from "../../core/store/outbox.js";
 import { createClipboard, copyToClipboard, cutToClipboard, paste as pasteClipboard, cancelClipboard, hasClipboardItems } from "../../domain/files/clipboard.js";
 import { createUndoStack, pushUndo, popUndo, canUndo as canUndoNow, recordMove, recordRename, recordCreate } from "../../domain/files/undo.js";
@@ -18,6 +19,7 @@ import { createLamportClock } from "../../core/sync/lamport.js";
 import { getOrCreateDeviceId } from "../../domain/identity/device.js";
 import { routeOpsToShares } from "../../domain/files/share-sync.js";
 import { uploadTarget } from "../../domain/files/servers.js";
+import { readLocalOriginal, clearLocalOriginals } from "../../domain/files/local-originals.js";
 import { pushToast } from "./toasts.js";
 import { t } from "./i18n.js";
 
@@ -37,11 +39,29 @@ export const projected = computed(() => project(treeState.value));
 
 // currentEntries — живые (не purged) дети текущей папки, разыменованные из
 // projected.nodes. Компонент сам сортирует (sort.js) — здесь только состав.
-export const currentEntries = computed(() => {
-	const R = projected.value;
-	const ids = R.children.get(currentFolderId.value) ?? [];
-	return ids.map((id) => ({ id, ...R.nodes.get(id) }));
-});
+export const currentEntries = computed(() => visibleFolderEntries(projected.value, currentFolderId.value));
+
+// Системные узлы дерева (tree.js) называются по-русски/по-английски внутри CRDT
+// («Корзина», «lost+found») — в интерфейсе их имя по текущей локали.
+export function systemNodeName(id, fallback) {
+	if (id === ROOT_ID) return t("nav.files");
+	if (id === TRASH_ID) return t("files.trashButton");
+	if (id === LOST_FOUND_ID) return t("files.lostFoundName");
+	return fallback;
+}
+
+// Живой тест 2026-10-21: в корне «Файлов» висела служебная папка «lost+found».
+// Она нужна только когда в неё что-то попало (осиротевшие при конфликте узлы) —
+// пустую не показываем, непустую — под понятным именем.
+export function visibleFolderEntries(R, folderId) {
+	const ids = R.children.get(folderId) ?? [];
+	return ids
+		.filter((id) => id !== LOST_FOUND_ID || (R.children.get(LOST_FOUND_ID) ?? []).length > 0)
+		.map((id) => {
+			const node = R.nodes.get(id);
+			return { id, ...node, displayName: systemNodeName(id, node?.displayName) };
+		});
+}
 
 export const breadcrumbPath = computed(() => {
 	const R = projected.value;
@@ -51,7 +71,7 @@ export const breadcrumbPath = computed(() => {
 	while (cur !== null && steps < 128) {
 		const node = R.nodes.get(cur);
 		if (!node) break;
-		path.unshift({ id: cur, name: cur === ROOT_ID ? "Файлы" : node.displayName });
+		path.unshift({ id: cur, name: systemNodeName(cur, node.displayName) });
 		cur = node.parent;
 		steps += 1;
 	}
@@ -66,6 +86,48 @@ let cachedPrivKey = null;
 let cachedPublish = null;
 let pendingOps = [];
 let publishTimer = null;
+// Дерево в сигнале совпадает с files_nodes этого владельца. До первого
+// открытия «Файлов» сигнал — пустой createInitialState(), а в базе уже
+// может лежать настоящее дерево. Фоновый грант доли не имеет права
+// сохранить пустой снимок поверх него.
+let treeHydratedFor = null;
+let hydrateGeneration = 0;
+
+export function resetFilesSession() {
+	hydrateGeneration += 1;
+	cachedOwnerPubkey = null;
+	cachedPrivKey = null;
+	cachedPublish = null;
+	cachedDeviceId = null;
+	lamportClock = null;
+	treeHydratedFor = null;
+	pendingOps = [];
+	if (publishTimer) clearTimeout(publishTimer);
+	publishTimer = null;
+	treeState.value = createInitialState();
+	currentFolderId.value = ROOT_ID;
+	undoStack = createUndoStack();
+	canUndo.value = false;
+	clipboard.value = createClipboard();
+	clearLocalOriginals(); // ссылки на исходные файлы не переживают блокировку
+	shareSending.value = null;
+}
+
+onLock(resetFilesSession);
+
+export async function ensureFilesTreeLoaded(ownerPubkey) {
+	if (treeHydratedFor === ownerPubkey) return;
+	const generation = hydrateGeneration;
+	const loaded = await loadTreeState(ownerPubkey);
+	if (generation !== hydrateGeneration || treeHydratedFor === ownerPubkey) return;
+	if (loaded.nodes.has(ROOT_ID)) {
+		treeState.value = loaded;
+	} else if (treeHydratedFor !== null) {
+		treeState.value = createInitialState();
+	}
+	treeHydratedFor = ownerPubkey;
+	if (cachedOwnerPubkey !== ownerPubkey) lamportClock = null;
+}
 
 // publish НЕ импортируется из signals/transport.js напрямую (иначе модуль
 // не тестируется без реальной сети) — передаётся явно через initFiles, по
@@ -138,6 +200,8 @@ export async function label(ownerPubkeyForInit) {
 // publish из transport.js.
 export async function initFiles(ownerPubkey, privKey, publish) {
 	const ownerChanged = cachedOwnerPubkey !== ownerPubkey;
+	const hydratedBefore = treeHydratedFor === ownerPubkey;
+	const generation = ++hydrateGeneration;
 	cachedOwnerPubkey = ownerPubkey;
 	cachedPrivKey = privKey;
 	cachedPublish = publish;
@@ -146,7 +210,11 @@ export async function initFiles(ownerPubkey, privKey, publish) {
 	lamportClock = createLamportClock(initialCounter);
 
 	const loaded = await loadTreeState(ownerPubkey);
-	if (loaded.nodes.has(ROOT_ID)) {
+	if (generation !== hydrateGeneration) return;
+	if (!hydratedBefore && treeHydratedFor === ownerPubkey) {
+		// Пока читали базу, фоновый грант уже подгрузил дерево и мог дописать
+		// узел-ссылку. Снимок loaded снят раньше и стёр бы её.
+	} else if (loaded.nodes.has(ROOT_ID)) {
 		treeState.value = loaded;
 	} else {
 		// Первое обращение этого владельца к разделу "Файлы" — loadTreeState
@@ -157,6 +225,7 @@ export async function initFiles(ownerPubkey, privKey, publish) {
 		treeState.value = createInitialState();
 		await saveTreeState(ownerPubkey, treeState.value);
 	}
+	treeHydratedFor = ownerPubkey;
 	currentFolderId.value = ROOT_ID;
 	if (ownerChanged) clipboard.value = createClipboard();
 	undoStack = createUndoStack();
@@ -181,8 +250,9 @@ export async function initFiles(ownerPubkey, privKey, publish) {
 // публикацию, а не дублируя её. ownerPubkeyForInit — тот же принцип
 // самоинициализации, что у label().
 export async function applyAndPersist(ops, ownerPubkeyForInit) {
-	const ownerPubkey = cachedOwnerPubkey ?? ownerPubkeyForInit;
+	const ownerPubkey = ownerPubkeyForInit ?? cachedOwnerPubkey;
 	if (!ownerPubkey) throw new Error("files: initFiles() ещё не вызван и ownerPubkeyForInit не передан");
+	await ensureFilesTreeLoaded(ownerPubkey);
 	const before = treeState.value;
 	treeState.value = merge(treeState.value, ops);
 	await saveTreeState(ownerPubkey, treeState.value);
@@ -197,12 +267,30 @@ export async function applyAndPersist(ops, ownerPubkeyForInit) {
 const SHARE_ROUTE_RETRY_DELAYS_MS = [2000, 8000];
 let shareRouteChain = Promise.resolve();
 
+// «Отправляю читателям…» (выбор пользователя после живого прогона 0.0.27): владелец видит, что файл
+// ещё уходит читателям общей папки. { name, percent, waiting } | null; waiting — сколько правок
+// ждёт своей очереди после текущей. Плашка — screens/files (ShareSendingStatus).
+export const shareSending = signal(null);
+let shareRouteJobs = 0;
+
 function scheduleShareRouting(ownerPubkey, before, ops) {
 	if (!cachedPublish || !cachedPrivKey || ops.length === 0) return;
 	const privKey = cachedPrivKey;
 	const dbKey = dbKeySig.value;
 	const publish = cachedPublish;
+	shareRouteJobs += 1;
+	const onRouteFileProgress = ({ name, fraction }) => {
+		shareSending.value = { name, percent: Math.max(0, Math.min(100, Math.round((fraction ?? 0) * 100))), waiting: Math.max(0, shareRouteJobs - 1) };
+	};
 	shareRouteChain = shareRouteChain.then(async () => {
+		try {
+			await routeWithRetries();
+		} finally {
+			shareRouteJobs = Math.max(0, shareRouteJobs - 1);
+			shareSending.value = null;
+		}
+	});
+	async function routeWithRetries() {
 		for (let attempt = 0; ; attempt++) {
 			try {
 				await routeOpsToShares({
@@ -213,7 +301,8 @@ function scheduleShareRouting(ownerPubkey, before, ops) {
 					ops,
 					// через постоянный outbox, как остальные события дерева: событие для читателей не теряется при обрыве связи
 					publish: (event) => publishDurably(event, publish, dbKey),
-					opts: { serverUrl: uploadTarget(), privateKey: privKey },
+					// readLocalOriginal — только что загруженный файл перезаливается с устройства, без скачивания обратно
+					opts: { serverUrl: uploadTarget(), privateKey: privKey, readLocalOriginal, onRouteFileProgress },
 				});
 				return;
 			} catch (err) {
@@ -225,7 +314,12 @@ function scheduleShareRouting(ownerPubkey, before, ops) {
 				await new Promise((resolve) => setTimeout(resolve, SHARE_ROUTE_RETRY_DELAYS_MS[attempt]));
 			}
 		}
-	});
+	}
+}
+
+// Дождаться, пока очередь передачи читателям опустеет (тесты; уход со страницы не ждёт).
+export function whenShareRoutingIdle() {
+	return shareRouteChain;
 }
 
 // Фолд сетевого журнала (CONTRACTS.md/DESIGN.md, этап 53 И5, задача 5.3).
@@ -256,7 +350,10 @@ export async function rebuildFilesLog(ownerPubkey, privKey) {
 			// одна испорченная единица не портит весь результат).
 		}
 	}
-	if (allOps.length === 0) return;
+	if (allOps.length === 0) {
+		await collapseShareDuplicates(ownerPubkey);
+		return;
+	}
 
 	// Этап 57 — create-операция может нести fileKey (журнал уже NIP-44-
 	// шифруется владельцем самому себе, провезти секрет внутри безопасно) —
@@ -281,6 +378,15 @@ export async function rebuildFilesLog(ownerPubkey, privKey) {
 		lamportClock.receive(maxCounter);
 		await saveFilesClockValue(ownerPubkey, lamportClock.getValue());
 	}
+	await collapseShareDuplicates(ownerPubkey);
+}
+
+// Журнал файлов мог принести узел-ссылку, а грант — второй. Схлопывание
+// живёт в mounts.js; статический импорт зациклил бы модули.
+async function collapseShareDuplicates(ownerPubkey) {
+	if (!dbKeySig.value) return;
+	const { collapseDuplicateShareFolders } = await import("./mounts.js");
+	await collapseDuplicateShareFolders(ownerPubkey, dbKeySig.value);
 }
 
 // Этап 57 — задним числом довыдаёт fileKey файлам, чей create-Op был
@@ -308,6 +414,7 @@ export async function backfillOwnFileKeys(ownerPubkey, privKey, publish) {
 			origin: node.origin.value,
 			label: await label(),
 			fileKey: bytesToHex(fileKey),
+			...carriedTimes(node),
 		};
 		try {
 			const event = buildFilesLogEvent(privKey, [op]);
@@ -329,7 +436,7 @@ function randomNodeId() {
 }
 
 export async function createFolder(name) {
-	const op = opCreateFolder(treeState.value, currentFolderId.value, name, randomNodeId(), await label());
+	const op = opCreateFolder(treeState.value, currentFolderId.value, name, randomNodeId(), await label(), { addedAt: Date.now() });
 	if (op instanceof PreconditionError) return op;
 	await applyAndPersist([op]);
 	pushUndo(undoStack, [recordCreate(op.id)]);
@@ -347,11 +454,13 @@ export async function createFolder(name) {
 // создания, когда вызывающая сторона его и так уже знает (files.jsx's
 // upload — file.type), без этого свежезагруженные файлы были бы неотличимы
 // от старых "⊥"-узлов и не участвовали в classCount до случайной дозаливки.
-export async function createFileEntry(name, blobDigest, fileKey, origin = null, mime = null) {
+// times.modifiedAt — File.lastModified оригинала (только при загрузке с диска);
+// addedAt — всегда «сейчас»: элемент попал в Уголок этим вызовом.
+export async function createFileEntry(name, blobDigest, fileKey, origin = null, mime = null, times = {}) {
 	// Этап 57 — fileKey едет прямо в create-Op (журнал уже NIP-44-самошифрован,
 	// провезти секрет внутри безопасно) — announced=true сразу, backfillOwnFileKeys
 	// нечего будет довыдавать для файлов, созданных с этого момента.
-	const op = opCreateFile(treeState.value, currentFolderId.value, name, randomNodeId(), blobDigest, await label(), origin, bytesToHex(fileKey), mime);
+	const op = opCreateFile(treeState.value, currentFolderId.value, name, randomNodeId(), blobDigest, await label(), origin, bytesToHex(fileKey), mime, { addedAt: Date.now(), modifiedAt: times?.modifiedAt });
 	if (op instanceof PreconditionError) return op;
 	await saveFileKey(cachedOwnerPubkey, dbKeySig.value, blobDigest, fileKey, true);
 	await applyAndPersist([op]);
@@ -406,13 +515,15 @@ export async function removeNode(id) {
 // Узел уже в корзине или лежит внутри удалённой папки.
 function isTrashed(state, node) {
 	let cur = node;
-	for (let i = 0; i < 64 && cur; i++) {
+	for (let i = 0; i < ASCEND_LIMIT && cur; i++) {
 		const parentId = cur.par?.value;
 		if (parentId === TRASH_ID) return true;
 		if (!parentId || parentId === ROOT_ID) return false;
 		cur = state.nodes.get(parentId);
 	}
-	return false;
+	// Тот же предел, что у домена. Обход не дошёл до корня — считаем,
+	// что узел уже в корзине, и не двигаем его второй раз.
+	return Boolean(cur);
 }
 
 // ТЗ-03: «освободить место» стёрло байты блоба с сервера — записи «Файлов», которые на него
@@ -473,7 +584,7 @@ export async function copySelectionHere(nodeIds, destId = currentFolderId.value)
 	const dest = destId ?? currentFolderId.value;
 	for (const nodeId of nodeIds) {
 		const newIds = collectNewIds(treeState.value, nodeId);
-		const subtreeOps = opCopy(treeState.value, nodeId, dest, newIds, await label());
+		const subtreeOps = opCopy(treeState.value, nodeId, dest, newIds, await label(), Date.now());
 		ops.push(...subtreeOps);
 		createdRootIds.push(newIds.get(nodeId));
 	}
@@ -486,14 +597,7 @@ export async function copySelectionHere(nodeIds, destId = currentFolderId.value)
 // нужен тот же приём генерации новых id для целого поддерева, что copySelectionHere.
 export function collectNewIds(S, rootId) {
 	const map = new Map();
-	const stack = [rootId];
-	while (stack.length > 0) {
-		const cur = stack.pop();
-		map.set(cur, randomNodeId());
-		for (const [id, node] of S.nodes) {
-			if (!node.purged && node.par.value === cur) stack.push(id);
-		}
-	}
+	for (const { id } of walkLiveNodes(S, [rootId])) map.set(id, randomNodeId());
 	return map;
 }
 
@@ -533,11 +637,15 @@ export async function pasteHere(destId = currentFolderId.value) {
 
 export async function undo() {
 	if (!canUndoNow(undoStack)) return;
+	// popUndo зовёт метку синхронно и не ждёт промис. Тик остаётся в колбэке,
+	// запись часов — после него, до применения отмены: иначе initFiles
+	// успевает прочитать диск со старым номером.
+	let lastCounter;
 	const ops = popUndo(undoStack, () => {
-		const counter = lamportClock.tick();
-		saveFilesClockValue(cachedOwnerPubkey, counter);
-		return { counter, deviceId: cachedDeviceId };
+		lastCounter = lamportClock.tick();
+		return { counter: lastCounter, deviceId: cachedDeviceId };
 	});
+	if (lastCounter !== undefined) await saveFilesClockValue(cachedOwnerPubkey, lastCounter);
 	await applyAndPersist(ops);
 	canUndo.value = canUndoNow(undoStack);
 }
@@ -545,4 +653,15 @@ export async function undo() {
 export function openFolder(id) {
 	currentFolderId.value = id;
 	selectedIds.value = new Set();
+}
+
+// Аппаратный «Назад»: из вложенной папки поднимаемся к родителю, из корня
+// дерева — false (дальше решает домашняя страница). Доли «доступно мне»
+// здесь не видны: их шаг живёт в состоянии экрана, не в currentFolderId.
+export function goUpFilesFolder() {
+	const id = currentFolderId.value;
+	if (id === ROOT_ID) return false;
+	const node = projected.value.nodes.get(id);
+	openFolder(node?.parent ?? ROOT_ID);
+	return true;
 }

@@ -1,7 +1,7 @@
 export const CONTACT_REQUEST_KIND = 3001;
 
-export function buildContactRequestRumor(greeting = '') {
-  return { kind: CONTACT_REQUEST_KIND, content: greeting, tags: [], created_at: Math.floor(Date.now() / 1000) };
+export function buildContactRequestRumor(greeting = '', createdAt = Math.floor(Date.now() / 1000)) {
+  return { kind: CONTACT_REQUEST_KIND, content: greeting, tags: [], created_at: createdAt };
 }
 
 export function parseContactRequestRumor(rumor) {
@@ -15,8 +15,8 @@ export function parseContactRequestRumor(rumor) {
 // gift-wrap приём, что CONTACT_REQUEST_KIND/CHANNEL_SUBSCRIBE_REQUEST_KIND (3001/3002).
 export const CONTACT_ACCEPTED_KIND = 3004;
 
-export function buildContactAcceptedRumor() {
-  return { kind: CONTACT_ACCEPTED_KIND, content: '', tags: [], created_at: Math.floor(Date.now() / 1000) };
+export function buildContactAcceptedRumor(createdAt = Math.floor(Date.now() / 1000)) {
+  return { kind: CONTACT_ACCEPTED_KIND, content: '', tags: [], created_at: createdAt };
 }
 
 // Этап 46 — раздел "Обзор": отправитель отзывает ещё НЕ принятую заявку (DESIGN.md,
@@ -24,8 +24,8 @@ export function buildContactAcceptedRumor() {
 // CONTACT_ACCEPTED_KIND — смысл несёт rumor.pubkey после unwrap, не content.
 export const ACQUAINT_CANCELLED_KIND = 3005;
 
-export function buildAcquaintCancelledRumor() {
-  return { kind: ACQUAINT_CANCELLED_KIND, content: '', tags: [], created_at: Math.floor(Date.now() / 1000) };
+export function buildAcquaintCancelledRumor(createdAt = Math.floor(Date.now() / 1000)) {
+  return { kind: ACQUAINT_CANCELLED_KIND, content: '', tags: [], created_at: createdAt };
 }
 
 // Этап 49 (CONTACTS-FSM.md §3) — раньше отказа не существовало как сигнала вовсе
@@ -34,8 +34,16 @@ export function buildAcquaintCancelledRumor() {
 // минимальный приём, что CONTACT_ACCEPTED_KIND/ACQUAINT_CANCELLED_KIND.
 export const CONTACT_REJECTED_KIND = 3006;
 
-export function buildContactRejectedRumor() {
-  return { kind: CONTACT_REJECTED_KIND, content: '', tags: [], created_at: Math.floor(Date.now() / 1000) };
+// Удаление из контактов. 3005 — отмена ещё не принятой заявки, её получатель
+// в CONTACT игнорирует. 3014 свободен (3011 файлы, 3012 чат, 3013 отписка канала).
+export const CONTACT_REMOVED_KIND = 3014;
+
+export function buildContactRemovedRumor(createdAt = Math.floor(Date.now() / 1000) + 1) {
+  return { kind: CONTACT_REMOVED_KIND, content: '', tags: [], created_at: createdAt };
+}
+
+export function buildContactRejectedRumor(createdAt = Math.floor(Date.now() / 1000)) {
+  return { kind: CONTACT_REJECTED_KIND, content: '', tags: [], created_at: createdAt };
 }
 
 // Этап 4 (MESSAGE-DELIVERY-TZ.md, вариант A) — "сигнал открой переписку":

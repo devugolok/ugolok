@@ -34,13 +34,14 @@ test("EVENTS содержит буквально алфавит SPEC §3.4 + э�
 		"seek",
 		"setRepeat",
 		"setAutoplay",
+		"setShuffle",
 	]);
 });
 
 test("open из null: сброс в full/playing, callActive=false, repeat/autoplay по умолчанию (payload их не задаёт)", () => {
 	const pl = samplePlaylist();
 	const s = transition(null, "open", { cls: "audio", position: 0 }, pl);
-	assert.deepEqual(s, { cls: "audio", position: 0, display: "full", play: "playing", callActive: false, repeat: "off", autoplay: true });
+	assert.deepEqual(s, { cls: "audio", position: 0, display: "full", play: "playing", callActive: false, repeat: "off", autoplay: true, shuffle: false });
 });
 
 test("open: payload.repeat/payload.autoplay переносятся в состояние", () => {
@@ -401,4 +402,21 @@ test("АДВЕРСАРНО: minimize для cls=other, потом toggle — о�
 	const afterMinimize = transition(s, "minimize", {}, pl);
 	const afterToggle = transition(afterMinimize, "toggle", {}, pl);
 	assert.deepEqual(afterToggle, s, "ни minimize, ни toggle не меняют state.other — идентично image");
+});
+
+test("shuffle: next и ended со случайным числом берут другой файл того же класса, конца списка нет", () => {
+	const pl = samplePlaylist();
+	const open = transition(null, "open", { cls: "audio", position: 0, shuffle: true }, pl);
+	assert.equal(open.shuffle, true);
+	for (const rand of [0, 0.3, 0.6, 0.99]) {
+		const n = transition(open, "next", { rand }, pl);
+		assert.notEqual(n.position, open.position);
+		assert.equal(pl.cls[n.position], pl.cls[open.position]);
+		const e = transition(open, "ended", { rand }, pl);
+		assert.notEqual(e.position, open.position);
+		assert.equal(e.play, "playing");
+	}
+	// без случайного числа — обычный шаг (δ детерминирована)
+	assert.equal(transition(open, "next", null, pl).position, 1);
+	assert.equal(transition(open, "setShuffle", { value: false }, pl).shuffle, false);
 });

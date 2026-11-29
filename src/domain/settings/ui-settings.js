@@ -16,7 +16,7 @@ import { UI_SETTINGS_PLAINTEXT_FIELDS } from "../../core/store/table-fields.js";
 import { detectSystemLocale } from "./locale-detection.js";
 import { DomainError } from "../errors.js";
 import { DEFAULT_CUSTOM_PALETTE } from "../../ui/theme/palette-apply.js";
-import { nudgeHueOutOfForbiddenZones } from "../../ui/theme/palette-generator.js";
+import { normalizeHomePlace } from "./home-place.js";
 
 // F-SY-03 (TECH.md) — d-tag='settings' буквально, не opaque (не privacy-чувствительно,
 // тот же принцип, что read-status/drafts этапа 26).
@@ -65,6 +65,11 @@ export const DEFAULT_SETTINGS = {
 	// READ-STATUS-AND-LAST-SEEN-TZ A4 — «Сообщать о прочтении», по умолчанию вкл.
 	// Выключена — read-курсор не уходит; delivered продолжает.
 	sendReadReceipts: true,
+	// Фоновая докачка вложений (background-download.js): "always" | "wifi" | "never".
+	mediaAutoDownload: "wifi",
+	// NAY-108 — что открывать сразу после входа. Журнал сюда не входит.
+	// Нет поля у старых настроек — чаты (normalizeHomePlace).
+	homePlace: "chat",
 };
 
 // Этап 70 — МИНИМАЛЬНАЯ таблица только для одноразовой миграции старого
@@ -97,7 +102,7 @@ function migrateAccentColorId(parsed) {
 	if (parsed.customPalette) return parsed.customPalette;
 	const legacyHue = LEGACY_ACCENT_HUES[parsed.accentColorId];
 	if (legacyHue === undefined) return null;
-	return { cNeutral: DEFAULT_CUSTOM_PALETTE.cNeutral, accentHue: nudgeHueOutOfForbiddenZones(legacyHue) };
+	return { cNeutral: DEFAULT_CUSTOM_PALETTE.cNeutral, accentHue: legacyHue };
 }
 
 // Глубокое слияние с дефолтом — старый/неполный payload (например, сохранённый до
@@ -109,6 +114,7 @@ function mergeWithDefaults(parsed) {
 		...parsed,
 		customPalette: migrateAccentColorId(parsed),
 		sendReadReceipts: parsed.sendReadReceipts !== false,
+		homePlace: normalizeHomePlace(parsed.homePlace),
 		notifications: {
 			...DEFAULT_NOTIFICATIONS,
 			...notifications,

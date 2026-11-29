@@ -17,6 +17,7 @@ import { applyOp, ROOT_ID } from "./tree.js";
 import { publishSubtreeOps, reuploadUnderShareKey } from "./share.js";
 import { loadShareMeta, getShareKey, loadGrantsIndex } from "./store.js";
 import { routeMove } from "./move-routing.js";
+import { carriedTimes } from "./node-times.js";
 
 async function currentShareKey(ownerPubkey, shareRootId, dbKey) {
 	const meta = await loadShareMeta(ownerPubkey, shareRootId, dbKey);
@@ -38,11 +39,15 @@ async function routeCreate(ctx, state, op) {
 		let out;
 		if (op.kind === "file") {
 			const node = { id: op.id, blob: op.blob, name: { value: op.name } };
-			const { blob, plaintextDigest } = await reuploadUnderShareKey(ctx.ownerPubkey, ctx.dbKey, node, keyInfo.subtreeKeyHex, { ...ctx.opts, journalTarget: op.parentId });
+			// opts.onRouteFileProgress({ name, fraction }) — «Отправляю читателям…» у владельца (files.js).
+			const { onRouteFileProgress, ...netOpts } = ctx.opts;
+			const onFileProgress = onRouteFileProgress ? (fraction) => onRouteFileProgress({ name: op.name, fraction }) : undefined;
+			onFileProgress?.(0);
+			const { blob, plaintextDigest } = await reuploadUnderShareKey(ctx.ownerPubkey, ctx.dbKey, node, keyInfo.subtreeKeyHex, { ...netOpts, journalTarget: op.parentId, onFileProgress });
 			// Поля перечислены явно: у create-операции владельца есть fileKey — он читателю НЕ уходит.
-			out = { type: "create", id: op.id, kind: "file", blob, parentId, name: op.name, origin: op.origin ?? null, label: op.label, plaintextDigest };
+			out = { type: "create", id: op.id, kind: "file", blob, parentId, name: op.name, origin: op.origin ?? null, label: op.label, plaintextDigest, ...carriedTimes(op) };
 		} else {
-			out = { type: "create", id: op.id, kind: op.kind, blob: null, parentId, name: op.name, origin: op.origin ?? null, label: op.label };
+			out = { type: "create", id: op.id, kind: op.kind, blob: null, parentId, name: op.name, origin: op.origin ?? null, label: op.label, ...carriedTimes(op) };
 		}
 		await publishSubtreeOps(ctx.ownerPrivKey, shareRootId, keyInfo.subtreeKeyHex, keyInfo.version, [out], ctx.publish);
 	}

@@ -1,0 +1,443 @@
+/* Карточка человека (user-card.jsx): одна разметка на семь мест —
+   контакты, входящие, отправленные, отклонённые, заблокированные,
+   лента «Кто здесь» и предпросмотр «как вас увидят», плюс выдача поиска.
+   Вид — сетка именованных зон; варианты --row/--panel/--contact.
+   Вынесена из экранов (шаг 6) как есть. */
+
+
+/* Строка контакта: аватар 56, имя и подпись, кнопка чата, «⋯». */
+.ucard-list,
+.ucard-list--divided {
+	display: flex;
+	flex-direction: column;
+	gap: 0;
+}
+
+/* Обёртка-контейнер. Карточка меряет СЕБЯ, а не экран, поэтому
+   container-type объявлен на родителе: self-referencing @container для
+   layout-свойств самого контейнера браузер молча игнорирует (найдено
+   живьём на .screen-head, см. комментарий у .content-section).
+   Обёртку рисует сам компонент (проп as="li"/"div") — забыть её нельзя. */
+.ucard-shell {
+	container: ucard / inline-size;
+}
+
+/* Список карточек. Разделители — забота списка, не строки. */
+.ucard-list--divided > * + * {
+	border-block-start: var(--border-width) solid var(--border);
+}
+/*  Широко:                    Узко (@container ниже):
+ *  ┌──────┬────────┬────────┐ ┌──────┬───────────────┐
+ *  │ who (аватар+  │        │ │ who (аватар+имя+био) │
+ *  │  имя+био)     │ actions│ ├──────┴───────────────┤
+ *  ├──────┼────────┤        │ │ extra                │
+ *  │      │ extra  │        │ ├──────────────────────┤
+ *  ├──────┴────────┴────────┤ │ meta                 │
+ *  │ meta                   │ ├──────────────────────┤
+ *  └────────────────────────┘ │ actions              │
+ *                             └──────────────────────┘
+ *  Первая дорожка — ширина аватара, вторая ест остаток, третья —
+ *  по содержимому действий. extra (каналы/что угодно) стоит во
+ *  второй дорожке и поэтому выровнен ровно под имя и био, без
+ *  единого повторения ширины аватара где-либо ещё. */
+.ucard {
+	/* Размер аватара — параметр карточки, не число внутри правил:
+	   меняется одной строкой на модификаторе (см. --panel/--row). */
+	--ucard-avatar: var(--space-2xl);
+
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	grid-template-areas:
+		"who  who   actions"
+		".    extra actions"
+		"meta meta  meta";
+	column-gap: var(--space-s);
+	row-gap: var(--space-xs);
+	align-items: start;
+}
+
+/* Аватар + имя + био — один прямоугольник: он же кликабельная зона,
+   когда карточка ведёт в чат. subgrid, а не своя сетка: колонка
+   аватара и колонка текста обязаны совпадать с дорожками карточки,
+   иначе список каналов (зона extra, дорожка 2) разъедется с био —
+   именно этим ломались прежние две отдельные вёрстки. */
+.ucard__who {
+	grid-area: who;
+	display: grid;
+	grid-template-columns: subgrid;
+	column-gap: var(--space-s);
+	row-gap: var(--space-3xs);
+	align-items: start;
+	/* Сброс кнопки: когда .ucard__who — <button>, он не должен ничем
+	   отличаться от <div> до наведения/фокуса. */
+	background: none;
+	border: none;
+	text-align: start;
+}
+	/* Safari < 16: дорожки задаются вручную, каналы теряют точное
+	   выравнивание под био — но карточка не рассыпается. */
+@supports not (grid-template-columns: subgrid) {
+	.ucard__who {
+		grid-template-columns: auto minmax(0, 1fr);
+	}
+}
+.ucard__who:is(button) {
+	cursor: pointer;
+}
+
+.ucard__avatar {
+	--avatar-size: var(--ucard-avatar);
+	grid-column: 1;
+	/* Аватар держит обе строки блока (имя сверху, био снизу) и не
+	   тянется вслед за длинным био — align-self: start вместо
+	   подсчёта строк в JavaScript. */
+	grid-row: 1 / -1;
+	align-self: start;
+}
+/* Заглушка — буква вместо фото. .row (раскладка) уже в JSX. */
+
+.ucard__name {
+	grid-column: 2;
+	grid-row: 1;
+	align-self: center;
+	font-weight: var(--weight-bold);
+	/* Живой фидбек пользователя — крупнее базового текста, имя должно
+	   читаться первым в карточке. */
+	font-size: var(--step-2);
+	/* Чеклист REGLAMENT.md: длинное слово без пробелов не выдавливает
+	   колонку действий — переносится внутри своей дорожки. */
+	overflow-wrap: anywhere;
+}
+/* Имя = усечённый npub (профиль ещё не подтянулся) — моноширинный. */
+.ucard__name--npub {
+	font-family: var(--font-mono);
+	font-weight: var(--weight-normal);
+}
+
+.ucard__bio {
+	grid-column: 2;
+	grid-row: 2;
+	display: block;
+	color: var(--muted);
+	font-size: var(--font-size-bio);
+	overflow-wrap: anywhere;
+	/* Био внутри кнопки всё равно должно выделяться мышью: протяжка
+	   мышью не порождает click (mousedown и mouseup в разных точках),
+	   так что выделение не конфликтует с открытием чата. */
+	user-select: text;
+}
+
+/* Зона под био: список каналов, теги — что угодно. Сама зона только
+   занимает место; вид содержимого — забота вызывающего экрана (для
+   голого <ul> есть .ucard-list выше, тот же сброс маркеров). */
+.ucard__extra {
+	grid-area: extra;
+}
+.ucard__actions {
+	grid-area: actions;
+	justify-self: end;
+}
+.ucard__meta {
+	grid-area: meta;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Состояния                                                         *
+ * ------------------------------------------------------------------ */
+.ucard__who:hover .ucard__name {
+	text-decoration: underline;
+}
+/* Обводка фокуса приходит из глобального :focus-visible (minimal.css) —
+   здесь только зазор и радиус под крупную зону. */
+.ucard__who:focus-visible {
+	outline-offset: var(--space-3xs);
+	border-radius: var(--radius-sm);
+}
+
+/* Тёплый угловой свет (VISUAL.md, "лампа") + едва заметная штриховка
+   у правого края — карточка человека перестаёт быть бетонной плитой.
+   Свет идёт из левого верхнего угла, оттуда же, где аватар. */
+.ucard--accent {
+	background-image:
+		radial-gradient(120% 100% at 0% 0%, color-mix(in oklch, var(--accent), transparent 88%), transparent 62%),
+		repeating-linear-gradient(
+			-45deg,
+			color-mix(in oklch, var(--accent-2), transparent 93%) 0 var(--border-width),
+			transparent var(--border-width) var(--space-2xs)
+		);
+	background-repeat: no-repeat;
+	background-size:
+		100% 100%,
+		var(--space-2xl) 100%;
+	background-position:
+		0 0,
+		100% 0;
+}
+@container ucard (max-width: 26rem) {
+	.ucard {
+		grid-template-columns: auto minmax(0, 1fr);
+		grid-template-areas:
+			"who     who"
+			"extra   extra"
+			"meta    meta"
+			"actions actions";
+	}
+}
+	/* Каналы больше не подпираются колонкой аватара — на узком экране
+	   отступ слева дороже, чем выравнивание. */
+@container ucard (max-width: 26rem) {
+	.ucard__extra {
+		grid-column: 1 / -1;
+	}
+}
+@container ucard (max-width: 26rem) {
+	.ucard__actions {
+		justify-self: stretch;
+	}
+}
+@container ucard (max-width: 40rem) {
+	.ucard--panel {
+		grid-template-columns: auto minmax(0, 1fr);
+		grid-template-areas:
+			"who     who"
+			"extra   extra"
+			"meta    meta"
+			"actions actions";
+	}
+}
+@container ucard (max-width: 40rem) {
+	.ucard--panel .ucard__extra {
+		grid-column: 1 / -1;
+	}
+}
+@container ucard (max-width: 40rem) {
+	.ucard--panel .ucard__actions {
+		justify-self: stretch;
+	}
+}
+@container ucard (max-width: 17rem) {
+	.ucard__who {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+@container ucard (max-width: 17rem) {
+	.ucard__avatar {
+		grid-row: 1;
+	}
+}
+@container ucard (max-width: 17rem) {
+	.ucard__name {
+		grid-column: 1;
+		grid-row: 2;
+	}
+}
+@container ucard (max-width: 17rem) {
+	.ucard__bio {
+		grid-column: 1;
+		grid-row: 3;
+	}
+}
+.ucard-list--divided > * + * {
+	border-block-start: var(--border-width) solid var(--hairline);
+}
+.ucard--row .ucard__who {
+	grid-template-columns: var(--ucard-avatar) minmax(0, 1fr);
+	align-items: center;
+	column-gap: var(--space-s);
+}
+.ucard--row .ucard__name {
+	font-size: var(--step-1);
+	font-weight: var(--weight-medium);
+	line-height: 1.25;
+}
+.ucard--row .ucard__name--npub {
+	font-size: var(--step-0);
+	font-weight: var(--weight-normal);
+}
+.ucard--row .ucard__bio {
+	font-size: var(--step--1);
+}
+.ucard__actions {
+	gap: var(--space-2xs);
+	flex-wrap: nowrap;
+}
+
+/* Действия тише сплошной заливки — они не спорят по весу с самой
+   карточкой (тот же приём, что .contact-row-actions до переезда). */
+.ucard__actions > button:where(:not(.btn)) {
+	white-space: nowrap;
+	color: var(--fg);
+	border-color: var(--hairline);
+	font-weight: var(--weight-normal);
+}
+.ucard__actions .contact-chat .icon {
+	inline-size: 1.5rem;
+	block-size: 1.5rem;
+}
+@container ucard (max-width: 26rem) {
+	.ucard--row .ucard__actions {
+		justify-self: end;
+	}
+}
+.contacts-requests .ucard__actions {
+	justify-self: stretch;
+	/* nowrap-кнопки (custom.css выше) на совсем узкой ширине могут вместе
+	   не поместиться в ряд даже на всю ширину карточки — пускай тогда
+	   переносятся в столбец (flex-basis:0 у кнопок ниже делает каждую
+	   строку шириной во всю карточку), а не вылезают за край. */
+	flex-wrap: wrap;
+}
+.contacts-requests .ucard__actions button {
+	flex: 1 1 0;
+}
+/* Превью карточки — обычная поверхность без штриховки. */
+.ucard--accent,
+.ucard--panel {
+	background-image: none;
+	background-color: var(--surface);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-lg);
+}
+.ucard--panel .ucard__name {
+	font-size: var(--step-1);
+	font-weight: var(--weight-medium);
+}
+.ucard--contact .ucard__who--rich {
+	grid-template-columns: var(--ucard-avatar) minmax(0, 1fr);
+	grid-auto-rows: auto;
+	align-items: start;
+	column-gap: var(--space-s);
+	row-gap: 0;
+}
+.ucard--contact .ucard__who--rich .ucard__avatar {
+	grid-row: 1 / span 3;
+	grid-column: 1;
+}
+.ucard--contact .ucard__who--rich .ucard__name {
+	grid-column: 2;
+	grid-row: 1;
+	align-self: start;
+}
+.ucard--contact .ucard__who--rich .ucard__bio {
+	grid-column: 2;
+	grid-row: 2;
+}
+.ucard__meta-in {
+	grid-column: 2;
+	grid-row: 3;
+	min-inline-size: 0;
+	margin-block-start: var(--space-3xs);
+}
+/* Имя-кнопка выглядит как раньше имя-текст. */
+.ucard__name--btn {
+	background: none;
+	border: 0;
+	min-block-size: 0;
+	font: inherit;
+	font-weight: var(--weight-medium);
+	text-align: start;
+	cursor: pointer;
+}
+.ucard--row .ucard__name--btn {
+	font-size: var(--step-1);
+}
+.ucard--row .ucard__name--btn.ucard__name--npub {
+	font-size: var(--step-0);
+	font-weight: var(--weight-normal);
+}
+.ucard__name--btn:hover {
+	text-decoration: underline;
+}
+@container ucard (max-width: 26rem) {
+	.ucard--contact .ucard__who--rich {
+		column-gap: var(--space-xs);
+	}
+}
+/* Подсветка всей строки при наведении на кликабельную зону — :has
+   разрешён (селектор состояния, REGLAMENT.md §3.4). */
+.ucard--row:has(.ucard__who:hover) {
+	background-color: color-mix(in oklch, var(--surface), transparent 55%);
+}
+/* Строка плотного списка ("Контакты" и четыре свёрнутых раздела):
+   аватар мельче, фона нет, разделитель рисует список. */
+.ucard--row {
+	--ucard-avatar: var(--space-xl);
+	padding-block: var(--space-s);
+	padding-inline: var(--space-2xs);
+	border-radius: var(--radius);
+	row-gap: var(--space-2xs);
+}
+
+/* Самостоятельная карточка ("Знакомства": лента и предпросмотр). */
+.ucard--panel {
+	--ucard-avatar: var(--space-2xl);
+	padding: var(--space-s);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius-lg);
+	background-color: var(--surface);
+}
+.ucard__bio mark,
+.ucard__name mark {
+	background-color: color-mix(in oklch, var(--gold) 35%, transparent);
+	color: inherit;
+	border-radius: var(--radius-sm);
+	padding-inline: 0.15em;
+	font-weight: var(--weight-bold);
+}
+.ucard[data-cursor="true"] {
+	background-color: var(--surface);
+	border-color: var(--accent);
+	border-radius: var(--radius);
+}
+.ucard--row,
+.ucard--row:has(.ucard__who:hover) {
+	--ucard-avatar: 3.5rem;
+	grid-template-columns: minmax(0, 1fr) auto;
+	grid-template-areas:
+		"who actions"
+		"extra extra"
+		"meta meta";
+	align-items: center;
+	column-gap: var(--space-s);
+	padding: var(--space-xs) 0;
+	border-radius: 0;
+	background: none;
+}
+@container ucard (max-width: 26rem) {
+	.ucard--row {
+		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-areas:
+			"who actions"
+			"extra extra"
+			"meta meta";
+	}
+}
+/* Заявки: подписи кнопок длинные — действия уходят под строку человека. */
+.contacts-requests .ucard--row,
+.inbox-row .ucard--row {
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-areas:
+		"who"
+		"actions";
+	row-gap: var(--space-2xs);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Контакты: ряд = [аватар | имя / био / группы | чат · меню]         *
+ *  Простая сетка без subgrid (старые Android WebView его не знают).   *
+ *  Аватар держит все три строки текста, кнопки стоят по центру ряда.  *
+ * ------------------------------------------------------------------ */
+.ucard--row.ucard--contact {
+	grid-template-columns: minmax(0, 1fr) auto;
+	grid-template-areas: "who actions";
+	align-items: center;
+	row-gap: 0;
+	padding-block: var(--space-xs);
+}
+@container ucard (max-width: 26rem) {
+	.ucard--row.ucard--contact {
+		--ucard-avatar: 3rem;
+		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-areas: "who actions";
+	}
+}

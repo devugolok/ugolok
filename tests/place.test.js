@@ -1,23 +1,25 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { place, DEFAULT_PLACE, goTo, openChat, openChannel, openChannelPost, openSearch, goBackOnePlace } from "../src/ui/signals/place.js";
+import { place, DEFAULT_PLACE, goTo, openChat, openChannel, openChannelPost, openSearch, goBackOnePlace, resetSessionHome, setSessionHome } from "../src/ui/signals/place.js";
 import { applyNavTarget } from "../src/ui/signals/notification-nav.js";
 
 beforeEach(() => {
 	place.value = DEFAULT_PLACE;
+	resetSessionHome();
 });
 
 // Редизайн интерфейса, этап 10.1 (CONTRACTS.md/DESIGN.md) — place как
 // единственный источник "где я нахожусь".
 
-test("DEFAULT_PLACE: kind='journal'", () => {
-	assert.deepEqual(place.value, { kind: "journal" });
+test("DEFAULT_PLACE: kind='chat' (список, без id)", () => {
+	assert.deepEqual(place.value, { kind: "chat" });
+	assert.equal(place.value.id, undefined);
 });
 
 test("goTo: полная замена, не merge — старые postId/commentId не переживают смену kind", () => {
 	place.value = { kind: "channel", id: "chan-1", postId: "p1", commentId: "c1", subTab: "posts" };
-	goTo({ kind: "journal" });
-	assert.deepEqual(place.value, { kind: "journal" });
+	goTo({ kind: "chat" });
+	assert.deepEqual(place.value, { kind: "chat" });
 });
 
 test("openChat(pubkey): kind='chat', id=pubkey", () => {
@@ -110,13 +112,19 @@ test("applyNavTarget: {screen:'channels', channelId, subTab:'moderation'} (ба�
 // goBackOnePlace — Э4.5 ТЗ-NATIVE-APPS, "шаг назад по навигации" (третий
 // уровень цепочки аппаратной кнопки «Назад» после оверлея/drawer).
 
-test("goBackOnePlace: на корне (journal) -> false, место не меняется", () => {
+test("goBackOnePlace: на корне (список чатов) -> false, место не меняется", () => {
 	assert.equal(goBackOnePlace(), false);
 	assert.deepEqual(place.value, DEFAULT_PLACE);
 });
 
-test("goBackOnePlace: верхнеуровневая вкладка (people) -> в journal", () => {
+test("goBackOnePlace: верхнеуровневая вкладка (people) -> в чаты", () => {
 	goTo({ kind: "people" });
+	assert.equal(goBackOnePlace(), true);
+	assert.deepEqual(place.value, DEFAULT_PLACE);
+});
+
+test("goBackOnePlace: журнал -> в чаты (журнал больше не корень)", () => {
+	goTo({ kind: "journal" });
 	assert.equal(goBackOnePlace(), true);
 	assert.deepEqual(place.value, DEFAULT_PLACE);
 });
@@ -141,10 +149,16 @@ test("goBackOnePlace: chat с id без backTo -> список чатов (kind:
 	assert.equal(place.value.id, undefined);
 });
 
-test("goBackOnePlace: chat без id (уже список) -> в journal (это не 'детальный' уровень)", () => {
+test("goBackOnePlace: chat без id (уже список) -> false, это корень", () => {
 	openChat(null);
-	assert.equal(goBackOnePlace(), true);
+	assert.equal(goBackOnePlace(), false);
 	assert.deepEqual(place.value, DEFAULT_PLACE);
+});
+
+test("goBackOnePlace: открытый чат (kind chat с id) не считается корнем", () => {
+	openChat("pk1");
+	assert.equal(goBackOnePlace(), true);
+	assert.deepEqual(place.value, { kind: "chat" });
 });
 
 test("goBackOnePlace: channel с id -> список каналов", () => {
@@ -153,8 +167,39 @@ test("goBackOnePlace: channel с id -> список каналов", () => {
 	assert.deepEqual(place.value, { kind: "channels" });
 });
 
-test("goBackOnePlace: channels (список, без id) -> в journal", () => {
+test("goBackOnePlace: channels (список, без id) -> в чаты", () => {
 	openChannel(null);
 	assert.equal(goBackOnePlace(), true);
 	assert.deepEqual(place.value, DEFAULT_PLACE);
+});
+
+test("goBackOnePlace: домашняя «файлы» — корень, чаты возвращают туда", () => {
+	setSessionHome("storage");
+	goTo({ kind: "storage" });
+	assert.equal(goBackOnePlace(), false);
+	assert.deepEqual(place.value, { kind: "storage" });
+	goTo({ kind: "chat" });
+	assert.equal(goBackOnePlace(), true);
+	assert.deepEqual(place.value, { kind: "storage" });
+});
+
+test("goBackOnePlace: домашняя «свои каналы» — список каналов корень, открытый канал нет", () => {
+	setSessionHome("channels");
+	goTo({ kind: "channels" });
+	assert.equal(goBackOnePlace(), false);
+	openChannel("chan-1");
+	assert.equal(goBackOnePlace(), true);
+	assert.deepEqual(place.value, { kind: "channels" });
+	goTo({ kind: "journal" });
+	assert.equal(goBackOnePlace(), true);
+	assert.deepEqual(place.value, { kind: "channels" });
+});
+
+test("goBackOnePlace: открытый чат при другой домашней сначала в список чатов", () => {
+	setSessionHome("discovery");
+	openChat("pk1");
+	assert.equal(goBackOnePlace(), true);
+	assert.deepEqual(place.value, { kind: "chat" });
+	assert.equal(goBackOnePlace(), true);
+	assert.deepEqual(place.value, { kind: "discovery" });
 });
