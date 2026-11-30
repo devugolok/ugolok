@@ -1,9 +1,8 @@
 /* NAY-107: шапка, лента, нижняя панель, колонка десктопа. */
 
-/* Шапка и лента уезжают вверх вместе с плашкой раздела.
-   Высота — измеренная --shell-open, не max-block-size и не ряд 0fr:
-   у flex-элемента минимум по содержимому больше максимума, и место
-   не отдаётся. В свёрнутом виде block-size: 0. Клип не сжимается,
+/* Шапка оболочки сжимается по высоте, без translate.
+   Сдвиг слоя на Android рисовал её поверх шапки экрана: две липкие
+   плашки разъезжались и наезжали друг на друга. Клип не сжимается,
    иначе замер записал бы ноль и шапка не вернулась бы. */
 .shell-mobile {
 	display: flex;
@@ -24,7 +23,6 @@
 	flex-direction: column;
 	flex: none;
 	min-block-size: max-content;
-	transition: transform var(--transition-speed) var(--transition-ease);
 }
 .shell-chrome--tuck {
 	flex-basis: 0;
@@ -32,8 +30,17 @@
 	border-block-end-width: 0;
 	pointer-events: none;
 }
-.shell-chrome--tuck .shell-mobile__clip {
-	transform: translateY(-100%);
+
+/* Одна полоса под статус-баром. Цвет — у той шапки, что сейчас сверху.
+   Второй отступ на самой шапке давал пустую розовую полосу. */
+.shell-safe-top {
+	flex: none;
+	block-size: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+	background-color: var(--bg);
+}
+.shell--tuck .shell-safe-top,
+.shell--nested .shell-safe-top {
+	background-color: var(--head-bg);
 }
 
 .shell-head,
@@ -45,10 +52,6 @@
 	gap: var(--space-s);
 	min-block-size: var(--tap);
 	padding: var(--space-2xs) var(--gutter);
-}
-.shell-head,
-.search-sheet {
-	padding-block-start: calc(var(--space-2xs) + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
 }
 .shell-desk-top {
 	flex: none;
@@ -153,10 +156,10 @@
 	justify-content: space-around;
 	gap: var(--space-3xs);
 	padding-block-start: var(--space-3xs);
-	/* В обычной вкладке Chrome панель браузера уже сидит над системными
-	   кнопками. Тот же env() вторым слоем оставлял пустоту под панелью.
-	   Настоящая зона — PWA и iOS (индикатор Home), см. ниже. */
-	padding-block-end: 0;
+	/* Android кладёт зону в --safe-area-inset-bottom (MainActivity).
+	   В обычной вкладке Chrome переменной нет, отступ 0: env() там
+	   вторым слоем оставлял пустоту. PWA и iOS — правила ниже. */
+	padding-block-end: var(--safe-area-inset-bottom, 0px);
 	border-block-start: var(--border-width) solid var(--hairline);
 	background-color: var(--bg);
 	z-index: var(--z-sticky);
@@ -345,18 +348,11 @@
 	padding: var(--space-m);
 }
 
-/* Мобильная оболочка: безопасная зона снизу у панели, не у всего окна.
-   Когда шапка уехала, плашка раздела получает верхний отступ сама:
-   иначе на PWA она лезет под статус-бар. */
-.shell:has(.bottom-nav) {
-	padding-block-end: 0;
+/* Открытый чат и запись прячут профиль сверху. Нижние вкладки при этом
+   остаются: их гасит .shell--no-tabs, и только у чата и записи. */
+.app-layout--nested .shell-mobile {
+	display: none;
 }
-.shell--tuck .screen-head {
-	padding-block-start: calc(var(--space-xs) + env(safe-area-inset-top, 0px));
-}
-
-/* Открытый разговор на узкой оболочке занимает весь экран. */
-.app-layout--nested .shell-mobile,
-.app-layout--nested .bottom-nav {
+.shell--no-tabs .bottom-nav {
 	display: none;
 }

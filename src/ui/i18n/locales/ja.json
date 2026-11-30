@@ -311,6 +311,8 @@
 		"navProblems": "問題と解決",
 		"problemsTitle": "この欄はまだ準備中です",
 		"problemsBody": "「問題と解決」チャンネルは後ほどここに表示されます。現在は使えません。",
+		"problemsPendingTitle": "この端末にはまだチャンネルがありません",
+		"problemsPendingBody": "「Уголок: проблемы и решения」はアクセスが届き次第、ここで開きます。それまでは「利用可能」にあります。",
 		"splitEmptyChat": "会話を選ぶ",
 		"splitEmptyChannel": "チャンネルを選ぶ",
 		"requestsBadgeAria": "届いた申請: {{count}}"
@@ -1140,6 +1142,7 @@
 		"sharedFolderDefaultName": "共有フォルダ（{{pubkey}}）",
 		"typeAll": "すべて",
 		"typeImages": "画像",
+		"typeImagesShort": "写真",
 		"typeVideo": "動画",
 		"typeAudio": "オーディオ",
 		"typeDocs": "ドキュメント",

@@ -808,14 +808,30 @@
 .section-footer {
 	border-block-start: 0;
 	background: var(--bg);
-	padding: var(--space-2xs) var(--gutter) calc(var(--space-2xs) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+	padding: var(--space-2xs) var(--gutter);
+}
+/* Чат без вкладок: поле стоит сразу над системной панелью.
+   В Chrome переменной нет, отступ 0 — env() отодвигал поле на высоту
+   спрятанной зоны. На Android зону пишет MainActivity, в PWA и на iOS — env(). */
+.shell--no-tabs .section-footer {
+	padding-block-end: calc(var(--space-2xs) + var(--safe-area-inset-bottom, 0px));
+}
+@media (display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui) {
+	.shell--no-tabs .section-footer {
+		padding-block-end: calc(var(--space-2xs) + env(safe-area-inset-bottom, 0px));
+	}
+}
+@supports (-webkit-touch-callout: none) {
+	.shell--no-tabs .section-footer {
+		padding-block-end: calc(var(--space-2xs) + env(safe-area-inset-bottom, 0px));
+	}
 }
 /* Экран-колонка (профиль): заголовок встаёт в ту же колонку, что и содержимое. */
-.content-section:has(.profile-page) > .screen-head {
+.content-section:has(.profile-page) > .screen-head-stack > .screen-head {
 	padding-inline: max(var(--gutter), calc((100cqi - 40rem) / 2));
 }
 @media (max-width: 63.99em) {
-	.content-section:has(.profile-page) > .screen-head:not(.screen-head--nested) {
+	.content-section:has(.profile-page) > .screen-head-stack > .screen-head:not(.screen-head--nested) {
 		padding-inline-start: max(calc(var(--space-xs) + var(--tap) + var(--space-2xs)), calc((100cqi - 40rem) / 2));
 	}
 }

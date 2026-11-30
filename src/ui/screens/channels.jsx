@@ -328,7 +328,7 @@ function ChannelsList() {
 			title={t("nav.channels")}
 			actions={
 				!showCreateForm && (
-					<button class="btn btn--primary" type="button" onClick={() => setShowCreateForm(true)}>
+					<button class="btn btn--primary screen-cta" type="button" onClick={() => setShowCreateForm(true)}>
 						<IconPlus /> {t("channels.createChannelButton")}
 					</button>
 				)

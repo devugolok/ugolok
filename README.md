@@ -34,7 +34,7 @@
 
 ## Свой сервер
 
-- **VPS (Ubuntu/Debian, amd64):** из чекаута репозитория — `./agent/install.sh`. Ставит Docker и Go, собирает relay, Blossom и агент управления, запускает всё через systemd. Спросит домены и внешний IP (или возьмёт из переменных `RELAY_DOMAIN`, `BLOSSOM_DOMAIN`, `TURN_EXTERNAL_IP`).
+- **VPS (Ubuntu/Debian, amd64):** из чекаута репозитория — `./agent/install.sh`. Ставит Docker и Go, собирает relay, Blossom и агент управления, запускает всё через systemd. Спросит домены, внешний IP и публичный ключ того, кто ставит остров (или возьмёт из переменных `RELAY_DOMAIN`, `BLOSSOM_DOMAIN`, `TURN_EXTERNAL_IP`, `ADMIN_PUBKEY`).
 - **Локальная сеть (macOS/Linux):** [`docs/self-hosting.md`](docs/self-hosting.md) — relay и хранилище на машине в вашей сети, 15–20 минут.
 - Настройка клиента под свой инстанс: [`docs/config.md`](docs/config.md).
 

@@ -31,6 +31,7 @@ import { startDiscoveryMaintenance } from "./routes/discovery.js";
 import { refreshLiveContactListSubscription, refreshOutgoingPeerListSubscription } from "./routes/profiles.js";
 import { retryBufferedGroupMessages, sweepBufferedGroupMessages, refreshGroupMessageSubscription } from "./routes/chat.js";
 import { refreshChannelGrantSubscription, refreshChannelContentSubscription } from "./routes/channels.js";
+import { maintainProblemsChannel } from "./routes/problems-channel.js";
 import { startGiftWrapSubscription } from "./routes/giftwrap.js";
 import { OUTBOX_DRAIN_INTERVAL_MS, getPublisher, setPublisher, setOwnRelayUrls, startOutboxDrainTimer, publish } from "./outbox-bridge.js";
 import { fetchOwnKeyPackageAnnounces } from "./queries.js";
@@ -541,6 +542,11 @@ export async function connect(pubkeyHex, privKey, dbKey, hooks) {
 	} else {
 		logSync(t("syncLog.channelsNoChanges"));
 	}
+	// NAY-109 — канал острова. Не ждём окончания рассылки: вход не должен
+	// стоять, пока реле отдаёт профили. Обрыв сеанса обрывает и эту работу.
+	maintainProblemsChannel(pubkeyHex, privKey, dbKey, epoch, publish).catch((err) => {
+		console.warn("problems channel: не удалось подготовить канал", err?.message ?? err);
+	});
 
 	logSync(t("syncLog.files"));
 	// Этап 53 И6, задача 6.7 — доли: восстанавливает activeMounts ИЗ ХРАНИЛИЩА

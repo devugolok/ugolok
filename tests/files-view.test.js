@@ -121,4 +121,10 @@ test("MediaSlices в режиме onOpen по-прежнему зовёт onOpen
 	);
 	assert.match(src, /onClick=\{\(\) => onOpen\(cls\)\}/);
 	assert.match(src, /export default function MediaSlices/);
+	assert.match(src, /const \{ ref: menuRef, handleMenuClick \} = useDetailsMenu\(\)/);
+	assert.match(src, /ref=\{menuRef\}/);
+	assert.match(src, /onClick=\{handleMenuClick\}/);
+	const files = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../src/ui/screens/files/index.jsx"), "utf8");
+	assert.match(files, /<MediaSlices fit /);
+	assert.match(files, /class="screen-tools__scroll"/);
 });

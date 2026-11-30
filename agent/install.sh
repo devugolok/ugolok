@@ -16,15 +16,63 @@
 #   ./agent/install.sh
 # Переменные окружения (все опциональны — интерактивный ввод, если не заданы):
 #   RELAY_DOMAIN, BLOSSOM_DOMAIN, TURN_EXTERNAL_IP, HOST (адрес агента,
-#   по умолчанию = TURN_EXTERNAL_IP), AGENT_PORT (по умолчанию 8443)
+#   по умолчанию = TURN_EXTERNAL_IP), AGENT_PORT (по умолчанию 8443),
+#   ADMIN_PUBKEY (публичный ключ того, кто ставит остров, 64 hex),
+#   INSTANCE_CONFIG (куда записать adminPubkey; по умолчанию state/instance-config.json)
 set -euo pipefail
+
+log() { echo "[install.sh] $*"; }
+die() { echo "[install.sh] ОШИБКА: $*" >&2; exit 1; }
+
+# NAY-109. Только публичный ключ. Пустая строка — ключ ещё не задан.
+normalize_admin_pubkey() {
+	local hex
+	hex="$(printf '%s' "$1" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+	if [ -z "$hex" ]; then
+		printf '%s' ""
+		return 0
+	fi
+	if printf '%s' "$hex" | grep -Eq '^[0-9a-f]{64}$'; then
+		printf '%s' "$hex"
+		return 0
+	fi
+	return 1
+}
+
+# Поле adminPubkey в JSON-конфиге инстанса. Остальные поля не трогает.
+# Файл новый — пишем только это поле. Каталог state/ в git не входит.
+write_admin_pubkey() {
+	local file="$1" pubkey="$2"
+	mkdir -p "$(dirname "$file")"
+	if [ ! -f "$file" ]; then
+		printf '{\n  "adminPubkey": "%s"\n}\n' "$pubkey" > "$file"
+		chmod 644 "$file"
+		return 0
+	fi
+	python3 - "$file" "$pubkey" << 'PY'
+import json, sys
+path, pubkey = sys.argv[1], sys.argv[2]
+with open(path, encoding="utf-8") as fh:
+    data = json.load(fh)
+if not isinstance(data, dict):
+    raise SystemExit("конфиг инстанса — не объект JSON")
+data["adminPubkey"] = pubkey
+with open(path, "w", encoding="utf-8") as fh:
+    json.dump(data, fh, ensure_ascii=False, indent=2)
+    fh.write("\n")
+PY
+	chmod 644 "$file"
+}
+
+# Тест подключает функции, не запуская установку: UGOLK_INSTALL_LIB=1 source agent/install.sh
+if [ "${UGOLK_INSTALL_LIB:-}" = "1" ]; then
+	return 0
+fi
+
 cd "$(dirname "${BASH_SOURCE[0]}")"
 AGENT_DIR="$(pwd)"
 COMPOSE_DIR="$AGENT_DIR/compose"
 GO_VERSION="1.26.5"
-
-log() { echo "[install.sh] $*"; }
-die() { echo "[install.sh] ОШИБКА: $*" >&2; exit 1; }
 
 # --- 1. Проверка ОС ---
 if ! command -v apt-get >/dev/null 2>&1; then
@@ -41,7 +89,7 @@ fi
 # чем что-либо ещё проверяет; минимальные cloud-init образы не всегда несут
 # оба пакета из коробки.
 apt-get update -qq
-apt-get install -y -qq curl git ca-certificates >/dev/null
+apt-get install -y -qq curl git ca-certificates python3 >/dev/null
 
 # --- 2. Docker ---
 if ! docker compose version >/dev/null 2>&1; then
@@ -109,6 +157,22 @@ fi
 [ -n "$TURN_EXTERNAL_IP" ] || die "TURN_EXTERNAL_IP обязателен (публичный IP этого VPS)."
 HOST="${HOST:-$TURN_EXTERNAL_IP}"
 
+# NAY-109. Pubkey того, кто ставит остров. Приватный ключ не спрашиваем и не пишем.
+# Повторный запуск без ADMIN_PUBKEY оставляет уже записанный ключ.
+INSTANCE_CONFIG="${INSTANCE_CONFIG:-$AGENT_DIR/state/instance-config.json}"
+if [ -z "${ADMIN_PUBKEY:-}" ] && [ -f "$INSTANCE_CONFIG" ]; then
+	ADMIN_PUBKEY="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); print(d.get("adminPubkey") or "") if isinstance(d, dict) else ""' "$INSTANCE_CONFIG" 2>/dev/null || true)"
+fi
+if [ -z "${ADMIN_PUBKEY:-}" ] && [ -t 0 ]; then
+	read -rp "Pubkey того, кто ставит остров (64 hex, публичный ключ; пусто — задать позже): " ADMIN_PUBKEY || true
+fi
+if ! ADMIN_PUBKEY="$(normalize_admin_pubkey "${ADMIN_PUBKEY:-}")"; then
+	die "ADMIN_PUBKEY должен быть публичным ключом: 64 hex-символа. Приватный ключ вводить нельзя."
+fi
+if [ -n "$ADMIN_PUBKEY" ]; then
+	write_admin_pubkey "$INSTANCE_CONFIG" "$ADMIN_PUBKEY"
+fi
+
 # --- 7. systemd unit ---
 log "Настраиваю systemd-сервис..."
 cat > /etc/systemd/system/ugolok-agent.service << EOF
@@ -153,3 +217,8 @@ else
 fi
 
 log "Готово. Статус: systemctl status ugolok-agent"
+if [ -n "${ADMIN_PUBKEY:-}" ]; then
+	log "Канал «Уголок: проблемы и решения» появится, когда этот человек войдёт в приложение. Pubkey записан в конфиг инстанса (${INSTANCE_CONFIG}). Приватный ключ на сервер не записывался."
+else
+	log "Pubkey администратора не задан. Канал «Уголок: проблемы и решения» не появится, пока в конфиге инстанса нет adminPubkey."
+fi

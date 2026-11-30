@@ -137,6 +137,11 @@ export function validateRuntimeConfig(raw) {
 	// AUDIT-EGOROD: явное разрешение слать события на inbox-relay ПОЛУЧАТЕЛЯ (чужие
 	// серверы). По умолчанию выключено — см. dm-relay-list.js::selectInboxRelays.
 	if (raw.allowForeignInboxRelays === true) out.allowForeignInboxRelays = true;
+	// NAY-109 — pubkey того, кто поставил Уголок на этот VPS. Пусто или не 64-hex:
+	// канал «Проблемы и решения» не создаётся. Не секрет (это публичный ключ).
+	if (typeof raw.adminPubkey === "string" && /^[0-9a-f]{64}$/i.test(raw.adminPubkey.trim())) {
+		out.adminPubkey = raw.adminPubkey.trim().toLowerCase();
+	}
 	return out;
 }
 

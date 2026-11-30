@@ -311,6 +311,8 @@
 		"navProblems": "Проблемы и решения",
 		"problemsTitle": "Раздел ещё готовится",
 		"problemsBody": "Канал «Проблемы и решения» появится здесь позже. Пока им нельзя пользоваться.",
+		"problemsPendingTitle": "Канал ещё не на этом устройстве",
+		"problemsPendingBody": "«Уголок: проблемы и решения» откроется здесь, когда дойдёт доступ. Пока его можно найти в «Доступные».",
 		"splitEmptyChat": "Выберите переписку",
 		"splitEmptyChannel": "Выберите канал",
 		"requestsBadgeAria": "Входящие заявки: {{count}}"
@@ -1140,6 +1142,7 @@
 		"sharedFolderDefaultName": "Общая папка ({{pubkey}})",
 		"typeAll": "Всё",
 		"typeImages": "Изображения",
+		"typeImagesShort": "Фото",
 		"typeVideo": "Видео",
 		"typeAudio": "Аудио",
 		"typeDocs": "Документы",

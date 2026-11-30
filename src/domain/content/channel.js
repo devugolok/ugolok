@@ -27,8 +27,14 @@ async function requirePublishOk(publish, event) {
 	}
 }
 
-export async function createChannel(ownerPubkey, ownerPrivKey, dbKey, { name, description, rules, avatarDescriptor, allowChatAttachments = true }, groupIds, publish) {
-	const channelId = crypto.randomUUID();
+export async function createChannel(ownerPubkey, ownerPrivKey, dbKey, { name, description, rules, avatarDescriptor, allowChatAttachments = true }, groupIds, publish, options = {}) {
+	// Явный id — только для канала, который все клиенты острова должны узнать
+	// без предварительной рассылки (NAY-109). Обычное создание по-прежнему
+	// берёт случайный UUID.
+	const channelId = options.channelId ?? crypto.randomUUID();
+	if (typeof channelId !== "string" || channelId.length < 8 || channelId.length > 80) {
+		throw new Error("createChannel: channelId некорректен");
+	}
 	const channelKeyHex = bytesToHex(generateChannelKey());
 	const channelTopicHex = bytesToHex(generateChannelTopic());
 	const version = 1;

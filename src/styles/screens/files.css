@@ -58,8 +58,11 @@
 /* --weight-medium, --hairline, --gutter, --tap — в minimal.css, @layer tokens. */
 
 .shell {
-	padding-block-start: var(--safe-area-inset-top, env(safe-area-inset-top));
-	padding-block-end: var(--safe-area-inset-bottom, env(safe-area-inset-bottom));
+	/* Верхняя зона — .shell-safe-top, не padding: padding рисовал пустую
+	   полосу цветом страницы над розовой шапкой.
+	   Снизу в обычной вкладке Chrome env() оставлял пустоту: браузер и так
+	   стоит над системными кнопками. Зону даёт переменная Android или PWA/iOS. */
+	padding-block-end: var(--safe-area-inset-bottom, 0px);
 	/* Манифест Android — adjustNothing, окно/WebView никогда не резайзится
 	   нативно (ресайз с открытой IME ломает курсор — Chromium-баг
 	   issues.chromium.org/issues/457682720), поэтому этот calc() —
@@ -73,8 +76,20 @@
 /* Нижняя панель уже стоит у края видимой области. Этот padding на .shell
    (слой screens, он побеждает components) добавлял env(safe-area-inset-bottom)
    ещё раз под панелью — во вкладке Chrome под ней оставалась пустота.
-   Сама панель возвращает зону в PWA и на iOS. */
-.shell:has(.bottom-nav) {
+   Сама панель возвращает зону в PWA и на iOS. Ноль для вкладок и чата
+   стоит после: иначе правило .shell той же силы снова включает env(). */
+@media (display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui) {
+	.shell {
+		padding-block-end: env(safe-area-inset-bottom, 0px);
+	}
+}
+@supports (-webkit-touch-callout: none) {
+	.shell {
+		padding-block-end: env(safe-area-inset-bottom, 0px);
+	}
+}
+.shell--tabs,
+.shell--no-tabs:has(.section-footer) {
 	padding-block-end: 0;
 }
 /* Действия «Файлов» на узком экране — голые иконки акцентом, как «⋯» на макете. */
@@ -123,6 +138,16 @@
 .files-shell > .mode-bar:first-child {
 	margin-block-start: var(--space-2xs);
 }
+/* Полоса типов: одна строка. Хвост измеряется и уходит в «Ещё». */
+.screen-tools .media-slices--fit {
+	display: flex;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: var(--gap, var(--space-2xs));
+	inline-size: max-content;
+	max-inline-size: 100%;
+	min-inline-size: 0;
+}
 
 /* Вложения «списком» (лента канала/чата): не в натуральном размере, а в аккуратных рамках. */
 .storage-table tr {
@@ -162,6 +187,16 @@
 	background-color: var(--head-strip-bg);
 	border-block-end: var(--border-width) solid var(--head-edge);
 	box-shadow: var(--head-shadow);
+}
+/* На телефоне липкая полоса внутри ленты вставала поверх шапки экрана
+   (тот же слой, что и стики-шапка, top: 0). Чипы остаются в потоке. */
+@media (max-width: 63.99em), (min-width: 64em) and (max-width: 79.99em) and (orientation: portrait) {
+	.attachment-slices-bar {
+		position: static;
+		inset-block-start: auto;
+		margin-inline: 0;
+		box-shadow: none;
+	}
 }
 
 /* «Отправить» файл: карточка не выше экрана, списки крутятся, кнопки стоят внизу. */

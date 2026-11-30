@@ -209,6 +209,63 @@
 	padding-block-start: var(--space-3xs);
 }
 
+/* Шапка и полоса под ней — один липкий блок. По отдельности на Android
+   они залипали в одну точку и наезжали друг на друга. */
+.screen-head-stack {
+	position: sticky;
+	inset-block-start: 0;
+	z-index: var(--z-sticky);
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	background-color: var(--head-bg);
+}
+
+/* Вторая полоса: чипы слева, равные иконки справа.
+   Что не влезло — в «Ещё», не во вторую строку и не в прокрутку. */
+.screen-tools {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2xs);
+	inline-size: 100%;
+	min-inline-size: 0;
+	padding-inline: var(--gutter);
+}
+.screen-tools .tabs {
+	flex: 1 1 auto;
+	min-inline-size: 0;
+	align-self: stretch;
+	padding-inline: 0;
+}
+.screen-tools__scroll {
+	flex: 1 1 auto;
+	min-inline-size: 0;
+	overflow: hidden;
+}
+.screen-tools .media-slices {
+	flex-wrap: nowrap;
+}
+.screen-tools__icons {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: var(--space-3xs);
+}
+.screen-tools__icons > .icon-btn {
+	position: relative;
+	inline-size: var(--tap);
+	block-size: var(--tap);
+}
+.screen-tools__badge {
+	position: absolute;
+	inset-block-start: var(--space-3xs);
+	inset-inline-end: var(--space-3xs);
+}
+.screen-cta {
+	flex: none;
+	white-space: nowrap;
+}
+
 /* Полоса под шапкой: вкладки разделов или срезы ленты. Плотнее шапки,
    с тенью над лентой; ширина полосы — контейнер для порогов срезов
    (рядом панель меню, доступная ширина — не ширина окна).
@@ -226,4 +283,64 @@
 }
 .screen-strip--tabs {
 	padding: 0;
+}
+
+/* Мобильная оболочка: строка 3.5rem, полоса 3.25rem, кнопка со словом
+   около 2.25rem и без тени карточки. Широкая вёрстка остаётся 4.5rem.
+   Блок стоит после базовой полосы: иначе её padding перебивает высоту. */
+@media (max-width: 63.99em), (min-width: 64em) and (max-width: 79.99em) and (orientation: portrait) {
+	.screen-head:not(:has(.screen-head__extra)) {
+		min-block-size: 3.5rem;
+		block-size: 3.5rem;
+		padding-block: 0;
+		overflow: clip;
+	}
+	.screen-head__title {
+		font-size: var(--step-1);
+	}
+	.screen-head__label {
+		inset-block-start: 0;
+	}
+	.screen-head__sub {
+		font-size: var(--step--2);
+		line-height: 1.15;
+	}
+	.screen-strip {
+		display: flex;
+		align-items: center;
+		min-block-size: 3.25rem;
+		block-size: 3.25rem;
+		padding-block: 0;
+		overflow: clip;
+	}
+	.screen-strip:has(.screen-tools) {
+		align-items: stretch;
+		padding-inline: 0;
+	}
+	.screen-tools .tab {
+		min-block-size: 0;
+	}
+	.screen-cta.btn {
+		min-block-size: 2.25rem;
+		block-size: 2.25rem;
+		inline-size: auto;
+		padding-inline: var(--space-s);
+		border-radius: var(--radius-pill);
+		border-end-start-radius: var(--radius-pill);
+		box-shadow: none;
+		background-image: none;
+		font-size: var(--step--1);
+		font-weight: var(--weight-semibold);
+	}
+	.screen-cta .btn-label {
+		display: inline;
+	}
+	.screen-strip .shell-reel {
+		flex: 1 1 auto;
+		min-inline-size: 0;
+		padding: 0;
+	}
+	.screen-strip .shell-reel__item {
+		min-block-size: 2.25rem;
+	}
 }

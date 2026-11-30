@@ -36,6 +36,14 @@ export function isListPlace(p) {
 	return !isNestedConversation(p);
 }
 
+// Нижние вкладки остаются на списках и внутри канала.
+// В личном чате и на странице записи их нет: там композер или только safe-area.
+export function hidesBottomNav(p) {
+	if (p?.kind === "chat" && !!p.id) return true;
+	if (p?.kind === "channel" && !!p.postId && p.subTab !== "chat") return true;
+	return false;
+}
+
 export function keyboardInsetPx() {
 	if (typeof document === "undefined") return 0;
 	const raw = getComputedStyle(document.documentElement).getPropertyValue("--keyboard-inset");

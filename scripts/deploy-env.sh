@@ -165,6 +165,24 @@ fi
 # первым приоритетом — если он задан, git внутри контейнера не вызывается вовсе.
 BUILD_HASH="$(git -C "$ROOT" rev-parse --short HEAD)"
 
+# Публичный ключ администратора острова — с хоста или из env, в git не кладём.
+# Файл: 64 hex без префикса npub. Один и тот же на test и prod.
+if [[ -z "${BUILD_ADMIN_PUBKEY:-}" ]]; then
+	ADMIN_PUBKEY_FILE="${UGOLK_ADMIN_PUBKEY_FILE:-/opt/ugolok/secrets/admin-pubkey}"
+	if [[ -f "$ADMIN_PUBKEY_FILE" ]]; then
+		BUILD_ADMIN_PUBKEY="$(tr -d '[:space:]' < "$ADMIN_PUBKEY_FILE")"
+	fi
+fi
+if [[ -n "${BUILD_ADMIN_PUBKEY:-}" && ! "$BUILD_ADMIN_PUBKEY" =~ ^[0-9a-fA-F]{64}$ ]]; then
+	echo "deploy-env: BUILD_ADMIN_PUBKEY не 64 hex — в сборку не передаю" >&2
+	BUILD_ADMIN_PUBKEY=""
+fi
+if [[ -n "${BUILD_ADMIN_PUBKEY:-}" ]]; then
+	echo "deploy-env: BUILD_ADMIN_PUBKEY задан (64 hex)"
+else
+	echo "deploy-env: BUILD_ADMIN_PUBKEY пуст — канал проблем не создастся"
+fi
+
 # Сборка от uid runner-а: иначе dist/ принадлежит root и запись config.json падает.
 # --memory/--memory-swap: сборка падает по OOM внутри контейнера, а не роняет
 # Caddy/relay на хосте (4 ГБ RAM по факту, см. docs/environments.md "Осознанное
@@ -185,6 +203,7 @@ docker run --rm \
 	-e UGOLK_INSTANCE="$ENV" \
 	-e CONFIG_SIGNED="${CONFIG_SIGNED:-optional}" \
 	-e BUILD_HASH="$BUILD_HASH" \
+	-e BUILD_ADMIN_PUBKEY="${BUILD_ADMIN_PUBKEY:-}" \
 	node:22-bookworm \
 	bash -lc 'set -euo pipefail
 export BUILD_DEFAULT_ICE_SERVERS="$(cat /ice.json)"

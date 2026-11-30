@@ -555,67 +555,69 @@ export default function Files() {
 					: path[path.length - 1]?.name || t("nav.files")
 			}
 			actions={
-				<>
-					{view === "own" && (
-						<>
-							<button type="button" class="btn btn--primary bar" style={{ "--gap": "var(--space-2xs)", "--align": "center" }} onClick={triggerFileUpload} disabled={!!uploadFiles} aria-label={t("files.uploadFileButton")} title={t("files.uploadFileButton")}>
-								<IconUpload aria-hidden="true" /> <span class="btn-label">{t("files.uploadFileButton")}</span>
-							</button>
-							<button type="button" class="btn btn--secondary bar" style={{ "--gap": "var(--space-2xs)", "--align": "center" }} onClick={() => setNewFolderOpen((v) => !v)} aria-label={t("files.newFolderButton")} title={t("files.newFolderButton")}>
-								<IconFolderPlus aria-hidden="true" /> <span class="btn-label">{t("files.newFolderButton")}</span>
-							</button>
-							<input
-								ref={fileInputRef}
-								type="file"
-								multiple
-								onChange={handleFilesSelected}
-								style={{ display: "none" }}
-								aria-label={t("files.selectFilesAria")}
-							/>
-						</>
-					)}
-					{view === "own" && (
-						<button
-							type="button"
-							class="btn btn--secondary bar"
-							style={{ "--gap": "var(--space-2xs)", "--align": "center" }}
-							aria-label={unseenShared > 0 ? `${t("files.sharedHubButton")} · ${tPlural("files.sharedNewCount", unseenShared)}` : t("files.sharedHubButton")}
-							title={t("files.sharedHubButton")}
-							onClick={() => {
-								setOpenMountId(null);
-								setView("shared");
-							}}
-						>
-							<IconPeople aria-hidden="true" /> <span class="btn-label">{t("files.sharedHubButton")}</span>
-							{unseenShared > 0 ? <span class="badge">{unseenShared}</span> : null}
+				view === "own" ? (
+					<>
+						<button type="button" class="btn btn--primary screen-cta" onClick={triggerFileUpload} disabled={!!uploadFiles} aria-label={t("files.uploadFileButton")} title={t("files.uploadFileButton")}>
+							<IconUpload aria-hidden="true" /> <span class="btn-label">{t("files.uploadFileButton")}</span>
 						</button>
-					)}
-					{view === "own" && !inTrash && (
-						<button type="button" class="icon-btn" onClick={() => openFolder(TRASH_ID)} aria-label={t("files.trashButton")} title={t("files.trashButton")}>
-							<IconTrash />
-						</button>
-					)}
-					{view === "own" && clipboardHasContent.value && !inTrash && (
-						<button
-							type="button"
-							class="btn btn--secondary bar"
-							style={{ "--gap": "var(--space-2xs)", "--align": "center" }}
-							onClick={() => pasteHere()}
-						>
-							{t("files.pasteButton", { count: clipboard.value.selection.length })}
-						</button>
-					)}
-					{view === "own" && canUndo.value && (
-						<button type="button" class="icon-btn" onClick={undo} aria-label={t("common.undo")} title={t("common.undo")}>
-							<IconRestore />
-						</button>
-					)}
-				</>
+						<input
+							ref={fileInputRef}
+							type="file"
+							multiple
+							onChange={handleFilesSelected}
+							style={{ display: "none" }}
+							aria-label={t("files.selectFilesAria")}
+						/>
+					</>
+				) : undefined
 			}
 			tabs={view === "shared" && openMountId === null ? <SharedTabs tab={sharedTab} onTab={setSharedTab} tabsId={sharedTabsId} /> : undefined}
 			slices={
 				view === "own" ? (
-					<MediaSlices counts={typeCounts} active={typeFilter} onSelect={setTypeFilter} />
+					<div class="screen-tools">
+						<div class="screen-tools__scroll">
+							<MediaSlices fit counts={typeCounts} active={typeFilter} onSelect={setTypeFilter} />
+						</div>
+						<div class="screen-tools__icons">
+							<button type="button" class="icon-btn" onClick={() => setNewFolderOpen((v) => !v)} aria-label={t("files.newFolderButton")} title={t("files.newFolderButton")} aria-expanded={newFolderOpen}>
+								<IconFolderPlus aria-hidden="true" />
+							</button>
+							<button
+								type="button"
+								class="icon-btn"
+								aria-label={unseenShared > 0 ? `${t("files.sharedHubButton")} · ${tPlural("files.sharedNewCount", unseenShared)}` : t("files.sharedHubButton")}
+								title={t("files.sharedHubButton")}
+								onClick={() => {
+									setOpenMountId(null);
+									setView("shared");
+								}}
+							>
+								<IconPeople aria-hidden="true" />
+								{unseenShared > 0 ? <span class="badge screen-tools__badge">{unseenShared}</span> : null}
+							</button>
+							{!inTrash && (
+								<button type="button" class="icon-btn" onClick={() => openFolder(TRASH_ID)} aria-label={t("files.trashButton")} title={t("files.trashButton")}>
+									<IconTrash />
+								</button>
+							)}
+							{clipboardHasContent.value && !inTrash && (
+								<button
+									type="button"
+									class="icon-btn"
+									onClick={() => pasteHere()}
+									aria-label={t("files.pasteButton", { count: clipboard.value.selection.length })}
+									title={t("files.pasteButton", { count: clipboard.value.selection.length })}
+								>
+									<IconCopy />
+								</button>
+							)}
+							{canUndo.value && (
+								<button type="button" class="icon-btn" onClick={undo} aria-label={t("common.undo")} title={t("common.undo")}>
+									<IconRestore />
+								</button>
+							)}
+						</div>
+					</div>
 				) : null
 			}
 		>

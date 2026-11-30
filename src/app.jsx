@@ -48,7 +48,8 @@ import { DesktopNav, DesktopTopbar, MobileChrome, BottomNav, useSubscribedChanne
 import { acquireServiceHealth } from "./ui/signals/service-health.js";
 import RoomsOverlay from "./ui/components/rooms-overlay.jsx";
 import { roomsScreenActive, roomsMinimized } from "./ui/signals/rooms.js";
-import { desktopShell, startShellLayoutWatch, isListPlace, isNestedConversation, nextChromeHidden, keyboardInsetPx, prefersReducedMotion } from "./ui/signals/shell-layout.js";
+import { desktopShell, startShellLayoutWatch, isListPlace, isNestedConversation, hidesBottomNav, nextChromeHidden, keyboardInsetPx, prefersReducedMotion } from "./ui/signals/shell-layout.js";
+import { accountMenuRequest } from "./ui/signals/account-menu.js";
 import Problems from "./ui/screens/problems.jsx";
 import Subscriptions from "./ui/screens/subscriptions.jsx";
 import "./ui/signals/uploads.js";
@@ -274,10 +275,19 @@ function MainShell() {
 	const subscribed = useSubscribedChannels();
 	const mainRef = useRef(null);
 	const scrollYRef = useRef(0);
+	const chromeLockRef = useRef(0);
 
 	useEffect(() => startShellLayoutWatch(), []);
 
 	useEffect(() => place.subscribe(() => setMenuOpen(false)), []);
+
+	useEffect(
+		() =>
+			accountMenuRequest.subscribe((n) => {
+				if (n > 0) setMenuOpen(true);
+			}),
+		[],
+	);
 
 	useEffect(() => {
 		const root = mainRef.current;
@@ -288,23 +298,32 @@ function MainShell() {
 			const y = el.scrollTop;
 			const deltaY = y - scrollYRef.current;
 			scrollYRef.current = y;
-			setChromeHidden((hidden) =>
-				nextChromeHidden({
+			// Сжатие шапки меняет высоту ленты и само шлёт scroll.
+			// Без паузы жест и ответный сдвиг крутят шапку туда-сюда — на контактах это мигание.
+			if (performance.now() < chromeLockRef.current) return;
+			setChromeHidden((hidden) => {
+				const next = nextChromeHidden({
 					hidden,
 					reducedMotion: prefersReducedMotion(),
 					keyboardOpen: keyboardInsetPx() > 40,
 					listView: isListPlace(place.value),
 					scrollTop: y,
 					deltaY,
-				}),
-			);
+				});
+				if (next !== hidden) chromeLockRef.current = performance.now() + 400;
+				return next;
+			});
 		}
 		root.addEventListener("scroll", onScroll, true);
 		return () => root.removeEventListener("scroll", onScroll, true);
 	}, []);
 
+	const noTabs = !desktopShell.value && hidesBottomNav(place.value);
+	const showTabs = !desktopShell.value && !hidesBottomNav(place.value);
+	const nested = isNestedConversation(place.value);
 	return (
-		<div class={`shell stack${chromeHidden && !desktopShell.value ? " shell--tuck" : ""}`}>
+		<div class={`shell stack${chromeHidden && !desktopShell.value ? " shell--tuck" : ""}${noTabs ? " shell--no-tabs" : ""}${showTabs ? " shell--tabs" : ""}${nested ? " shell--nested" : ""}`}>
+			<div class="shell-safe-top" aria-hidden="true" />
 			<ToastHost />
 			<UpdateBanner />
 			<DiagTraceBadge />
@@ -333,7 +352,6 @@ function MainShell() {
 			) : (
 				<MobileChrome
 					unreadJournalCount={unreadJournalCount}
-					subscribed={subscribed}
 					chromeHidden={chromeHidden}
 					searchOpen={searchOpen}
 					setSearchOpen={setSearchOpen}

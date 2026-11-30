@@ -311,6 +311,8 @@
 		"navProblems": "Problemas y soluciones",
 		"problemsTitle": "Esta sección aún se está preparando",
 		"problemsBody": "El canal Problemas y soluciones aparecerá aquí más adelante. Todavía no se puede usar.",
+		"problemsPendingTitle": "El canal aún no está en este dispositivo",
+		"problemsPendingBody": "«Уголок: проблемы и решения» se abrirá aquí cuando llegue el acceso. Mientras tanto, búscalo en Disponibles.",
 		"splitEmptyChat": "Elige una conversación",
 		"splitEmptyChannel": "Elige un canal",
 		"requestsBadgeAria": "Solicitudes entrantes: {{count}}"
@@ -1140,6 +1142,7 @@
 		"sharedFolderDefaultName": "Carpeta compartida ({{pubkey}})",
 		"typeAll": "Todo",
 		"typeImages": "Imágenes",
+		"typeImagesShort": "Fotos",
 		"typeVideo": "Vídeo",
 		"typeAudio": "Audio",
 		"typeDocs": "Documentos",

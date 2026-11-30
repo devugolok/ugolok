@@ -311,6 +311,8 @@
 		"navProblems": "Problemen en oplossingen",
 		"problemsTitle": "Dit onderdeel wordt nog voorbereid",
 		"problemsBody": "Het kanaal Problemen en oplossingen verschijnt hier later. Het is nog niet beschikbaar.",
+		"problemsPendingTitle": "Het kanaal staat nog niet op dit apparaat",
+		"problemsPendingBody": "„Уголок: проблемы и решения” opent hier zodra de toegang binnen is. Tot die tijd staat het onder Beschikbaar.",
 		"splitEmptyChat": "Kies een gesprek",
 		"splitEmptyChannel": "Kies een kanaal",
 		"requestsBadgeAria": "Binnenkomende verzoeken: {{count}}"
@@ -1140,6 +1142,7 @@
 		"sharedFolderDefaultName": "Gedeelde map ({{pubkey}})",
 		"typeAll": "Alles",
 		"typeImages": "Afbeeldingen",
+		"typeImagesShort": "Foto's",
 		"typeVideo": "Video",
 		"typeAudio": "Audio",
 		"typeDocs": "Documenten",

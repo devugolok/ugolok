@@ -2,7 +2,7 @@ import { useState, useEffect, useId, useLayoutEffect, useRef } from "preact/hook
 import CountBadge from "./count-badge.jsx";
 import Avatar from "./avatar.jsx";
 import { currentUser, dbKeySig } from "../signals/auth.js";
-import { incomingRequests } from "../signals/contacts.js";
+import { incomingRequests, discoveryProfiles } from "../signals/contacts.js";
 import { place, openChat, openSearch, closeSearch, goTo } from "../signals/place.js";
 import { listSubscribedChannels } from "../../domain/content/channel.js";
 import { messagingActivity } from "../signals/chats.js";
@@ -220,7 +220,45 @@ export function DesktopTopbar({ unreadJournalCount, onOpenMenu }) {
 	);
 }
 
-export function MobileChrome({ unreadJournalCount, subscribed, chromeHidden, searchOpen, setSearchOpen, onOpenMenu }) {
+// «Подписки (N) / Кто здесь (M) / Ещё». Только вторая полоса экрана «Контакты».
+// На чатах и файлах этой полосы нет: она не часть общей оболочки.
+export function ShellReel({ onMore }) {
+	const subscribed = useSubscribedChannels();
+	const hasSubs = subscribed.length > 0;
+	const here = discoveryProfiles.value.length;
+	return (
+		<nav class="shell-reel" aria-label={t("shell.reelAria")}>
+			<div class="reel" style={{ "--gap": "var(--space-2xs)" }}>
+				{hasSubs && (
+					<button
+						type="button"
+						class="shell-reel__item"
+						aria-current={place.value.kind === "subscriptions" ? "page" : undefined}
+						onClick={() => goTo({ kind: "subscriptions" })}
+					>
+						<IconBookmark class="icon" aria-hidden="true" />
+						{t("shell.subscriptionsGroupHeading")} ({subscribed.length})
+					</button>
+				)}
+				<button
+					type="button"
+					class="shell-reel__item"
+					aria-current={place.value.kind === "discovery" ? "page" : undefined}
+					onClick={() => goTo({ kind: "discovery" })}
+				>
+					<IconWave class="icon" aria-hidden="true" />
+					{t("shell.discoverHeading")} ({here})
+				</button>
+				<button type="button" class="shell-reel__item" onClick={onMore}>
+					<IconDotsHorizontal class="icon" aria-hidden="true" />
+					{t("shell.sectionMore")}
+				</button>
+			</div>
+		</nav>
+	);
+}
+
+export function MobileChrome({ unreadJournalCount, chromeHidden, searchOpen, setSearchOpen, onOpenMenu }) {
 	const searchId = useId();
 	const [query, setQuery] = useState("");
 	const ownerPubkey = currentUser.value.id;
@@ -228,7 +266,6 @@ export function MobileChrome({ unreadJournalCount, subscribed, chromeHidden, sea
 	const [name, setName] = useState("");
 	const [nick, setNick] = useState("");
 	const [bio, setBio] = useState("");
-	const hasSubs = subscribed.length > 0;
 	const clipRef = useRef(null);
 	const Bell = unreadJournalCount > 0 ? IconBellFill : IconBell;
 
@@ -255,7 +292,7 @@ export function MobileChrome({ unreadJournalCount, subscribed, chromeHidden, sea
 		const ro = new ResizeObserver(apply);
 		ro.observe(el);
 		return () => ro.disconnect();
-	}, [chromeHidden, searchOpen, nick, bio, hasSubs]);
+	}, [chromeHidden, searchOpen, nick, bio, place.value.kind]);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -285,6 +322,10 @@ export function MobileChrome({ unreadJournalCount, subscribed, chromeHidden, sea
 	}
 
 	const tuck = chromeHidden ? " shell-chrome--tuck" : "";
+	// Профиль (аватар, ник, журнал, поиск) — шапка контактов.
+	// На чатах, файлах и остальных списках его нет.
+	const showProfile = searchOpen || place.value.kind === "people";
+	if (!showProfile) return null;
 
 	return (
 		<div class={`shell-mobile${tuck}`}>
@@ -320,36 +361,6 @@ export function MobileChrome({ unreadJournalCount, subscribed, chromeHidden, sea
 						<IconMagnifyingGlass />
 					</button>
 				</header>
-			)}
-			{!searchOpen && (
-				<nav class="shell-reel" aria-label={t("shell.reelAria")}>
-					<div class="reel" style={{ "--gap": "var(--space-2xs)" }}>
-						{hasSubs && (
-							<button
-								type="button"
-								class="shell-reel__item"
-								aria-current={place.value.kind === "subscriptions" ? "page" : undefined}
-								onClick={() => goTo({ kind: "subscriptions" })}
-							>
-								<IconBookmark class="icon" aria-hidden="true" />
-								{t("shell.subscriptionsGroupHeading")}
-							</button>
-						)}
-						<button
-							type="button"
-							class="shell-reel__item"
-							aria-current={place.value.kind === "discovery" ? "page" : undefined}
-							onClick={() => goTo({ kind: "discovery" })}
-						>
-							<IconWave class="icon" aria-hidden="true" />
-							{t("shell.discoverHeading")}
-						</button>
-						<button type="button" class="shell-reel__item" onClick={onOpenMenu}>
-							<IconDotsHorizontal class="icon" aria-hidden="true" />
-							{t("shell.sectionMore")}
-						</button>
-					</div>
-				</nav>
 			)}
 			</div>
 		</div>

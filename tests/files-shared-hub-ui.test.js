@@ -10,8 +10,8 @@ const LOCALES = ["de", "en", "es", "fr", "it", "ja", "nl", "pl", "pt", "ru", "tr
 
 test("шапка «Файлов»: кнопка «Общие» (люди + бейдж новых) вместо «Полученные»; вкладки «Мне»/«Я делюсь»", () => {
 	const files = screenSource("files");
-	assert.match(files, /<IconPeople aria-hidden="true" \/> <span class="btn-label">\{t\("files\.sharedHubButton"\)\}<\/span>/);
-	assert.match(files, /unseenShared > 0 \? <span class="badge">\{unseenShared\}<\/span>/);
+	assert.match(files, /aria-label=\{unseenShared > 0 \? `\$\{t\("files\.sharedHubButton"\)\}/);
+	assert.match(files, /<IconPeople aria-hidden="true" \/>\s*\{unseenShared > 0 \? <span class="badge screen-tools__badge">\{unseenShared\}<\/span>/);
 	assert.doesNotMatch(files, /receivedFoldersTab/);
 	assert.match(files, /tabs=\{view === "shared" && openMountId === null \? <SharedTabs/);
 	const hub = read("../src/ui/components/shared-hub.jsx");

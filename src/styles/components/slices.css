@@ -144,10 +144,16 @@
 		background-color: color-mix(in oklch, var(--accent), var(--white) 10%);
 	}
 }
-/* Срезы не помещаются в строку (.is-compact — media-slices.jsx): только
-   иконка и число. */
+/* Срезы не помещаются в строку (.is-compact — media-slices.jsx): подпись
+   прячется. У изображений остаётся короткое слово, не обрезка кнопки. */
+.slice__label--short {
+	display: none;
+}
 :where(.media-slices.is-compact) .slice__label {
 	display: none;
+}
+:where(.media-slices.is-compact) .slice__label--short {
+	display: inline;
 }
 /* Палец: та же высота, что и на мыши (--avatar-s = 2rem ≈ 32px).
    --tap (2.75rem) делал срез заметно выше и не влезал в полосу фильтров. */

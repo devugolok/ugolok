@@ -311,6 +311,8 @@
 		"navProblems": "Problèmes et solutions",
 		"problemsTitle": "Cette section est encore en préparation",
 		"problemsBody": "Le canal Problèmes et solutions apparaîtra ici plus tard. Il n’est pas encore disponible.",
+		"problemsPendingTitle": "Le canal n’est pas encore sur cet appareil",
+		"problemsPendingBody": "«Уголок: проблемы и решения» s’ouvrira ici dès que l’accès arrivera. En attendant, cherchez-le dans Disponibles.",
 		"splitEmptyChat": "Choisir une conversation",
 		"splitEmptyChannel": "Choisir un canal",
 		"requestsBadgeAria": "Demandes reçues : {{count}}"
@@ -1140,6 +1142,7 @@
 		"sharedFolderDefaultName": "Dossier partagé ({{pubkey}})",
 		"typeAll": "Tout",
 		"typeImages": "Images",
+		"typeImagesShort": "Photos",
 		"typeVideo": "Vidéo",
 		"typeAudio": "Audio",
 		"typeDocs": "Documents",

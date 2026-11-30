@@ -550,21 +550,23 @@ export default function ChannelDetail({ ownerPubkey, privKey, dbKey, channelId }
 			titleMore={t("channel.moreDetails")}
 			lead={<ChannelLead channelRow={channelRow} />}
 			subtitle={<ChannelSubtitle channelRow={channelRow} subscriberCount={subscriberCount} />}
-			actions={
-				<>
-					{isOwner && tab === "posts" && (
-						<button type="button" class="btn btn--primary" onClick={() => setComposerOpen(true)} aria-label={t("channel.writePostButton")} title={t("channel.writePostButton")}>
-							<IconPencil /> <span class="btn-label">{t("channel.writePostButton")}</span>
-						</button>
-					)}
-					{channelRow.role === "available" && (
-						<button type="button" class="btn btn--primary" disabled={subscribeBusy} onClick={() => handleSubscribeToggle(true)}>
-							{t("channels.card.subscribeButton")}
-						</button>
-					)}
-				</>
+			tabs={
+				<div class="screen-tools">
+					{tabsBar}
+					<div class="screen-tools__icons">
+						{isOwner && tab === "posts" && (
+							<button type="button" class="btn btn--primary screen-cta" onClick={() => setComposerOpen(true)} aria-label={t("channel.writePostButton")} title={t("channel.writePostButton")}>
+								<IconPencil aria-hidden="true" /> <span class="btn-label">{t("channel.writePostButton")}</span>
+							</button>
+						)}
+						{channelRow.role === "available" && (
+							<button type="button" class="btn btn--primary screen-cta" disabled={subscribeBusy} onClick={() => handleSubscribeToggle(true)}>
+								{t("channels.card.subscribeButton")}
+							</button>
+						)}
+					</div>
+				</div>
 			}
-			tabs={tabsBar}
 			feed={tab === "posts" || tab === "chat"}
 			anchored={tab === "chat"}
 			footer={

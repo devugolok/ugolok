@@ -177,7 +177,7 @@ export default function ChatList({ ownerPubkey, privKey, dbKey, onCompose }) {
 		<Screen
 			title={t("shell.navChats")}
 			actions={
-				<button class="btn btn--primary" type="button" onClick={onCompose}>
+				<button class="btn btn--primary screen-cta" type="button" onClick={onCompose}>
 					<IconPencil /> {t("chat.list.composeButton")}
 				</button>
 			}

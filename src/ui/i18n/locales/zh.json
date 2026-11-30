@@ -311,6 +311,8 @@
 		"navProblems": "问题与解决",
 		"problemsTitle": "此栏仍在准备中",
 		"problemsBody": "「问题与解决」频道稍后会出现在这里。目前还不能使用。",
+		"problemsPendingTitle": "此设备上还没有这个频道",
+		"problemsPendingBody": "「Уголок: проблемы и решения」会在权限到达后在这里打开。在此之前，请到「可用」里找。",
 		"splitEmptyChat": "选择对话",
 		"splitEmptyChannel": "选择频道",
 		"requestsBadgeAria": "收到的申请：{{count}}"
@@ -1140,6 +1142,7 @@
 		"sharedFolderDefaultName": "共享文件夹（{{pubkey}}）",
 		"typeAll": "全部",
 		"typeImages": "图片",
+		"typeImagesShort": "照片",
 		"typeVideo": "视频",
 		"typeAudio": "音频",
 		"typeDocs": "文档",

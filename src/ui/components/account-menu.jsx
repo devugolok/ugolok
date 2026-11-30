@@ -7,7 +7,9 @@ import { resolveEffectiveTheme } from "../theme/theme-mode.js";
 import { pushToast } from "../signals/toasts.js";
 import { roomsScreenActive, roomsMinimized } from "../signals/rooms.js";
 import { activeRoomSummary } from "../screens/quick/index.jsx";
-import { goTo } from "../signals/place.js";
+import { goTo, openChannel } from "../signals/place.js";
+import { db } from "../../core/store/database.js";
+import { islandAdminPubkey, problemsChannelId } from "../../domain/content/problems-channel.js";
 import Avatar from "./avatar.jsx";
 import IconGear from "../icons/gear.jsx";
 import IconSun from "../icons/sun.jsx";
@@ -70,6 +72,25 @@ export default function AccountMenu({ open, onClose, themeMode, onToggleTheme })
 	function go(kind) {
 		goTo({ kind });
 		onClose();
+	}
+
+	async function openProblems() {
+		onClose();
+		const admin = islandAdminPubkey();
+		const owner = currentUser.value?.id;
+		if (admin && owner) {
+			try {
+				const channelId = problemsChannelId(admin);
+				const row = await db.table("channels").get([owner, channelId]);
+				if (row) {
+					openChannel(channelId);
+					return;
+				}
+			} catch {
+				// База недоступна — остаётся заглушка, не пустой экран канала.
+			}
+		}
+		goTo({ kind: "problems" });
 	}
 
 	async function handleCopyKey() {
@@ -155,7 +176,7 @@ export default function AccountMenu({ open, onClose, themeMode, onToggleTheme })
 						<MenuRow icon={IconLightning} label={summary?.name || t("shell.quickConnect")} hint={quickHint} live={active} onClick={handleQuick} />
 					</li>
 					<li>
-						<MenuRow icon={IconWarning} label={t("shell.navProblems")} onClick={() => go("problems")} />
+						<MenuRow icon={IconWarning} label={t("shell.navProblems")} onClick={openProblems} />
 					</li>
 				</ul>
 

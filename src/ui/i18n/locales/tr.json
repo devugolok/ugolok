@@ -311,6 +311,8 @@
 		"navProblems": "Sorunlar ve çözümler",
 		"problemsTitle": "Bu bölüm hâlâ hazırlanıyor",
 		"problemsBody": "Sorunlar ve çözümler kanalı daha sonra burada görünecek. Şimdilik kullanılamaz.",
+		"problemsPendingTitle": "Kanal henüz bu cihazda yok",
+		"problemsPendingBody": "«Уголок: проблемы и решения» erişim gelince burada açılır. O zamana kadar Kullanılabilir bölümündedir.",
 		"splitEmptyChat": "Bir sohbet seçin",
 		"splitEmptyChannel": "Bir kanal seçin",
 		"requestsBadgeAria": "Gelen istekler: {{count}}"
@@ -1140,6 +1142,7 @@
 		"sharedFolderDefaultName": "Paylaşılan klasör ({{pubkey}})",
 		"typeAll": "Tümü",
 		"typeImages": "Görseller",
+		"typeImagesShort": "Foto",
 		"typeVideo": "Video",
 		"typeAudio": "Ses",
 		"typeDocs": "Belgeler",

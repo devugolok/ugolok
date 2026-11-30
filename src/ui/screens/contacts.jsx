@@ -6,6 +6,9 @@ import { personLabel } from "../person-label.js";
 import { currentUser, privKeySig, dbKeySig } from "../signals/auth.js";
 import { ensureConnected, publish, fetchProfiles, refreshLiveProfileSubscription, refreshGroupMessageSubscription } from "../signals/transport.js";
 import { openChat, place } from "../signals/place.js";
+import { desktopShell } from "../signals/shell-layout.js";
+import { requestAccountMenu } from "../signals/account-menu.js";
+import { ShellReel } from "../components/shell-nav.jsx";
 import { placeCall } from "../signals/call.js";
 import { notifyConnectionTrouble } from "../signals/connection-notice.js";
 import { deleteChatForeverAction } from "../signals/chats.js";
@@ -296,6 +299,7 @@ export default function Contacts() {
 					</button>
 				)
 			}
+			slices={!desktopShell.value ? <ShellReel onMore={() => requestAccountMenu()} /> : undefined}
 		>
 			<div class="contacts-page stack">
 				{/* "Соединение: ..." переехало в постоянную панель под главным

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DESKTOP_SHELL_MQ, isRootPlace, isNestedConversation, isListPlace, nextChromeHidden } from "../src/ui/signals/shell-layout.js";
+import { DESKTOP_SHELL_MQ, isRootPlace, isNestedConversation, isListPlace, hidesBottomNav, nextChromeHidden } from "../src/ui/signals/shell-layout.js";
 
 test("DESKTOP_SHELL_MQ: 80em или планшет в альбоме", () => {
 	assert.match(DESKTOP_SHELL_MQ, /min-width: 80em/);
@@ -24,6 +24,16 @@ test("isNestedConversation: открытый чат или канал", () => {
 test("isListPlace: всё, кроме открытого разговора", () => {
 	assert.equal(isListPlace({ kind: "people" }), true);
 	assert.equal(isListPlace({ kind: "chat", id: "pk" }), false);
+});
+
+test("hidesBottomNav: чат и запись без вкладок, канал и списки с вкладками", () => {
+	assert.equal(hidesBottomNav({ kind: "chat", id: "pk" }), true);
+	assert.equal(hidesBottomNav({ kind: "channel", id: "c1", postId: "p1" }), true);
+	assert.equal(hidesBottomNav({ kind: "channel", id: "c1", postId: "p1", subTab: "chat" }), false);
+	assert.equal(hidesBottomNav({ kind: "channel", id: "c1" }), false);
+	assert.equal(hidesBottomNav({ kind: "channels" }), false);
+	assert.equal(hidesBottomNav({ kind: "chat" }), false);
+	assert.equal(hidesBottomNav({ kind: "people" }), false);
 });
 
 test("nextChromeHidden: не прячет при reduced motion, клавиатуре и разговоре", () => {

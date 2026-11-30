@@ -93,6 +93,7 @@ export default function Screen({ breadcrumb, title, titleLink, titleMore, wrapTi
 
 	return (
 		<section class="content-section stack">
+			<div class="screen-head-stack">
 			{/* Шапка — сетка из именованных зон (back/lead/ident/actions), каждая
 			    зона — прямой ребёнок (grid-area не проходит через обёртку). */}
 			<header ref={headRef} class={head}>
@@ -140,7 +141,7 @@ export default function Screen({ breadcrumb, title, titleLink, titleMore, wrapTi
 			    они рисуются внутри самой ленты). */}
 			{tabs && <div class="screen-strip screen-strip--tabs">{tabs}</div>}
 			{slices && <div class="screen-strip">{slices}</div>}
-
+			</div>
 
 			{/* content-area/content-wrapper — REGLAMENT.md §3 п.3: наложение это
 			    .layer (display:grid, grid-area:1/1 на единственного ребёнка), не

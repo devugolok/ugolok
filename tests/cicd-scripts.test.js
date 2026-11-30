@@ -747,6 +747,12 @@ test("pipeline: deploy-env, test-остров, Caddy test, Forgejo deploy workfl
 	assert.equal(deploy.includes("UGOLK_BUILD_ENV"), false);
 	assert.equal(deploy.includes('source "$SECRETS"'), false);
 	assert.match(deploy, /ICE_JSON='\[.*\]'/);
+
+	// Pubkey админа острова: с хоста или из env, 64 hex, в git не кладём.
+	assert.match(deploy, /UGOLK_ADMIN_PUBKEY_FILE:-\/opt\/ugolok\/secrets\/admin-pubkey/);
+	assert.match(deploy, /-e BUILD_ADMIN_PUBKEY="\$\{BUILD_ADMIN_PUBKEY:-\}"/);
+	assert.match(deploy, /\[0-9a-fA-F\]\{64\}/);
+	assert.equal(deploy.includes("npub1"), false);
 	assert.equal(/username|credential/.test(deploy.match(/ICE_JSON='(\[.*\])'/)[1]), false, "ICE_JSON не должен нести username/credential");
 	assert.match(deploy, /turnCredentialsUrl:\\"\/api\/turn-credentials\\"/);
 	// Живая находка (владелец, релиз v0.0.1, 2026-10-02) — pushBridge никогда
@@ -868,5 +874,5 @@ test("package.json — engines node>=22, allowScripts зафиксирован, 
 	assert.equal(pkg.engines?.node, ">=22");
 	assert.equal(typeof pkg.allowScripts, "object");
 	assert.equal(pkg.allowScripts.fsevents, false);
-	assert.equal(pkg.version, "0.0.45");
+	assert.equal(pkg.version, "0.0.46");
 });
