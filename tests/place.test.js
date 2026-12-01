@@ -68,9 +68,9 @@ test("АДВЕРСАРНО: смена канала БЕЗ target сбрасыв
 
 // applyNavTarget — разбор всех форм navTarget из уведомлений (DESIGN.md, таблица)
 
-test("applyNavTarget: {screen:'contacts'} -> {kind:'people'}", () => {
+test("applyNavTarget: {screen:'contacts'} -> заявки, не пустой список людей", () => {
 	applyNavTarget({ screen: "contacts" });
-	assert.deepEqual(place.value, { kind: "people" });
+	assert.deepEqual(place.value, { kind: "people", section: "requests" });
 });
 
 test("applyNavTarget: {screen:'messages', contactPubkey} -> {kind:'chat', id}", () => {

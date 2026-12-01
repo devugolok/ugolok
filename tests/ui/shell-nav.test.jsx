@@ -20,26 +20,46 @@ describe("shell nav", () => {
 		vi.restoreAllMocks();
 	});
 
-	test("нижняя панель: четыре пункта, без второго «Ещё»", () => {
+	test("нижняя панель: пять пунктов, заявки отдельно от контактов", () => {
 		const { container } = render(<BottomNav />);
 		const text = container.textContent;
 		expect(text).toContain(t("shell.navChats"));
 		expect(text).toContain(t("nav.channels"));
 		expect(text).toContain(t("nav.contacts"));
+		expect(text).toContain(t("shell.navRequests"));
 		expect(text).toContain(t("nav.files"));
 		expect(text).not.toContain(t("shell.sectionMore"));
 		expect(text).not.toContain(t("nav.journal"));
-		expect(container.querySelectorAll(".bottom-nav__item").length).toBe(4);
+		expect(container.querySelectorAll(".bottom-nav__item").length).toBe(5);
+		expect(container.querySelector(".bottom-nav__badge")).toBeNull();
 	});
 
-	test("бейдж заявок на контактах ведёт в section=requests", () => {
+	test("пункт «Заявки» в нижней панели ведёт в section=requests и показывает счётчик", () => {
 		incomingRequests.value = [{ id: "r1" }, { id: "r2" }];
 		const { container } = render(<BottomNav />);
-		const badge = container.querySelector(".bottom-nav__badge");
-		expect(badge).toBeTruthy();
-		expect(badge.textContent).toBe("2");
-		badge.click();
+		const item = [...container.querySelectorAll(".bottom-nav__item")].find((el) => el.textContent.includes(t("shell.navRequests")));
+		expect(item).toBeTruthy();
+		expect(item.querySelector(".bottom-nav__badge").textContent).toBe("2");
+		item.click();
 		expect(place.value).toEqual({ kind: "people", section: "requests" });
+	});
+
+	test("на экране заявок подсвечен пункт «Заявки», а не «Контакты»", () => {
+		place.value = { kind: "people", section: "requests" };
+		const bottom = render(<BottomNav />);
+		const bottomItems = [...bottom.container.querySelectorAll(".bottom-nav__item")];
+		const bottomRequests = bottomItems.find((el) => el.textContent.includes(t("shell.navRequests")));
+		const bottomContacts = bottomItems.find((el) => el.textContent.includes(t("nav.contacts")) && !el.textContent.includes(t("shell.navRequests")));
+		expect(bottomRequests.getAttribute("aria-current")).toBe("page");
+		expect(bottomContacts.getAttribute("aria-current")).toBeNull();
+		bottom.unmount();
+
+		const desk = render(<DesktopNav subscribed={[]} />);
+		const deskItems = [...desk.container.querySelectorAll(".nav-item")];
+		const deskRequests = deskItems.find((el) => el.textContent.includes(t("shell.navRequests")));
+		const deskContacts = deskItems.find((el) => el.textContent.includes(t("nav.contacts")));
+		expect(deskRequests.getAttribute("aria-current")).toBe("page");
+		expect(deskContacts.getAttribute("aria-current")).toBeNull();
 	});
 
 	test("десктопная колонка: подписки только если они есть", () => {
@@ -50,6 +70,15 @@ describe("shell nav", () => {
 		expect(withSubs.container.textContent).toContain(t("shell.subscriptionsGroupHeading"));
 		expect(withSubs.container.textContent).toContain(t("shell.discoverHeading"));
 		expect(withSubs.container.textContent).not.toContain(t("nav.journal"));
+	});
+
+	test("десктопная колонка: «Заявки» — отдельный пункт, даже без входящих", () => {
+		const { container } = render(<DesktopNav subscribed={[]} />);
+		const item = [...container.querySelectorAll(".nav-item")].find((el) => el.textContent.includes(t("shell.navRequests")));
+		expect(item).toBeTruthy();
+		expect(item.querySelector(".badge")).toBeNull();
+		item.click();
+		expect(place.value).toEqual({ kind: "people", section: "requests" });
 	});
 
 	test("профиль и полоса контактов не рисуются на чатах и файлах", () => {

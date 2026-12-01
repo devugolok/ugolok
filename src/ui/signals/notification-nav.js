@@ -14,7 +14,7 @@ import { openChat, openChannel, goTo } from "./place.js";
 export const pendingNavTarget = signal(null);
 // {screen: "messages", contactPubkey?}
 // {screen: "channels", channelId?, postId?, commentId?, subTab?}
-// {screen: "contacts"}
+// {screen: "contacts"} — журнал заявок в контакты; открывает раздел «Заявки»
 // {screen: "files"}
 
 export function navigateFromNotification(target) {
@@ -28,7 +28,9 @@ export function applyNavTarget(target) {
 	} else if (target.screen === "channels") {
 		openChannel(target.channelId ?? null, { postId: target.postId, commentId: target.commentId, subTab: target.subTab });
 	} else if (target.screen === "contacts") {
-		goTo({ kind: "people" });
+		// Единственный производитель этого экрана — журнал заявок (contacts.js).
+		// Список людей пустой, пока заявку не примут, поэтому клик ведёт в «Заявки».
+		goTo({ kind: "people", section: "requests" });
 	} else if (target.screen === "files") {
 		goTo({ kind: "storage" });
 	} else if (target.screen === "discovery") {

@@ -12,6 +12,7 @@ import { profileActivity } from "../signals/profile.js";
 import IconChatBubble from "../icons/chat-bubble.jsx";
 import IconHash from "../icons/hash.jsx";
 import IconPerson from "../icons/person.jsx";
+import IconPersonAdd from "../icons/person-add.jsx";
 import IconFolder from "../icons/folder.jsx";
 import IconBookmark from "../icons/bookmark.jsx";
 import IconWave from "../icons/wave.jsx";
@@ -37,53 +38,8 @@ function NavLink({ icon: Icon, label, active, badge = 0, live = false, onClick }
 	);
 }
 
-function ContactsNav({ compact }) {
-	const active = place.value.kind === "people";
-	const count = incomingRequests.value.length;
-	if (compact) {
-		return (
-			<button type="button" class="bottom-nav__item" aria-current={active ? "page" : undefined} onClick={() => goTo({ kind: "people" })}>
-				<IconPerson class="icon" aria-hidden="true" />
-				<span>{t("nav.contacts")}</span>
-				{count > 0 && (
-					<span
-						class="badge bottom-nav__badge"
-						role="button"
-						tabIndex={0}
-						aria-label={t("shell.requestsBadgeAria", { count })}
-						onClick={(e) => {
-							e.preventDefault();
-							e.stopPropagation();
-							goTo({ kind: "people", section: "requests" });
-						}}
-						onKeyDown={(e) => {
-							if (e.key !== "Enter" && e.key !== " ") return;
-							e.preventDefault();
-							e.stopPropagation();
-							goTo({ kind: "people", section: "requests" });
-						}}
-					>
-						{count}
-					</span>
-				)}
-			</button>
-		);
-	}
-	return (
-		<div class="shell-desk__contacts">
-			<NavLink icon={IconPerson} label={t("nav.contacts")} active={active && place.value.section !== "requests"} onClick={() => goTo({ kind: "people" })} />
-			{count > 0 && (
-				<button
-					type="button"
-					class="badge shell-desk__req"
-					aria-label={t("shell.requestsBadgeAria", { count })}
-					onClick={() => goTo({ kind: "people", section: "requests" })}
-				>
-					{count}
-				</button>
-			)}
-		</div>
-	);
+function requestsActive() {
+	return place.value.kind === "people" && place.value.section === "requests";
 }
 
 export function useSubscribedChannels() {
@@ -144,7 +100,14 @@ export function DesktopNav({ subscribed }) {
 			<nav class="drawer-nav stack grow scroller" aria-label={t("shell.navAriaLabel")} style={{ "--gap": "var(--space-2xs)" }}>
 				<NavLink icon={IconChatBubble} label={t("shell.navChats")} active={place.value.kind === "chat"} badge={unreadMessagesCount} onClick={() => openChat(null)} />
 				<NavLink icon={IconHash} label={t("nav.channels")} active={place.value.kind === "channels" || place.value.kind === "channel"} onClick={() => goTo({ kind: "channels" })} />
-				<ContactsNav />
+				<NavLink icon={IconPerson} label={t("nav.contacts")} active={place.value.kind === "people" && !requestsActive()} onClick={() => goTo({ kind: "people" })} />
+				<NavLink
+					icon={IconPersonAdd}
+					label={t("shell.navRequests")}
+					active={requestsActive()}
+					badge={incomingRequests.value.length}
+					onClick={() => goTo({ kind: "people", section: "requests" })}
+				/>
 				<NavLink icon={IconFolder} label={t("nav.files")} active={place.value.kind === "storage"} onClick={() => goTo({ kind: "storage" })} />
 				{hasSubs && (
 					<NavLink
@@ -370,12 +333,14 @@ export function MobileChrome({ unreadJournalCount, chromeHidden, searchOpen, set
 export function BottomNav() {
 	const chatActive = place.value.kind === "chat";
 	const channelActive = place.value.kind === "channels" || place.value.kind === "channel";
+	const onRequests = requestsActive();
+	const contactsActive = place.value.kind === "people" && !onRequests;
 	const filesActive = place.value.kind === "storage";
 	return (
 		<nav class="bottom-nav" aria-label={t("shell.bottomNavAria")}>
 			<button type="button" class="bottom-nav__item" aria-current={chatActive ? "page" : undefined} onClick={() => openChat(null)}>
 				<IconChatBubble class="icon" aria-hidden="true" />
-				<span>{t("shell.navChats")}</span>
+				<span class="bottom-nav__label">{t("shell.navChats")}</span>
 				<CountBadge count={unreadMessagesCount} class="badge bottom-nav__badge" />
 			</button>
 			<button
@@ -385,12 +350,25 @@ export function BottomNav() {
 				onClick={() => goTo({ kind: "channels" })}
 			>
 				<IconHash class="icon" aria-hidden="true" />
-				<span>{t("nav.channels")}</span>
+				<span class="bottom-nav__label">{t("nav.channels")}</span>
 			</button>
-			<ContactsNav compact />
+			<button type="button" class="bottom-nav__item" aria-current={contactsActive ? "page" : undefined} onClick={() => goTo({ kind: "people" })}>
+				<IconPerson class="icon" aria-hidden="true" />
+				<span class="bottom-nav__label">{t("nav.contacts")}</span>
+			</button>
+			<button
+				type="button"
+				class="bottom-nav__item"
+				aria-current={onRequests ? "page" : undefined}
+				onClick={() => goTo({ kind: "people", section: "requests" })}
+			>
+				<IconPersonAdd class="icon" aria-hidden="true" />
+				<span class="bottom-nav__label">{t("shell.navRequests")}</span>
+				<CountBadge count={incomingRequests.value.length} class="badge bottom-nav__badge" />
+			</button>
 			<button type="button" class="bottom-nav__item" aria-current={filesActive ? "page" : undefined} onClick={() => goTo({ kind: "storage" })}>
 				<IconFolder class="icon" aria-hidden="true" />
-				<span>{t("nav.files")}</span>
+				<span class="bottom-nav__label">{t("nav.files")}</span>
 			</button>
 		</nav>
 	);
