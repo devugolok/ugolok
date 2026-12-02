@@ -23,21 +23,6 @@ jobs:
       - name: Собрать и опубликовать relay
         run: bash scripts/publish-selfhost-images.sh relay
       - name: Открыть pull без логина
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash .github/make-public.sh ugolok-relay 1.0.0
-
-  blossom:
-    if: github.repository == 'devugolok/ugolok'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-      - name: Войти в GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.repository_owner }}" --password-stdin
-      - name: Перевесить уже собранный Blossom
-        run: |
-          curl -fsSL -o blossom.tar.gz "https://ugolok.tech/dl/nay117-b-00dae5c886a11a97.tar.gz"
-          gunzip -c blossom.tar.gz | docker load
-          docker tag git.ugolok.tech/naysy/ugolok-blossom:1.2.1 ghcr.io/devugolok/ugolok-blossom:1.2.1
-          docker push ghcr.io/devugolok/ugolok-blossom:1.2.1
-      - name: Открыть pull без логина
-        run: bash .github/make-public.sh ugolok-blossom 1.2.1

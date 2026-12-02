@@ -95,7 +95,10 @@ publish_relay() {
 		echo "publish-selfhost-images: ревизия $got не совпала с $rev" >&2
 		exit 1
 	fi
-	DOCKER_BUILDKIT=1 docker build \
+	# provenance/sbom по умолчанию у buildx. GHCR с GITHUB_TOKEN отвечает
+	# «denied» на такой манифест, хотя слои уже залиты. Тег без них пушится.
+	DOCKER_BUILDKIT=1 BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker build \
+		--provenance=false \
 		--platform linux/amd64 \
 		-f "$dockerfile" \
 		--build-arg "STRFRY_REV=$rev" \
