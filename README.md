@@ -34,7 +34,8 @@
 
 ## Свой сервер
 
-- **VPS (Ubuntu/Debian, amd64):** из чекаута репозитория — `./agent/install.sh`. Ставит Docker и Go, собирает relay, Blossom и агент управления, запускает всё через systemd. Спросит домены, внешний IP и публичный ключ того, кто ставит остров (или возьмёт из переменных `RELAY_DOMAIN`, `BLOSSOM_DOMAIN`, `TURN_EXTERNAL_IP`, `ADMIN_PUBKEY`).
+- **Для людей:** тема справки `src/content/help/ru/svoj-server.md` (на сайте `/help/ru/svoj-server.html`). Коротко, что это такое, и по шагам, как ставится сейчас.
+- **VPS (Ubuntu/Debian, amd64):** `install-ugolok.sh` (из чекаута то же самое делает `./agent/install.sh`). Одна команда с доменом и IP или интерактивный запуск. Ставит Docker и Go, скачивает готовые образы relay и Blossom, поднимает relay, файлы, coturn, агент с обычным сертификатом и свой push-мост, печатает пейринг-код. Сайт на этот сервер не ставится. Публичный ключ администратора — по желанию (`--admin-pubkey` или вопрос в терминале).
 - **Локальная сеть (macOS/Linux):** [`docs/self-hosting.md`](docs/self-hosting.md) — relay и хранилище на машине в вашей сети, 15–20 минут.
 - Настройка клиента под свой инстанс: [`docs/config.md`](docs/config.md).
 

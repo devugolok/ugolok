@@ -1,6 +1,6 @@
 {
 	"name": "ugolok",
-	"version": "0.0.47",
+	"version": "0.0.30",
 	"description": "Замкнутый мессенджер на Nostr для локальной сети",
 	"homepage": "https://github.com/devugolok/ugolok#readme",
 	"bugs": {

@@ -9,7 +9,7 @@
 import * as Comlink from "comlink";
 import CryptoWorker from "../../../workers/crypto.worker.js?worker&inline";
 import { BUILD_DEFAULT_RELAYS as DEFAULT_RELAYS, BUILD_BOOTSTRAP_RELAYS } from "../../../config.js";
-import { readBootstrapEndpoints } from "../../../domain/settings/bootstrap-endpoints.js";
+import { readBootstrapEndpoints, setSelfHostedTurnPairing } from "../../../domain/settings/bootstrap-endpoints.js";
 import { getRuntimeConfig } from "../../../domain/settings/runtime-config.js";
 import { installCandidateSource } from "../../../domain/settings/endpoint-source.js";
 import { endpointRegistry, connectWaitMs } from "../../../core/transport/endpoint-candidates.js";
@@ -167,6 +167,7 @@ export async function connect(pubkeyHex, privKey, dbKey, hooks) {
 	// соединение (DESIGN.md, "ключевое архитектурное решение") — весь код ниже,
 	// обращающийся к `connection`, не меняется ни строкой.
 	const localSettings = await loadUiSettings(pubkeyHex, dbKey);
+	setSelfHostedTurnPairing(localSettings.selfHostedServer);
 	if (!connectSession.isLive(epoch)) return;
 	let relayEntries = localSettings.relayUrls;
 	// Этап 61 — ни разу не подключались с ЭТОГО устройства этим pubkey: прежде
@@ -364,6 +365,7 @@ export async function connect(pubkeyHex, privKey, dbKey, hooks) {
 		}
 		if (settingsConfirmed) {
 			const settingsAfterRebuild = await loadUiSettings(pubkeyHex, dbKey);
+			setSelfHostedTurnPairing(settingsAfterRebuild.selfHostedServer);
 			getPublisher().publish(buildRelayListEvent(privKey, settingsAfterRebuild.relayUrls)).catch(() => {});
 			// Этап 60 — тот же backfill-принцип, для kind:10050 (NIP-17, "куда мне
 			// присылайте") — только read-relay, см. ui-settings.js's publishRelayList.

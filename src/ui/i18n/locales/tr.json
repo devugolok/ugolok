@@ -1251,7 +1251,14 @@
 			"instructionsAfterCode": "çalıştırın, sunucu adresini yeni bir tarayıcı sekmesinde açın ve sertifika uyarısını kabul edin (kendinden imzalı — kendi sunucunuz için bu beklenen bir durumdur), ardından aşağıya eşleştirme kodunu yapıştırın.",
 			"pairingCodeLabel": "Eşleştirme kodu",
 			"pairingCodePlaceholder": "install.sh'dan eşleştirme kodunu yapıştırın",
-			"connectButton": "Bağlan"
+			"connectButton": "Bağlan",
+			"endpointsApplied": "{{relay}} relay'i okuma ve yazma için açık. Yeni dosyalar ve ekler {{blossom}} adresine gider, önceki sunucuya değil.",
+			"endpointsMissing": "Sunucu relay ve Blossom adreslerini bildirmedi. Onları install.sh çıktısından alın. Relay, Relay sunucu listesine girer (okuma ve yazma). Blossom, Blossom sunucu listesine girer ve etkin yapılmalıdır. Yoksa yeni dosyalar önceki sunucuya gitmeye devam eder.",
+			"endpointsManualIntro": "Bu adresler kendiliğinden açılamadı. Elle yapıştırın, yoksa yeni dosyalar önceki sunucuya gitmeye devam eder.",
+			"relayWhere": "Relay (iletileri okuma ve yazma): {{url}}. Relay sunucu listesi, iki kutu da — okuma ve yazma.",
+			"blossomWhere": "Blossom (dosyalar ve ekler): {{url}}. Blossom sunucu listesi, sonra «Etkin yap».",
+			"relayMissing": "Sunucu relay adresini bildirmedi. install.sh çıktısından wss://… adresini alıp Relay sunucu listesine ekleyin (okuma ve yazma).",
+			"blossomMissing": "Sunucu Blossom adresini bildirmedi. install.sh çıktısından https://… adresini alıp Blossom sunucu listesine ekleyin ve etkin yapın."
 		},
 		"blossomServersTitle": "Blossom sunucuları (dosyalar/ekler)",
 		"copiedStatus": "Kopyalandı",
@@ -1519,6 +1526,7 @@
 		"topicsAria": "Yardım konuları",
 		"topics": {
 			"oProekte": "Proje hakkında",
+			"svojServer": "Kendi sunucunuz",
 			"kontaktyIKanaly": "Kişiler ve kanallar",
 			"privatnost": "Gizlilik",
 			"stek": "Teknoloji",

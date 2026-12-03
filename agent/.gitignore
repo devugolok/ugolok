@@ -5,3 +5,7 @@ compose/rendered/
 compose/relay-src/
 compose/blossom-src/
 compose/blossom.env
+compose/push-bridge.env
+compose/push-bridge-plugin.env
+compose/policy/
+compose/policy-conf/

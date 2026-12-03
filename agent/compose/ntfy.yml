@@ -1,0 +1,14 @@
+# ntfy для self-host. Тот же режим, что deploy/island/ntfy.yml:
+# анонимная запись закрыта, читать топик можно по его имени.
+# Пользователя push-bridge и токен создаёт agent/compose/setup-push.sh,
+# не руками. Канал вебхуков этим файлом не включается.
+listen-http: ":80"
+behind-proxy: true
+
+auth-file: "/var/lib/ntfy/auth.db"
+auth-default-access: "deny-all"
+auth-access:
+  - "*:*:ro"
+
+cache-duration: "1h"
+cache-file: "/var/lib/ntfy/cache.db"

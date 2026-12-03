@@ -15,7 +15,21 @@
 # порты (3478/5349) напрямую, не через Caddy.
 
 {$RELAY_DOMAIN} {
-	reverse_proxy relay:7777
+	# Тот же порядок, что deploy/caddy/prod.caddy: /push/register — мост,
+	# /push/webhook* — тоже мост (без PUSH_WEBHOOK_ENABLED отвечает 404, не ntfy),
+	# остальные /push/* — топики ntfy со срезанным префиксом.
+	handle /push/register {
+		reverse_proxy push-bridge-server:8091
+	}
+	handle /push/webhook* {
+		reverse_proxy push-bridge-server:8091
+	}
+	handle_path /push/* {
+		reverse_proxy ntfy:80
+	}
+	handle {
+		reverse_proxy relay:7777
+	}
 }
 
 {$BLOSSOM_DOMAIN} {
@@ -46,6 +60,18 @@
 	handle {
 		reverse_proxy blossom:8000 {
 			flush_interval -1
+		}
+	}
+}
+
+# Агент снаружи — обычный сертификат Let's Encrypt на домене сервера.
+# Внутри он слушает свой самоподписанный :8443 только для этого прокси.
+# Корень домена не сайт: маршрута «/» у агента нет, браузер получает 404.
+{$AGENT_DOMAIN} {
+	reverse_proxy https://host.docker.internal:8443 {
+		transport http {
+			tls
+			tls_insecure_skip_verify
 		}
 	}
 }

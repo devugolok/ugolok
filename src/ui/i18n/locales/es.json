@@ -1251,7 +1251,14 @@
 			"instructionsAfterCode": "en tu VPS, abre la dirección del servidor en una nueva pestaña del navegador y acepta la advertencia del certificado (autofirmado — esto es normal para tu propio servidor), luego pega el código de emparejamiento a continuación.",
 			"pairingCodeLabel": "Código de emparejamiento",
 			"pairingCodePlaceholder": "Pega el código de emparejamiento de install.sh",
-			"connectButton": "Conectar"
+			"connectButton": "Conectar",
+			"endpointsApplied": "El relay {{relay}} queda en lectura y escritura. Los archivos y adjuntos nuevos irán a {{blossom}}, no al servidor anterior.",
+			"endpointsMissing": "El servidor no indicó las direcciones de relay y Blossom. Tómalas de la salida de install.sh. El relay va en la lista de servidores Relay (lectura y escritura). Blossom va en la lista de servidores Blossom y hay que marcarlo activo. Si no, los archivos nuevos siguen yendo al servidor anterior.",
+			"endpointsManualIntro": "No se pudieron activar estas direcciones solas. Pégalas a mano; si no, los archivos nuevos seguirán yendo al servidor anterior.",
+			"relayWhere": "Relay (leer y escribir mensajes): {{url}}. Lista de servidores Relay, las dos casillas: lectura y escritura.",
+			"blossomWhere": "Blossom (archivos y adjuntos): {{url}}. Lista de servidores Blossom y luego «Hacer activo».",
+			"relayMissing": "El servidor no indicó la dirección del relay. Toma wss://… de la salida de install.sh y añádela a la lista de servidores Relay (lectura y escritura).",
+			"blossomMissing": "El servidor no indicó la dirección de Blossom. Toma https://… de la salida de install.sh, añádela a la lista de servidores Blossom y márcala activa."
 		},
 		"blossomServersTitle": "Servidores Blossom (archivos/adjuntos)",
 		"copiedStatus": "Copiado",
@@ -1519,6 +1526,7 @@
 		"topicsAria": "Temas de ayuda",
 		"topics": {
 			"oProekte": "Sobre el proyecto",
+			"svojServer": "Tu propio servidor",
 			"kontaktyIKanaly": "Contactos y canales",
 			"privatnost": "Privacidad",
 			"stek": "Tecnología",

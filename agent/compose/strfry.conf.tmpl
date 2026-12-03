@@ -61,7 +61,7 @@ relay {
     maxPendingOutboundBytes = 33554432
 
     writePolicy {
-        plugin = ""
+        plugin = "POLICY_CONF_DIR=/app/policy-conf node /app/policy/server/strfry/whitelist-plugin.mjs"
         timeoutSeconds = 10
     }
 

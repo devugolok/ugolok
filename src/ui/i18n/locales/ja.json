@@ -1251,7 +1251,14 @@
 			"instructionsAfterCode": "を実行し、新しいブラウザタブでサーバーのアドレスを開いて証明書の警告（自己署名証明書 — 自分のサーバーでは想定内です）を承認し、下にペアリングコードを貼り付けてください。",
 			"pairingCodeLabel": "ペアリングコード",
 			"pairingCodePlaceholder": "install.sh のペアリングコードを貼り付け",
-			"connectButton": "接続する"
+			"connectButton": "接続する",
+			"endpointsApplied": "リレー {{relay}} を読み書きとも有効にしました。新しいファイルと添付は {{blossom}} に送られ、前のサーバーには行きません。",
+			"endpointsMissing": "サーバーがリレーと Blossom のアドレスを返していません。install.sh の表示から取ってください。リレーはリレーサーバー一覧へ（読み取りと書き込み）。Blossom は Blossom サーバー一覧へ入れ、アクティブにしてください。そうしないと新しいファイルは前のサーバーへ行きます。",
+			"endpointsManualIntro": "これらのアドレスは自動では有効にできませんでした。手で貼ってください。そうしないと新しいファイルは前のサーバーへ行きます。",
+			"relayWhere": "リレー（メッセージの読み書き）: {{url}}。リレーサーバー一覧で、読み取りと書き込みの両方にチェック。",
+			"blossomWhere": "Blossom（ファイルと添付）: {{url}}。Blossom サーバー一覧に入れ、「アクティブにする」。",
+			"relayMissing": "サーバーがリレーのアドレスを返していません。install.sh の wss://… をリレーサーバー一覧へ追加してください（読み取りと書き込み）。",
+			"blossomMissing": "サーバーが Blossom のアドレスを返していません。install.sh の https://… を Blossom サーバー一覧へ追加し、アクティブにしてください。"
 		},
 		"blossomServersTitle": "Blossomサーバー（ファイル/添付）",
 		"copiedStatus": "コピーしました",
@@ -1519,6 +1526,7 @@
 		"topicsAria": "ヘルプのトピック",
 		"topics": {
 			"oProekte": "プロジェクトについて",
+			"svojServer": "自分のサーバー",
 			"kontaktyIKanaly": "連絡先とチャンネル",
 			"privatnost": "プライバシー",
 			"stek": "技術",

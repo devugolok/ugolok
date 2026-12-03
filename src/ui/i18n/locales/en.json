@@ -1251,7 +1251,14 @@
 			"instructionsAfterCode": "on your VPS, open the server's address in a new browser tab and accept the certificate warning (self-signed — this is expected for your own server), then paste the pairing code below.",
 			"pairingCodeLabel": "Pairing code",
 			"pairingCodePlaceholder": "Paste the pairing code from install.sh",
-			"connectButton": "Connect"
+			"connectButton": "Connect",
+			"endpointsApplied": "Relay {{relay}} is on for reading and writing. New files and attachments go to {{blossom}}, not the previous server.",
+			"endpointsMissing": "The server did not report relay and Blossom addresses. Take them from the install.sh output. Relay goes in the Relay server list (read and write). Blossom goes in the Blossom server list and must be made active. Otherwise new files still go to the previous server.",
+			"endpointsManualIntro": "These addresses could not be turned on automatically. Paste them by hand, or new files will still go to the previous server.",
+			"relayWhere": "Relay (read and write messages): {{url}}. Relay server list, both checkboxes — read and write.",
+			"blossomWhere": "Blossom (files and attachments): {{url}}. Blossom server list, then “Make active”.",
+			"relayMissing": "The server did not report a relay address. Take wss://… from the install.sh output and add it to the Relay server list (read and write).",
+			"blossomMissing": "The server did not report a Blossom address. Take https://… from the install.sh output, add it to the Blossom server list, and make it active."
 		},
 		"blossomServersTitle": "Blossom servers (files/attachments)",
 		"copiedStatus": "Copied",
@@ -1519,6 +1526,7 @@
 		"topicsAria": "Help topics",
 		"topics": {
 			"oProekte": "About the project",
+			"svojServer": "Your own server",
 			"kontaktyIKanaly": "Contacts and channels",
 			"privatnost": "Privacy",
 			"stek": "Technology",

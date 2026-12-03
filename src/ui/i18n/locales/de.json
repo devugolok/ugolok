@@ -1251,7 +1251,14 @@
 			"instructionsAfterCode": "auf Ihrem VPS aus, öffnen Sie die Serveradresse in einem neuen Browser-Tab und akzeptieren Sie die Zertifikatswarnung (selbstsigniert — das ist bei einem eigenen Server zu erwarten), fügen Sie dann unten den Kopplungscode ein.",
 			"pairingCodeLabel": "Kopplungscode",
 			"pairingCodePlaceholder": "Kopplungscode aus install.sh einfügen",
-			"connectButton": "Verbinden"
+			"connectButton": "Verbinden",
+			"endpointsApplied": "Relay {{relay}} ist für Lesen und Schreiben aktiv. Neue Dateien und Anhänge gehen an {{blossom}}, nicht an den bisherigen Server.",
+			"endpointsMissing": "Der Server hat keine Relay- und Blossom-Adressen gemeldet. Nimm sie aus der Ausgabe von install.sh. Relay kommt in die Relay-Serverliste (Lesen und Schreiben). Blossom kommt in die Blossom-Serverliste und muss aktiv werden. Sonst gehen neue Dateien weiter an den bisherigen Server.",
+			"endpointsManualIntro": "Diese Adressen ließen sich nicht automatisch einschalten. Füge sie von Hand ein, sonst gehen neue Dateien weiter an den bisherigen Server.",
+			"relayWhere": "Relay (Nachrichten lesen und schreiben): {{url}}. Relay-Serverliste, beide Häkchen — Lesen und Schreiben.",
+			"blossomWhere": "Blossom (Dateien und Anhänge): {{url}}. Blossom-Serverliste, dann „Aktiv machen“.",
+			"relayMissing": "Der Server hat keine Relay-Adresse gemeldet. Nimm wss://… aus der Ausgabe von install.sh und trage sie in die Relay-Serverliste ein (Lesen und Schreiben).",
+			"blossomMissing": "Der Server hat keine Blossom-Adresse gemeldet. Nimm https://… aus der Ausgabe von install.sh, trage sie in die Blossom-Serverliste ein und mache sie aktiv."
 		},
 		"blossomServersTitle": "Blossom-Server (Dateien/Anhänge)",
 		"copiedStatus": "Kopiert",
@@ -1519,6 +1526,7 @@
 		"topicsAria": "Hilfethemen",
 		"topics": {
 			"oProekte": "Über das Projekt",
+			"svojServer": "Eigener Server",
 			"kontaktyIKanaly": "Kontakte und Kanäle",
 			"privatnost": "Datenschutz",
 			"stek": "Technik",

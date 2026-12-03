@@ -1251,7 +1251,14 @@
 			"instructionsAfterCode": "sur votre VPS, ouvrez l'adresse du serveur dans un nouvel onglet du navigateur et acceptez l'avertissement de certificat (auto-signé — c'est normal pour votre propre serveur), puis collez le code d'appairage ci-dessous.",
 			"pairingCodeLabel": "Code d'appairage",
 			"pairingCodePlaceholder": "Collez le code d'appairage depuis install.sh",
-			"connectButton": "Se connecter"
+			"connectButton": "Se connecter",
+			"endpointsApplied": "Le relais {{relay}} est activé en lecture et en écriture. Les nouveaux fichiers et pièces jointes iront vers {{blossom}}, pas vers le serveur précédent.",
+			"endpointsMissing": "Le serveur n'a pas indiqué les adresses du relais et de Blossom. Prenez-les dans la sortie d'install.sh. Le relais va dans la liste des serveurs Relay (lecture et écriture). Blossom va dans la liste des serveurs Blossom, puis il faut le rendre actif. Sinon les nouveaux fichiers partent encore vers le serveur précédent.",
+			"endpointsManualIntro": "Ces adresses n'ont pas pu être activées toutes seules. Collez-les à la main, sinon les nouveaux fichiers partiront encore vers le serveur précédent.",
+			"relayWhere": "Relais (lire et écrire les messages) : {{url}}. Liste des serveurs Relay, les deux cases — lecture et écriture.",
+			"blossomWhere": "Blossom (fichiers et pièces jointes) : {{url}}. Liste des serveurs Blossom, puis « Rendre actif ».",
+			"relayMissing": "Le serveur n'a pas indiqué l'adresse du relais. Prenez wss://… dans la sortie d'install.sh et ajoutez-la à la liste des serveurs Relay (lecture et écriture).",
+			"blossomMissing": "Le serveur n'a pas indiqué l'adresse Blossom. Prenez https://… dans la sortie d'install.sh, ajoutez-la à la liste des serveurs Blossom et rendez-la active."
 		},
 		"blossomServersTitle": "Serveurs Blossom (fichiers/pièces jointes)",
 		"copiedStatus": "Copié",
@@ -1519,6 +1526,7 @@
 		"topicsAria": "Rubriques d'aide",
 		"topics": {
 			"oProekte": "À propos du projet",
+			"svojServer": "Votre propre serveur",
 			"kontaktyIKanaly": "Contacts et chaînes",
 			"privatnost": "Confidentialité",
 			"stek": "Technologies",

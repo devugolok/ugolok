@@ -1,4 +1,5 @@
 import { DomainError } from '../errors.js';
+import { normalizeInstancePushUrl } from '../push/selfhost-bridge.js';
 
 export function decodePairingCode(code) {
   if (typeof code !== 'string' || !code) throw new DomainError('некорректный пейринг-код', 'errors.pairingInvalidCode');
@@ -23,7 +24,14 @@ export function decodePairingCode(code) {
   if (!host || !token || !fingerprint || typeof port !== 'number') {
     throw new DomainError('пейринг-код не содержит host/port/token/fingerprint', 'errors.pairingMissingFields');
   }
-  return { host, port, token, fingerprint };
+  // relay/blossom/push необязательны: старый код их не содержит.
+  // Пустые и не-строки не тащим — клиент не угадывает адреса из host (это часто IP:8443).
+  const out = { host, port, token, fingerprint };
+  if (typeof parsed.relay === 'string' && parsed.relay.trim()) out.relay = parsed.relay.trim();
+  if (typeof parsed.blossom === 'string' && parsed.blossom.trim()) out.blossom = parsed.blossom.trim();
+  const push = normalizeInstancePushUrl(parsed.push);
+  if (push) out.push = push;
+  return out;
 }
 
 export async function fetchAgentStatus(pairing, options = {}) {

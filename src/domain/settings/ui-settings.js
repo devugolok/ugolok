@@ -8,13 +8,14 @@ import { publishDurably } from "../../core/store/outbox.js";
 import { registerTrustedImageOrigins } from "../media/url-guard.js";
 import { registerUserServers } from "../files/servers.js";
 import { BUILD_DEFAULT_RELAYS, getBuildBlossomServers } from "../../config.js";
-import { readBootstrapEndpoints, isLoopbackHost } from "./bootstrap-endpoints.js";
+import { readBootstrapEndpoints, isLoopbackHost, parseRelayUrl, parseBlossomUrl, setSelfHostedTurnPairing } from "./bootstrap-endpoints.js";
 import { buildRelayListEvent } from "../identity/relay-list.js";
 import { buildDmRelayListEvent } from "../identity/dm-relay-list.js";
 import { toEncryptedRow, fromEncryptedRow } from "../../core/store/encrypted-table.js";
 import { UI_SETTINGS_PLAINTEXT_FIELDS } from "../../core/store/table-fields.js";
 import { detectSystemLocale } from "./locale-detection.js";
 import { DomainError } from "../errors.js";
+import { normalizeInstancePushUrl, writeOwnPushBridge } from "../push/selfhost-bridge.js";
 import { DEFAULT_CUSTOM_PALETTE } from "../../ui/theme/palette-apply.js";
 import { normalizeHomePlace } from "./home-place.js";
 
@@ -56,7 +57,7 @@ export const DEFAULT_SETTINGS = {
 	relayUrls: [],
 	blossomUrls: [],
 	activeBlossomUrl: null,
-	selfHostedServer: null, // null | {host, port, token, fingerprint, pairedAt} — Этап 63, И3
+	selfHostedServer: null, // null | {host, port, token, fingerprint, pairedAt, ownTurn?} — Этап 63, И3. ownTurn ставит только сопряжение этой сборки.
 	// Редизайн интерфейса, этап 4 (CONTRACTS.md) — "срок хоть раз ставили".
 	// Управляет появлением кнопки "Сегодня": один раз true -> навсегда true,
 	// даже когда открытых дел с сроком снова стало 0 (REDESIGN-SPEC.md:
@@ -197,6 +198,7 @@ export async function loadUiSettings(ownerPubkey, dbKey) {
 	}
 	registerTrustedImageOrigins(merged.blossomUrls);
 	registerUserServers({ activeUrl: merged.activeBlossomUrl, urls: merged.blossomUrls });
+	mirrorOwnPush(merged);
 	return merged;
 }
 
@@ -344,7 +346,73 @@ export class SelfHostedFingerprintMismatchError extends Error {
 	}
 }
 
-export async function pairSelfHostedServer(ownerPubkey, privKey, dbKey, pairing, publish, { force = false } = {}) {
+function trimmedString(value) {
+	return typeof value === "string" && value.trim() ? value.trim() : "";
+}
+
+// Адрес берётся из ответа инстанса: сначала /status (живой), иначе поле
+// пейринг-кода. host кода сюда не входит — у агента это часто сырой IP.
+export function selfHostedServiceUrls(pairing, status) {
+	return {
+		relay: trimmedString(status?.relay) || trimmedString(pairing?.relay),
+		blossom: trimmedString(status?.blossom) || trimmedString(pairing?.blossom),
+	};
+}
+
+function mergeSelfHostedRelay(relayUrls, raw) {
+	const canonical = parseRelayUrl(raw);
+	if (!canonical) return { relayUrls, applied: false, changed: false, url: "" };
+	const idx = relayUrls.findIndex((r) => parseRelayUrl(r.url) === canonical);
+	if (idx === -1) {
+		return {
+			relayUrls: [...relayUrls, { url: canonical, read: true, write: true }],
+			applied: true,
+			changed: true,
+			url: canonical,
+		};
+	}
+	const prev = relayUrls[idx];
+	if (prev.url === canonical && prev.read && prev.write) {
+		return { relayUrls, applied: true, changed: false, url: canonical };
+	}
+	const next = relayUrls.slice();
+	next[idx] = { url: canonical, read: true, write: true };
+	return { relayUrls: next, applied: true, changed: true, url: canonical };
+}
+
+function mergeSelfHostedBlossom(blossomUrls, active, raw) {
+	const canonical = parseBlossomUrl(raw);
+	if (!canonical) return { blossomUrls, activeBlossomUrl: active, applied: false, changed: false, url: "" };
+	const next = blossomUrls.slice();
+	const idx = next.findIndex((u) => parseBlossomUrl(u) === canonical);
+	if (idx === -1) next.push(canonical);
+	else if (next[idx] !== canonical) next[idx] = canonical;
+	const changed = active !== canonical || next.length !== blossomUrls.length || next.some((u, i) => u !== blossomUrls[i]);
+	return { blossomUrls: next, activeBlossomUrl: canonical, applied: true, changed, url: canonical };
+}
+
+// Что показать человеку, если адреса не удалось включить самим.
+// kind: applied — оба включены; missing — инстанс их не прислал;
+// manual — адрес есть, но в список его не положили (или прислали только один).
+export function selfHostedApplyNotice(result) {
+	const manualRelay = !result.relayApplied && result.relayRaw ? result.relayRaw : "";
+	const manualBlossom = !result.blossomApplied && result.blossomRaw ? result.blossomRaw : "";
+	const missingRelay = !result.relayApplied && !result.relayRaw;
+	const missingBlossom = !result.blossomApplied && !result.blossomRaw;
+	if (result.relayApplied && result.blossomApplied) {
+		return { kind: "applied", relay: result.relay, blossom: result.blossom };
+	}
+	if (missingRelay && missingBlossom) return { kind: "missing" };
+	return {
+		kind: "manual",
+		relay: manualRelay,
+		blossom: manualBlossom,
+		missingRelay,
+		missingBlossom,
+	};
+}
+
+export async function pairSelfHostedServer(ownerPubkey, privKey, dbKey, pairing, publish, { force = false, status = null } = {}) {
 	const settings = await loadUiSettings(ownerPubkey, dbKey);
 	const existing = settings.selfHostedServer;
 	if (
@@ -356,13 +424,61 @@ export async function pairSelfHostedServer(ownerPubkey, privKey, dbKey, pairing,
 	) {
 		throw new SelfHostedFingerprintMismatchError(existing.fingerprint, pairing.fingerprint);
 	}
-	const selfHostedServer = { ...pairing, pairedAt: Math.floor(Date.now() / 1000) };
-	await saveUiSettings(ownerPubkey, privKey, dbKey, { ...settings, selfHostedServer }, publish);
+	const raw = selfHostedServiceUrls(pairing, status);
+	const relay = mergeSelfHostedRelay(settings.relayUrls, raw.relay);
+	const blossom = mergeSelfHostedBlossom(settings.blossomUrls, settings.activeBlossomUrl, raw.blossom);
+	const push = normalizeInstancePushUrl(pairing.push);
+	// ownTurn — метка этой сборки. Запись без неё (сопряжение старого клиента)
+	// звонки на свой coturn не переводит: человек вставляет код ещё раз, когда
+	// и клиент, и агент уже этой сборки.
+	const selfHostedServer = { ...pairing, pairedAt: Math.floor(Date.now() / 1000), ownTurn: true };
+	delete selfHostedServer.push;
+	delete selfHostedServer.ownPush;
+	// ownPush только вместе с явным https-адресом. Старое сопряжение без поля
+	// само на свой мост не переезжает.
+	if (push) {
+		selfHostedServer.push = push;
+		selfHostedServer.ownPush = true;
+	}
+	writeOwnPushBridge(push);
+	await saveUiSettings(
+		ownerPubkey,
+		privKey,
+		dbKey,
+		{
+			...settings,
+			relayUrls: relay.relayUrls,
+			blossomUrls: blossom.blossomUrls,
+			activeBlossomUrl: blossom.activeBlossomUrl,
+			selfHostedServer,
+		},
+		publish,
+	);
+	if (relay.changed) await publishRelayList(privKey, relay.relayUrls, publish);
+	setSelfHostedTurnPairing(selfHostedServer);
+	return {
+		relay: relay.url,
+		blossom: blossom.url,
+		relayRaw: raw.relay,
+		blossomRaw: raw.blossom,
+		relayApplied: relay.applied,
+		blossomApplied: blossom.applied,
+		relayChanged: relay.changed,
+		blossomChanged: blossom.changed,
+	};
 }
 
 export async function unpairSelfHostedServer(ownerPubkey, privKey, dbKey, publish) {
 	const settings = await loadUiSettings(ownerPubkey, dbKey);
+	writeOwnPushBridge("");
 	await saveUiSettings(ownerPubkey, privKey, dbKey, { ...settings, selfHostedServer: null }, publish);
+	setSelfHostedTurnPairing(null);
+}
+
+function mirrorOwnPush(settings) {
+	const srv = settings?.selfHostedServer;
+	const push = srv?.ownPush === true ? normalizeInstancePushUrl(srv.push) : "";
+	writeOwnPushBridge(push);
 }
 
 // Редизайн интерфейса, этап 4 (CONTRACTS.md) — вызывается UI (channel.jsx's
