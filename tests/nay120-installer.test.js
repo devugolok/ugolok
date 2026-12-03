@@ -37,7 +37,7 @@ test("compose не публикует тысячи UDP и берёт публи�
 	const compose = readFileSync("agent/compose/docker-compose.yml", "utf8");
 	assert.equal(compose.includes("49152-65535:49152-65535"), false);
 	assert.match(compose, /network_mode:\s*host/);
-	assert.match(compose, /ghcr\.io\/devugolok\/ugolok-relay:1\.0\.0/);
+	assert.match(compose, /ghcr\.io\/devugolok\/ugolok-relay:1\.0\.1/);
 	assert.match(compose, /ghcr\.io\/devugolok\/ugolok-blossom:1\.2\.1/);
 	assert.match(compose, /chown", "-R", "1000:1000"/);
 	assert.equal(compose.includes("git.ugolok.tech"), false);
