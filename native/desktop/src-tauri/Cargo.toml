@@ -1,0 +1,47 @@
+[package]
+name = "ugolok-desktop"
+version = "0.1.0"
+description = "Уголок — desktop-приложение (Windows/macOS/Linux, Tauri 2)"
+authors = []
+license = ""
+repository = ""
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+[lib]
+name = "app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+log = "0.4"
+tauri = { version = "2", features = ["tray-icon", "image-png", "devtools"] }
+tauri-plugin-log = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-window-state = "2"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# feature "deep-link" — повторный запуск по ссылке ugolok://… (Windows/Linux
+# запускают новый процесс) пересылает ссылку в уже открытое окно.
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+# Ссылка-приглашение ugolok://r#<данные> открывает «Быструю связь» в приложении
+# (кнопка «Открыть в приложении» на странице приглашения в браузере): https-
+# ссылки настольные системы приложениям не отдают, только свою схему.
+tauri-plugin-deep-link = "2"
+
+# Э3, найдено живьём (владелец, Mac mini, 2026-09-27) — macOS App Nap
+# обрывает WebSocket relay-соединение (code 1005) короткими циклами, даже
+# пока окно приложения на экране, если оно не в фокусе (напр. открыт
+# инспектор). NSAppSleepDisabled в Info.plist это НЕ лечит (задокументированный
+# факт — сама App Nap работает на уровне процесса, не декларации в plist) —
+# нужен настоящий activity-токен через NSProcessInfo, см. lib.rs.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3", features = ["NSProcessInfo", "NSString"] }

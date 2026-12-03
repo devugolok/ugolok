@@ -1,0 +1,148 @@
+test.ugolok.tech {
+	encode gzip
+	# Этап 6 (TZ-cicd-hardening) — тот же turncreds-server, что и на проде
+	# (общий coturn — см. deploy/island/README.md "Ветки и выкладка", "TURN общий").
+	# handle — не порядок в файле, а встроенный порядок директив Caddy; голый
+	# try_files ВНЕ handle выполнился бы раньше и переписал путь до того, как
+	# этот matcher успел бы сработать. Несколько handle-блоков в одном сервере
+	# — единственный способ получить взаимоисключающий порядок "как написано".
+	handle /api/turn-credentials {
+		reverse_proxy 127.0.0.1:8090
+	}
+	# Экран «Скачать» — пакеты последнего релиза под своим доменом
+	# (scripts/sync-downloads.sh по cron пользователя ugolok). Лежат в
+	# /var/www/ugolok/dl: туда ugolok пишет без sudo (группа caddy), а
+	# deploy-env.sh исключает /dl/ из rsync --delete. Отдельный handle — чтобы
+	# несуществующий файл давал 404, а не index.html из try_files ниже. Тот же
+	# каталог у prod и test — пакеты одни на оба стенда.
+	handle_path /dl/* {
+		root * /var/www/ugolok/dl
+		file_server
+	}
+	# NAY-47: file_server отдаёт реальные файлы из dist (llms.txt, help/*.html,
+	# robots.txt) ДО try_files. Без файла в dist путь вроде /llms.txt уходил
+	# бы в SPA-фолбэк на 3,9 МБ index.html. Общий фолбэк для неизвестных
+	# путей без расширения пока оставляем; сужать только после «да» Андрея.
+	handle {
+		root * /var/www/ugolok-test
+		file_server
+		try_files {path} /index.html
+	}
+	header {
+		X-Content-Type-Options nosniff
+		Strict-Transport-Security "max-age=31536000"
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+		# SEO-BRAND-TZ.md, шаг 4 — test-стенд не должен попадать в индекс
+		# поисковиков (дубль прод-контента под другим доменом).
+		X-Robots-Tag "noindex, nofollow"
+		Content-Security-Policy "base-uri 'self'; object-src 'none'; frame-ancestors 'none'"
+	}
+	header /service-worker.js Cache-Control "no-cache"
+	header / Cache-Control "no-cache"
+	header /index.html Cache-Control "no-cache"
+	header /config.json Cache-Control "no-cache"
+	header /api/turn-credentials Cache-Control "no-store"
+	header /dl/latest.json Cache-Control "no-cache"
+	# Имена пакетов с версией — файл под одним именем не меняется.
+	header /dl/ugolok-* Cache-Control "public, max-age=86400"
+	header /dl/ugolok-* Content-Disposition attachment
+	# Без этого типа Android-браузер не предлагает установку сразу после загрузки.
+	header /dl/*.apk Content-Type application/vnd.android.package-archive
+	# SEO-BRAND-TZ.md, проверка п.2 — .webmanifest не входит во встроенную
+	# таблицу MIME Caddy (file_server отдавал бы его вовсе без Content-Type).
+	header /site.webmanifest Content-Type "application/manifest+json"
+}
+
+relay.test.ugolok.tech {
+	tls {
+		alpn http/1.1
+	}
+	# notify-webhook / Э-PUSH на тестовом острове — как relay.ugolok.tech в prod.caddy.
+	# Мост (8093) и ntfy (2587) поднимаются профилем "push"; пока их нет — 502 только на /push/*.
+	handle /push/register {
+		reverse_proxy 127.0.0.1:8093
+	}
+	handle /push/webhook* {
+		reverse_proxy 127.0.0.1:8093
+	}
+	handle_path /push/* {
+		reverse_proxy 127.0.0.1:2587
+	}
+	handle {
+		reverse_proxy 127.0.0.1:7778 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Real-IP {remote_host}
+			flush_interval -1
+			transport http {
+				versions 1.1
+				read_timeout 0
+				write_timeout 0
+			}
+		}
+	}
+	header -Alt-Svc
+	header {
+		X-Content-Type-Options nosniff
+		Strict-Transport-Security "max-age=31536000"
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+}
+
+blossom.test.ugolok.tech {
+	# зеркало blossom.ugolok.tech из prod.caddy — держать в синхроне.
+	request_body {
+		max_size 512MB
+	}
+	# GET / — проба здоровья у клиентов до 2026-10-20 (новые ходят на /.well-known/health):
+	# 404 в журнале каждые 45 с от каждого клиента. Переписываем на health самого Blossom —
+	# 200 с CORS от Gin, без отдельного ответа Caddy (respond 204 потерял бы CORS-заголовки).
+	@root {
+		method GET HEAD
+		path /
+	}
+	rewrite @root /.well-known/health
+	@blob {
+		method GET HEAD
+		path_regexp blobhash ^/([0-9a-f]{2})([0-9a-f]{62})$
+	}
+	handle @blob {
+		@have file {
+			root /var/lib/ugolok/test/blossom
+			try_files /blobs/{re.blobhash.1}/{re.blobhash.1}{re.blobhash.2}
+		}
+		handle @have {
+			rewrite * /blobs/{re.blobhash.1}/{re.blobhash.1}{re.blobhash.2}
+			root * /var/lib/ugolok/test/blossom
+			header Cache-Control "public, max-age=31536000, immutable"
+			file_server
+		}
+		handle {
+			reverse_proxy 127.0.0.1:8001 {
+				flush_interval -1
+				transport http {
+					read_timeout 3600s
+					write_timeout 3600s
+				}
+			}
+		}
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8001 {
+			flush_interval -1
+			transport http {
+				read_timeout 3600s
+				write_timeout 3600s
+			}
+		}
+	}
+	header {
+		X-Content-Type-Options nosniff
+		Strict-Transport-Security "max-age=31536000"
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+	}
+	log {
+		output file /var/log/caddy/blossom-test-access.log
+	}
+}

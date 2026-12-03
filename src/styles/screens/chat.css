@@ -1,0 +1,499 @@
+/* Экран (слой screens). Переписка: список чатов, пузыри, поле ввода, вложения, реакции. */
+.message-receipt-wrap {
+	display: inline-flex;
+	line-height: 1;
+}
+.message-receipt {
+	display: inline-flex;
+	align-items: center;
+	margin-inline-start: -0.15em;
+}
+.message-receipt .icon {
+	width: 0.9em;
+	height: 0.9em;
+}
+.message-receipt[data-kind="delivered"] .icon:last-child,
+.message-receipt[data-kind="read"] .icon:last-child {
+	margin-inline-start: -0.35em;
+}
+.message-receipt[data-kind="read"] {
+	color: var(--accent);
+}
+.message-receipt[data-kind="failed"] {
+	color: var(--bad);
+}
+
+.attach-tray-film {
+	display: flex;
+	gap: 0.4rem;
+	overflow-x: auto;
+	padding-bottom: 0.15rem;
+}
+.attach-tray-thumb {
+	position: relative;
+	width: 52px;
+	height: 52px;
+	border-radius: 0.65rem;
+	overflow: hidden;
+	flex: none;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	background-size: cover;
+	background-position: center;
+}
+.attach-tray-thumb img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	display: block;
+}
+.attach-tray-thumb-play {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	background: color-mix(in oklch, var(--fg) 55%, transparent);
+	color: var(--accent-contrast);
+}
+.attach-tray-thumb-play .icon {
+	width: 1.25rem;
+	height: 1.25rem;
+}
+.attach-tray-thumb-file {
+	display: grid;
+	place-items: center;
+	height: 100%;
+	font-size: var(--step--2);
+	text-align: center;
+	color: var(--muted);
+	gap: 0;
+}
+/* button[type="button"].attach-tray-thumb-remove — тот же запас, что
+   у .media-mini-bar-btn: глобальное `button:has(> .icon)` даёт
+   padding-inline: var(--step-0) и растягивает 16px-круг в эллипс,
+   SVG сжимается паддингом до точки (живой фидбек 2026-09-10). */
+button[type="button"].attach-tray-thumb-remove {
+	position: absolute;
+	top: 2px;
+	right: 2px;
+	width: 1.25rem;
+	height: 1.25rem;
+	min-width: 1.25rem;
+	min-height: 1.25rem;
+	border: 0;
+	border-radius: 50%;
+	background: color-mix(in oklch, var(--black) 75%, transparent);
+	color: var(--white);
+	padding: 0;
+	gap: 0;
+	display: grid;
+	place-items: center;
+	line-height: 1;
+	flex: none;
+}
+.attach-tray-thumb-remove .icon {
+	flex: none;
+	width: 10px;
+	height: 10px;
+	min-width: 10px;
+	min-height: 10px;
+}
+.attach-tray-thumb-error {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	background: color-mix(in oklch, var(--bad) 85%, transparent);
+	color: var(--white);
+	font-size: 0.55rem;
+	padding: 0.1rem;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.attach-layouts {
+	display: flex;
+	gap: 0.3rem;
+	flex-wrap: wrap;
+	border: 0;
+	padding: 0;
+	margin: 0;
+	min-width: 0;
+}
+.attach-layouts button {
+	border: 1px solid var(--border);
+	background: var(--surface);
+	color: var(--muted);
+	border-radius: 0.55rem;
+	padding: 0.22rem 0.45rem;
+	font-size: var(--step--2);
+}
+.attach-layouts button.is-on {
+	border-color: var(--accent);
+	color: var(--fg);
+	box-shadow: 0 0 0 1px var(--accent);
+}
+.attach-layout-hint {
+	margin: 0;
+	font-size: var(--step--2);
+	color: var(--muted);
+}
+.attach-caption {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3xs);
+	min-inline-size: 0;
+}
+.attach-caption__input {
+	inline-size: 100%;
+	min-block-size: var(--tap);
+	max-block-size: 7.5rem;
+	padding: var(--space-2xs) var(--space-s);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--bubble-radius);
+	background-color: var(--field);
+	line-height: 1.35;
+	resize: none;
+	overflow-y: auto;
+}
+.attach-caption__input:focus-visible {
+	border-color: var(--accent);
+	outline: none;
+}
+
+/* Живой фидбег — стикер-сообщение (StickerView, sticker-view.jsx): крупная
+   SVG-иконка вместо markdown-текста внутри пузыря/строки сообщения —
+   пользователь явно попросил "прям большое", не юникод-эмодзи мелким
+   текстом. Размер — через font-size (Icon's <svg width="1em">), не
+   width/height напрямую: масштабируется вместе с --step-шкалой. */
+.sticker-view {
+	font-size: 4rem;
+}
+
+html:has(.auth-layout),
+body:has(.auth-layout) {
+	background:
+		radial-gradient(
+			ellipse 80% 50% at 50% -10%,
+			color-mix(in oklch, var(--accent) 18%, transparent),
+			transparent
+		),
+		var(--bg);
+	background-attachment: fixed;
+}
+/* ================================================================== *
+ *  Стартовый экран (вход/регистрация, unlock.jsx) — вёрстка          *
+ *  предоставлена пользователем, перенесена из отдельного <style>     *
+ *  на чистом HTML/CSS. Токены — те же переменные minimal.css, ничего *
+ *  нового не заведено, кроме локальных производных на .auth-layout.  *
+ * ================================================================== */
+
+.auth-layout {
+	--rule-accent: calc(var(--border-width) * 3);
+	--surface-raised: color-mix(in oklch, var(--surface), var(--fg) 5%);
+
+	/* Редизайн Unlock: одна колонка (hero → форма → подключение →
+	   быстрая связь). Сайдбар больше не отдельная область. */
+	grid-template-areas:
+		"header"
+		"main"
+		"footer";
+	grid-template-rows: auto 1fr auto;
+}
+/* .row (раскладка) уже в JSX. */
+.srv__add .input,
+.srv__add input {
+	flex: 1;
+}
+/* Превью видео/аудио-вложения строкой: иконка, имя, размер. Свой вид
+   элемента вложения, не роль кнопки. */
+.media-attachment-preview {
+	padding: var(--space-2xs) var(--space-s);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius);
+	background: none;
+	color: var(--fg);
+	font-weight: var(--weight-normal);
+	text-align: start;
+}
+@media (hover: hover) {
+	.media-attachment-preview:hover {
+		background-color: color-mix(in oklch, var(--fg) 6%, transparent);
+	}
+}
+.audio__play {
+	width: 1.75rem;
+	height: 1.75rem;
+	border-radius: var(--radius-full);
+	flex: none;
+	display: grid;
+	place-items: center;
+	background-color: var(--surface-raised);
+	color: var(--accent);
+	font-size: var(--step--2);
+	padding-inline-start: 2px;
+}
+.wave {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	flex: 1;
+	height: 1.625rem;
+	overflow: hidden;
+	min-width: 0;
+}
+.wave i {
+	display: block;
+	width: 3px;
+	border-radius: 2px;
+	background-color: var(--surface-raised);
+	flex: none;
+}
+.audio__len {
+	font-size: var(--step--2);
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+	flex: none;
+}
+.tile {
+	aspect-ratio: 1;
+	border-radius: var(--radius-sm);
+	display: grid;
+	place-items: center;
+	gap: var(--space-3xs);
+	font-size: var(--step--2);
+	color: var(--muted);
+	background-color: var(--surface);
+	background-repeat: no-repeat;
+	border: var(--border-width) solid var(--border);
+	padding: 0;
+	text-align: center;
+}
+.tile--more {
+	background-color: var(--surface-raised);
+}
+.collection-summary {
+	font-size: var(--step--1);
+	color: var(--muted);
+	margin: 0;
+}
+/* Вид строки — .list-row (components/list-row.css); здесь — место
+   строки в списке чатов. */
+.chat-list__item {
+	position: relative;
+	display: flex;
+	align-items: center;
+}
+/* Справа в строке — место под корзину «удалить» (в углу, поверх плашки). */
+.chat-list__item > .list-row {
+	flex: 1 1 auto;
+	padding-inline-end: 2.5rem;
+}
+.chat-list__delete {
+	z-index: var(--z-raised);
+}
+/* Звезда в строке чата — в одной линии с именем, не подписью под ним. */
+.chat-list .fav-toggle {
+	align-self: center;
+}
+
+/* Входящие «незнакомец хочет написать» на экране «Чаты». */
+.inbox-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2xs);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.inbox-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-xs);
+	padding: var(--space-xs) var(--space-s);
+	background-color: var(--surface);
+	border-radius: var(--radius-lg);
+	margin: 0;
+}
+.inbox-row__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2xs);
+}
+.inbox-row__note {
+	flex: 1 0 100%;
+	margin: 0;
+	color: var(--bad);
+}
+
+/* Звёздочка «в избранное» на строке. */
+.fav-toggle {
+	flex: none;
+	background: none;
+	padding-block: var(--space-3xs);
+	padding-inline-start: var(--space-2xs);
+	padding-inline-end: 5px;
+	line-height: 0;
+	cursor: pointer;
+	transition: opacity var(--transition-speed) var(--transition-ease), color var(--transition-speed) var(--transition-ease);
+	inset: auto;
+	opacity: 0.55;
+	color: var(--muted);
+}
+.fav-toggle[aria-pressed="true"] {
+	opacity: 1;
+	color: var(--gold);
+}
+
+/* ---- 5. Тред: шапка, пузыри, композер ------------------------------- */
+
+.message-list.stack {
+	gap: 0;
+	padding-block: var(--space-xs);
+}
+/* Зазор между пузырями — только у видимого среза. Проставки сверху и снизу
+   в этот зазор не входят, иначе высота ленты разъедется с моделью. */
+.message-slice.stack {
+	gap: var(--space-xs);
+}
+.message-slice-pad {
+	flex: none;
+	inline-size: 100%;
+}
+/* Кнопка «к новым»: липнет к низу ленты, пока человек читает историю выше.
+   Счётчик — только сообщения новее места, где он ушёл с низа. */
+.chat-jump {
+	position: sticky;
+	inset-block-end: var(--space-xs);
+	z-index: var(--z-sticky);
+	align-self: center;
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-3xs);
+	margin-block-start: var(--space-xs);
+	min-block-size: var(--tap);
+	padding: var(--space-2xs) var(--space-s);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-full);
+	background: var(--bg);
+	color: var(--fg);
+	box-shadow: 0 0.25rem 1rem color-mix(in oklch, var(--fg), transparent 82%);
+	font-size: var(--step--1);
+	cursor: pointer;
+}
+.chat-jump .icon {
+	inline-size: 1rem;
+	block-size: 1rem;
+}
+.chat-jump:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+.message-receipt[data-kind="read"] {
+	color: var(--accent);
+}
+.upload-percent {
+	min-inline-size: 2.75rem;
+	text-align: end;
+	font-variant-numeric: tabular-nums;
+	color: var(--muted);
+	font-size: var(--step--1);
+}
+/* Справа у строки — узкая колонка действий: звезда внизу, корзина сверху. Место под неё
+   зарезервировано, чтобы кнопки не налезали на время и счётчик. */
+.chat-list__delete,
+.chat-list__delete:has(> .icon) {
+	position: absolute;
+	inset-block-start: var(--space-2xs);
+	inset-inline-end: var(--space-2xs);
+	display: grid;
+	place-items: center;
+	inline-size: 1.75rem;
+	block-size: 1.75rem;
+	min-inline-size: 0;
+	min-block-size: 0;
+	padding: 0;
+	border: 0;
+	border-radius: var(--radius-full);
+	background: none;
+	color: var(--muted);
+	opacity: 0.55;
+	line-height: 0;
+}
+.chat-list__delete .icon {
+	inline-size: 1.0625rem;
+	block-size: 1.0625rem;
+}
+.chat-list__delete:hover:not(:disabled),
+.chat-list__delete:focus-visible {
+	opacity: 1;
+	color: var(--bad);
+	background-color: color-mix(in oklch, var(--bad), transparent 88%);
+}
+/* С мышью корзина проявляется по наведению на строку; на сенсорных — всегда видна тихо. */
+@media (hover: hover) {
+	.chat-list__delete {
+		opacity: 0;
+	}
+	.chat-list__item:hover .chat-list__delete,
+	.chat-list__item:focus-within .chat-list__delete {
+		opacity: 0.7;
+	}
+	.chat-list__item .chat-list__delete:hover,
+	.chat-list__item .chat-list__delete:focus-visible {
+		opacity: 1;
+	}
+}
+@keyframes media-progress-slide {
+	from { transform: translateX(-100%); }
+	to { transform: translateX(300%); }
+}
+
+/* Цитата ответа над текстом пузыря. */
+.reply-quote {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 0.125rem;
+	inline-size: 100%;
+	padding: 0.25rem 0.5rem;
+	border: 0;
+	border-inline-start: 3px solid var(--accent);
+	border-radius: var(--radius-sm);
+	background-color: color-mix(in oklch, var(--fg), transparent 93%);
+	text-align: start;
+	font: inherit;
+	font-size: var(--step--1);
+	color: inherit;
+	cursor: pointer;
+}
+.reply-quote__name {
+	font-weight: var(--weight-bold);
+	color: var(--accent);
+}
+.reply-quote__text {
+	color: var(--muted);
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+}
+@keyframes reply-jump-flash {
+	0%, 40% { box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent), transparent 40%); }
+	100% { box-shadow: 0 0 0 3px transparent; }
+}
+
+/* «Цитировать» рядом с выделенным текстом. */
+.btn.quote-selection-button {
+	position: fixed;
+	z-index: var(--z-float);
+	translate: -50% 0;
+	box-shadow: 0 0.25rem 1rem color-mix(in oklch, var(--fg), transparent 70%);
+}
+.quote-selection-button .icon {
+	inline-size: 1em;
+	block-size: 1em;
+}

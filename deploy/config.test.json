@@ -1,0 +1,24 @@
+{
+  "instanceName": "test.ugolok.tech",
+  "relays": [
+    "wss://relay.test.ugolok.tech"
+  ],
+  "bootstrapRelays": [
+    "wss://relay.test.ugolok.tech"
+  ],
+  "blossomServers": [
+    "https://blossom.test.ugolok.tech"
+  ],
+  "iceServers": [
+    {
+      "urls": "stun:ugolok.tech:3478"
+    },
+    {
+      "urls": "turn:ugolok.tech:3478?transport=udp"
+    },
+    {
+      "urls": "turn:ugolok.tech:3478?transport=tcp"
+    }
+  ],
+  "turnCredentialsUrl": "/api/turn-credentials"
+}

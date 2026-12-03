@@ -1,0 +1,155 @@
+/* Строка списка (чаты, журнал): плашка на поверхности — слева аватар или
+   иконка типа, в середине заголовок и текст, справа время и счётчик.
+   Список строк — .list: колонка с зазором, без маркеров. */
+.list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2xs);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.list-row {
+	position: relative;
+	display: grid;
+	grid-template-columns: var(--avatar-xl) minmax(0, 1fr) auto;
+	align-items: center;
+	column-gap: var(--space-s);
+	inline-size: 100%;
+	min-block-size: 4.5rem;
+	padding: var(--space-xs) var(--space-s);
+	border: 0;
+	border-radius: var(--radius-card);
+	background-color: var(--surface);
+	color: var(--fg);
+	font-weight: var(--weight-normal);
+	text-align: start;
+}
+@media (hover: hover) {
+	.list-row:hover {
+		filter: brightness(0.985);
+	}
+}
+
+/* Аватар (<Avatar size="xl">) или иконка типа в круге того же размера. */
+.list-row__lead {
+	grid-row: 1 / span 2;
+	display: grid;
+	place-items: center;
+	inline-size: var(--avatar-xl);
+	block-size: var(--avatar-xl);
+	border-radius: var(--radius-pill);
+	overflow: hidden;
+	background-color: var(--surface-raised);
+	color: var(--muted);
+}
+.list-row__lead > .icon {
+	inline-size: 1.5rem;
+	block-size: 1.5rem;
+}
+.list-row__lead--accent {
+	background-color: color-mix(in oklch, var(--accent), var(--bg) 88%);
+	color: var(--accent);
+}
+.list-row__lead--bad {
+	color: var(--bad);
+}
+
+.list-row__main {
+	grid-column: 2;
+	grid-row: 1 / span 2;
+	display: flex;
+	flex-direction: column;
+	gap: 0.125rem;
+	min-inline-size: 0;
+}
+/* Заголовок — до двух строк, текст — до --lines строк (по умолчанию двух). */
+.list-row__title {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	color: var(--fg);
+	font-size: var(--step-1);
+	font-weight: var(--weight-medium);
+	line-height: var(--leading-snug);
+}
+.list-row__text {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: var(--lines, 2);
+	color: var(--muted);
+	font-size: var(--step-0);
+	line-height: 1.3;
+}
+
+.list-row__side {
+	grid-column: 3;
+	grid-row: 1 / span 2;
+	align-self: stretch;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	justify-content: center;
+	gap: var(--space-2xs);
+}
+.list-row__time {
+	color: var(--muted);
+	font-size: var(--step--1);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+/* Прочитанное — тише: заголовок обычным весом, текст и время бледнее. */
+.list-row--read .list-row__title {
+	font-weight: var(--weight-normal);
+}
+.list-row--read .list-row__text,
+.list-row--read .list-row__time {
+	opacity: 0.85;
+}
+
+/* Строка-плашка с отдельными кнопками внутри (список чатов): плашка — не
+   кнопка (кнопку в кнопку не вложить), её целиком открывает кнопка-имя,
+   растянутая на всю плашку (::after); кнопки рядом с именем и в углу лежат
+   поверх и нажимаются отдельно. */
+.list-row__head {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	column-gap: var(--space-2xs);
+	min-inline-size: 0;
+}
+.list-row__open {
+	display: block;
+	overflow: hidden;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	text-align: start;
+	cursor: pointer;
+}
+.list-row__open::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+}
+.list-row:has(:where(.list-row__open:focus-visible)) {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+.list-row__open:focus-visible {
+	outline: none;
+}
+.list-row__head > :not(.list-row__open) {
+	position: relative;
+	z-index: var(--z-raised);
+}
+

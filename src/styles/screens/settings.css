@@ -1,0 +1,267 @@
+/* Экран (слой screens). Настройки, профиль, безопасность, тарифы. */
+/* Колонка, не ряд: герой 16:9 на всю ширину карточки, поля под ним.
+   На десктопе колонка не растягивается шире 36rem. */
+.profile-avatar-square,
+.profile-avatar-square-fallback {
+	width: 100%;
+	height: auto;
+	aspect-ratio: 16 / 9;
+	object-fit: cover;
+	border-radius: var(--radius-lg);
+	border: var(--border-width) solid var(--border);
+	background-color: var(--surface-raised);
+}
+/* .stack (раскладка) уже в JSX. */
+.keybox code {
+	flex: 1;
+	min-width: 0;
+	font-family: var(--font-mono);
+	font-size: var(--step--1);
+	color: var(--muted);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* .stack (раскладка) уже в JSX. */
+.srv__list {
+	margin: 0 0 var(--space-s);
+}
+/* .row (раскладка) уже в JSX — у пустого состояния (только текст) отсутствие
+   .row не влияет на вид, но общее правило одно на оба варианта. */
+.srv__item {
+	padding: var(--space-2xs) var(--space-2xs) var(--space-2xs) var(--space-s);
+	background-color: var(--surface-raised);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius);
+}
+.srv__url {
+	flex: 1;
+	min-width: 0;
+	font-family: var(--font-mono);
+	font-size: var(--step--1);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.badge-on {
+	flex: none;
+	font-size: var(--step--2);
+	color: var(--accent-2);
+	background-color: color-mix(in oklch, var(--accent-2), transparent 84%);
+	padding: 2px var(--space-2xs);
+	border-radius: var(--radius-full);
+	white-space: nowrap;
+}
+
+/* ---- 3. Образцы цвета --------------------------------------------- *
+ * Было: пятнадцать <button>, то есть пятнадцать заливок акцентным
+ * цветом, внутри каждой — кружок нужного оттенка и подпись. Цвет,
+ * который выбираешь, конкурировал с цветом кнопки, на которой он
+ * нарисован. Стало: сам образец И ЕСТЬ кнопка. Подписи убраны —
+ * "олива" и "бирюза" не сообщают ничего сверх видимого цвета.        */
+.swatch {
+	inline-size: 2.25rem;
+	block-size: 2.25rem;
+	padding: 3px;
+	border: 2px solid transparent;
+	border-radius: var(--radius-full);
+	cursor: pointer;
+}
+.swatch:hover {
+	background-color: transparent;
+	border-color: var(--border);
+}
+.swatch:active {
+	transform: none;
+}
+.swatch > span {
+	display: block;
+	inline-size: 100%;
+	block-size: 100%;
+}
+.swatch[aria-pressed="true"] {
+}
+
+/* npub — код в рамке + отдельная кнопка-копия (реальная <button>, не
+   div с role="button"/tabIndex/onKeyDown — пользователь: "семантику не
+   нарушать", настоящая кнопка доступна с клавиатуры сама по себе). */
+.keybox {
+	border-radius: var(--radius);
+	padding: var(--space-2xs) var(--space-2xs) var(--space-2xs) var(--space-s);
+	border: none;
+	background-color: var(--surface-raised);
+}
+
+/* Метка и пояснение строки настроек / поля. */
+.set-label {
+	color: var(--muted);
+	font-size: var(--step--1);
+}
+
+/* ---- 7. Профиль ----------------------------------------------------- */
+.profile-page {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-m);
+	max-inline-size: 40rem;
+	inline-size: 100%;
+	margin-inline: auto;
+}
+.profile-photo {
+	gap: var(--space-s);
+}
+.profile-hero {
+	/* Было 16:9 (макет 0teqm.jpg, "фото-герой") — живой фидбек: превью на
+	   редактировании расходилось с тем, как аватар реально рендерится
+	   везде в приложении и как его
+	   реально хранит avatar-resize.js (центр-кроп в квадрат ≤256px).
+	   Широкий превью вводил в заблуждение, что сохранится не то, что
+	   видно при редактировании. */
+	inline-size: 100%;
+	aspect-ratio: 1 / 1;
+	max-inline-size: 20rem;
+	margin-inline: auto;
+	border-radius: var(--radius-lg);
+	overflow: hidden;
+	background-color: var(--surface-raised);
+}
+.profile-hero__open {
+	display: block;
+	inline-size: 100%;
+	block-size: 100%;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	cursor: zoom-in;
+}
+.profile-avatar-square {
+	inline-size: 100%;
+	block-size: 100%;
+	object-fit: cover;
+	border-radius: 0;
+	border: 0;
+}
+.profile-avatar-square-fallback {
+	display: grid;
+	place-items: center;
+	font-size: var(--step-5);
+	color: var(--muted);
+	font-weight: var(--weight-medium);
+}
+.profile-photo__actions {
+	display: flex;
+	justify-content: center;
+	gap: var(--space-l);
+}
+.profile-fields {
+	gap: var(--space-s);
+}
+.field-card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-xs);
+	padding: var(--space-s) var(--space-m);
+	background-color: var(--surface);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-lg);
+}
+.field-card__label {
+	display: block;
+	margin: 0;
+	color: var(--muted);
+	font-size: var(--step--1);
+	font-weight: var(--weight-normal);
+}
+.field-card__row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-s);
+	min-block-size: 2.75rem;
+}
+.field-card__value {
+	background: none;
+	border: 0;
+	padding: 0;
+	font-size: var(--step-1);
+	font-family: var(--font-mono);
+	color: var(--fg);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.field-card__hint {
+	padding-block-start: var(--space-2xs);
+	border-block-start: var(--border-width) solid var(--hairline);
+	color: var(--muted);
+	font-size: var(--step--1);
+	max-inline-size: none;
+}
+.field-card textarea {
+	background-color: var(--field);
+	min-block-size: 6rem;
+}
+.field-card__foot {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: var(--space-s);
+}
+.field-card__foot .field-card__hint {
+	border: 0;
+	padding: 0;
+	margin-inline-end: auto;
+}
+.profile-danger {
+	margin-block-start: var(--space-xs);
+	padding-block-start: var(--space-s);
+	border-block-start: var(--border-width) solid var(--hairline);
+}
+/* Образцы цвета: пять кружков, выбранный — кольцо и галочка. */
+.palette-section {
+	padding-block: var(--space-s);
+}
+.palette-section .set-label {
+	font-size: var(--step-1);
+	font-weight: var(--weight-medium);
+	color: var(--fg);
+}
+.swatch-grid {
+	gap: var(--space-s);
+	flex-wrap: wrap;
+}
+.swatch,
+.swatch:has(> span) {
+	position: relative;
+	inline-size: 3rem;
+	block-size: 3rem;
+	padding: 0;
+	border: 2px solid transparent;
+	border-radius: var(--radius-full);
+	background: none;
+	display: grid;
+	place-items: center;
+}
+.swatch > span {
+	inline-size: 2.5rem;
+	block-size: 2.5rem;
+	border-radius: var(--radius-full);
+}
+.swatch[aria-pressed="true"] {
+	border-color: var(--accent);
+}
+.swatch[aria-pressed="true"]::after {
+	content: "";
+	position: absolute;
+	inset-inline-start: 50%;
+	inset-block-start: 46%;
+	inline-size: 0.5rem;
+	block-size: 0.9rem;
+	border: solid var(--accent-contrast);
+	border-width: 0 2.5px 2.5px 0;
+	rotate: 45deg;
+	translate: -50% -50%;
+	pointer-events: none;
+}

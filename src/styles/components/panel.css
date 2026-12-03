@@ -1,0 +1,75 @@
+/* Панель — раздел экрана с заголовком (настройки, диагностика, тарифы).
+   Разделу нужны физические границы: девять разделов подряд, ничем не
+   разделённых, читаются как одна простыня.
+     --flat   — без подложки и рамки: внутри уже строки настроек со своими
+                линиями, рамка вокруг них дала бы клетку в клетке;
+     --danger — опасная зона (выход, удаление);
+     --good   — включённое состояние («Вас видят»): без подложки, заголовок
+                цветом «хорошо».
+   Зазор между частями — --panel-gap (по умолчанию --space-m). */
+.panel {
+	display: flex;
+	flex-direction: column;
+	gap: var(--panel-gap, var(--space-m));
+	padding: var(--space-m);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius-card);
+	background-color: var(--surface);
+}
+.panel--flat {
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+}
+.panel--danger {
+	border-color: color-mix(in oklch, var(--bad), transparent 55%);
+	background-color: color-mix(in oklch, var(--bad), transparent 94%);
+}
+.panel--good {
+	padding: 0;
+	border: 0;
+	background: none;
+}
+
+.panel__head {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3xs);
+}
+.panel__title {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2xs);
+	color: var(--fg);
+	font-family: var(--font-display);
+	font-size: var(--step-1);
+	font-weight: var(--weight-semibold);
+	letter-spacing: var(--heading-letter-spacing);
+}
+.panel__title > .icon {
+	flex: none;
+	color: var(--muted);
+}
+.panel--danger .panel__title,
+.panel--danger .panel__title > .icon {
+	color: var(--bad);
+}
+.panel--good .panel__title,
+.panel--good .panel__title > .icon {
+	color: var(--good);
+}
+
+/* Карточка — приподнятая поверхность с тенью (форма входа, боковые
+   колонки списков). */
+.card {
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius-card);
+	background-color: var(--surface-raised);
+	box-shadow: var(--shadow);
+}
+/* Перенесено из shared.css (шаг 6). */
+.panel p,
+.panel__hint {
+	max-inline-size: none;
+}

@@ -1,0 +1,237 @@
+/* Меню «ещё действия»: нативный <details class="menu"> — открытие,
+   клавиатура и доступность из коробки (actions-menu.jsx). Закрытие по
+   клику вне и парковку на body (чтобы прокрутка ленты не обрезала меню)
+   делает useDetailsMenu.
+
+   Пункты — голые <button> внутри .menu-pop: их передают десятки мест
+   (ActionsMenu.children), класс на каждом ничего не дал бы. Это
+   осознанное исключение из правила «голый тег — только в .prose». */
+.menu {
+	position: relative;
+	display: inline-flex;
+	flex: none; /* триггер фиксированного размера, сжимать нечего */
+	border: none;
+}
+.menu > summary {
+	list-style: none;
+}
+.menu > summary::-webkit-details-marker {
+	display: none;
+}
+
+/* Ширина — по самому длинному пункту (max-content + nowrap у пунктов),
+   от 11 до 20rem. Кегль меню мельче основного: плотный список. */
+.menu-pop {
+	position: absolute;
+	inset-inline-end: 0;
+	inset-block-start: calc(100% + var(--space-3xs));
+	z-index: var(--z-popover);
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-inline-size: 11rem;
+	inline-size: max-content;
+	max-inline-size: 20rem;
+	padding: var(--space-3xs);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-control);
+	background-color: var(--surface);
+	box-shadow: 0 0.5rem 2rem color-mix(in oklch, var(--fg), transparent 82%);
+	font-size: var(--font-size-menu);
+}
+.menu-pop button:where(:not(.btn)),
+.menu-check {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2xs);
+	inline-size: 100%;
+	padding: var(--space-2xs) var(--space-s);
+	border: none;
+	border-radius: var(--radius-control);
+	background: none;
+	font: inherit;
+	font-weight: var(--weight-normal);
+	text-align: start;
+	white-space: nowrap;
+	cursor: pointer;
+}
+.menu-pop button:where(:not(.btn)):hover,
+.menu-check:hover {
+	background-color: color-mix(in oklch, var(--fg), transparent 92%);
+}
+.menu-pop button[aria-current="true"] {
+	background-color: var(--surface);
+	font-weight: var(--weight-bold);
+}
+.menu-pop .icon {
+	flex: none;
+}
+.menu-pop button.danger {
+	color: var(--bad);
+}
+/* Серьёзно, но обратимо («Заблокировать»). */
+.menu-pop button.warn {
+	color: var(--warn-ink);
+}
+.menu-check input {
+	inline-size: auto;
+	accent-color: var(--accent);
+}
+/* Группы пунктов — списками, между группами линия. */
+.menu-pop ul + ul {
+	margin-block-start: var(--space-3xs);
+	padding-block-start: var(--space-3xs);
+	border-block-start: var(--border-width) solid var(--border);
+}
+/* Подсказка справа от пункта («тёмная» у пункта «Тема»). */
+.menu-hint {
+	margin-inline-start: auto;
+	color: var(--muted);
+	font-size: var(--step--2);
+}
+
+/* ---- Пикеры эмодзи и реакций — меню-сетка (вынесено из экранов). */
+/* Живой фидбег — иконки были микроскопическими: .menu-pop button{font:
+   inherit} наследует --font-size-menu (мелкий шрифт текстовых пунктов
+   меню), а сама иконка внутри — <svg width="1em">, то есть следует этому
+   же мелкому размеру. font-size здесь переопределён явно, отдельно от
+   размера самой кнопки. */
+.menu-pop.emoji-picker-pop button {
+	width: 2.75rem;
+	height: 2.75rem;
+	padding: 0;
+}
+.menu-pop.emoji-picker-pop button:hover {
+	background-color: var(--surface);
+}
+/* Живой фидбег — иконки в сетке визуально сжимались: .menu-pop button:has(>
+   .icon) { padding-inline: var(--space-s) } (см. ниже по файлу) — та же
+   специфичность (0,2,1), что и .menu-pop.emoji-picker-pop button выше, и
+   идёт ПОЗЖЕ в файле, поэтому побеждала при равной специфичности несмотря
+   на padding:0 там. :has(> .icon) в ЭТОМ селекторе поднимает специфичность
+   до (0,3,1) — гарантированно выше, независимо от порядка в файле (тот же
+   приём, что .message-compose-tool-btn:has(> .icon) выше). */
+.menu-pop.emoji-picker-pop button:has(> .icon) {
+	padding-inline: 0;
+}
+.react-picker button {
+	width: 2.25rem;
+	height: 2.25rem;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border: 0;
+	background: transparent;
+	border-radius: var(--radius-full);
+	box-shadow: none;
+	padding: 0;
+}
+/* Живой фидбег — тот же фикс размера, что .react-chip .icon выше (крупнее,
+   не завязано на font-size). */
+.react-picker button .icon {
+	width: 1.3rem;
+	height: 1.3rem;
+	flex-shrink: 0;
+}
+.react-picker button:hover {
+	background: var(--surface);
+}
+/* Кнопки выбора реакции «схлопывались в точки» из-за боковых отступов по умолчанию. */
+.react-picker button,
+.react-picker button:has(> .icon) {
+	padding-inline: 0;
+	color: var(--accent);
+}
+/* Пикер смайлов: ВСЕ сразу, без прокрутки (живой фидбек): сетка по ширине экрана, 8 колонок на телефоне/планшете. */
+/* .emoji-picker-pop — вариант .menu-pop (EmojiQuickSend) под сетку
+   квадратных кнопок-иконок вместо списка текстовых пунктов: 18 смайликов
+   не помещаются в одну строку, отсюда многоуровневая сетка 6×3. Составной
+   селектор .menu-pop.emoji-picker-pop перевешивает и .menu-pop (min-
+   width/width), и .menu-pop button (width:100%/text-align:left) по
+   специфичности независимо от порядка в файле — тот же приём, что
+   .message-compose-tool-btn:has(> .icon) выше. */
+.menu-pop.emoji-picker-pop {
+	min-width: 0;
+	display: grid;
+	gap: var(--space-3xs);
+	width: max-content;
+	max-width: none;
+	padding: var(--space-2xs);
+	grid-template-columns: repeat(auto-fill, minmax(2.5rem, 1fr));
+	inline-size: min(21rem, calc(100vw - 2rem));
+	/* страховка: на очень низком экране лучше прокрутка, чем выезд за край */
+	max-height: calc(100dvh - 4rem);
+	overflow-y: auto;
+}
+.menu-pop.emoji-picker-pop button {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: var(--radius-sm);
+	line-height: 1;
+	width: 2.5rem;
+	height: 2.5rem;
+	font-size: 1.5rem;
+}
+/* Пикер реакций (кнопка в панели пузыря): 16 emoji, в две строки; на узком экране перенос по ширине. */
+.menu-pop.reaction-picker-pop {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(2rem, 1fr));
+	gap: 0.125rem;
+	inline-size: min(21rem, calc(100vw - 2rem));
+	min-width: 0;
+	max-width: none;
+	padding: var(--space-2xs);
+}
+.menu-pop.reaction-picker-pop button {
+	inline-size: 2rem;
+	block-size: 2rem;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	/* Картинка смайла — 1em (emoji-glyph--img), т.е. 1.5rem при кнопке 2rem. */
+	font-size: 1.5rem;
+	line-height: 1;
+	border-radius: var(--radius-sm);
+}
+.menu-pop.reaction-picker-pop button:has(> .icon) {
+	padding-inline: 0;
+}
+.menu-pop.reaction-picker-pop button[aria-pressed="true"] {
+	background-color: color-mix(in oklch, var(--accent), transparent 80%);
+}
+/* Смайлы внутри меню «+»: кнопка «Назад» на всю строку сетки. */
+.menu-pop.emoji-picker-pop .emoji-picker-back {
+	grid-column: 1 / -1;
+	inline-size: auto;
+	justify-content: flex-start;
+	padding-inline: var(--space-xs);
+}
+/* Пикер 16 реакций: не одна пилюля в строку (на телефоне не помещалась), а сетка с переносом. */
+.react-picker {
+	border: var(--border-width) solid var(--border);
+	position: absolute;
+	z-index: calc(var(--z-raised) + 7);
+	bottom: calc(100% + 6px);
+	left: 0;
+	display: flex;
+	gap: 0.2rem;
+	background: var(--surface-raised);
+	box-shadow: var(--shadow);
+	flex-wrap: wrap;
+	inline-size: min(21rem, calc(100vw - 2rem));
+	border-radius: var(--radius-md);
+	padding: var(--space-2xs);
+}
+.react-picker button .emoji-glyph {
+	font-size: 1.5rem;
+}
+/* Кнопки пикеров: смайл на светлой «подложке», а не прямо на цвет меню. */
+.menu-pop.emoji-picker-pop button:not(.emoji-picker-back),
+.react-picker button,
+.reaction-picker-pop button {
+	/* Серия правок 5 — крупные смайлы плотно и без подложки. */
+	border-radius: var(--radius-full);
+}
+

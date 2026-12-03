@@ -1,0 +1,124 @@
+/* Аудиоплеер вложения (attachment-view.jsx): нативный <audio> в
+   скруглённой оболочке и строка файла-аудио. Контекст пузыря — в
+   bubble.css. */
+/* Нативный <audio controls> почти не берёт border-radius/фон. Клип
+   углов — обёртка .audio-shell (overflow:hidden), сам тег не трогаем. */
+.audio-shell {
+	overflow: hidden;
+	border-radius: var(--radius);
+	max-width: 100%;
+	min-width: 320px;
+	line-height: 0;
+	background-color: var(--surface);
+}
+.audio-shell audio {
+	display: block;
+	width: 100%;
+	max-width: 100%;
+	accent-color: var(--accent);
+}
+
+/* Сцена аудио в полноэкранном просмотрщике (audio-player.jsx): крупная
+   обложка из тега mp3 (или нота на акценте) — она же кнопка «пауза/пуск»,
+   под ней название и исполнитель, ниже эквалайзер. Пока играет — обложка
+   чуть «дышит» и пляшут полоски; на паузе — замирает и чуть уменьшается.
+   Перемотка — общая полоса подвала оверлея, нативный <audio> скрыт. */
+.audio-stage {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--space-s);
+	inline-size: min(22rem, 78vw);
+	color: oklch(0.97 0.01 var(--hue));
+	text-align: center;
+}
+.audio-stage__cover {
+	display: grid;
+	place-items: center;
+	inline-size: min(100%, 46dvh);
+	aspect-ratio: 1;
+	padding: 0;
+	border: 0;
+	border-radius: var(--radius-card);
+	background-color: var(--accent);
+	background-position: center;
+	background-size: cover;
+	color: var(--accent-contrast);
+	box-shadow: 0 1.5rem 3rem oklch(0 0 0 / 0.45);
+	cursor: pointer;
+	scale: 0.94;
+	transition: scale 0.5s var(--ease);
+}
+.audio-stage__cover > .icon {
+	inline-size: 35%;
+	block-size: 35%;
+}
+:where(.audio-stage.is-playing) .audio-stage__cover {
+	scale: 1;
+	animation: audio-stage-breathe 3.2s var(--ease-io) 0.5s infinite alternate;
+}
+@keyframes audio-stage-breathe {
+	to {
+		scale: 1.025;
+	}
+}
+.audio-stage__text {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3xs);
+	max-inline-size: 100%;
+	min-inline-size: 0;
+}
+.audio-stage__title {
+	overflow: hidden;
+	font-size: var(--step-1);
+	font-weight: var(--weight-bold);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.audio-stage__artist {
+	overflow: hidden;
+	opacity: 0.75;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.audio-stage__eq {
+	display: flex;
+	align-items: flex-end;
+	gap: 3px;
+	block-size: 1.25rem;
+}
+.audio-stage__eq b {
+	inline-size: 4px;
+	block-size: 20%;
+	border-radius: 2px;
+	background: var(--accent);
+	transition: block-size 0.3s var(--ease-io);
+}
+:where(.audio-stage.is-playing) .audio-stage__eq b {
+	animation: media-mini-bar-eq 0.9s var(--ease-io) infinite;
+}
+.audio-stage__eq > :nth-child(2) { animation-delay: 0.2s; }
+.audio-stage__eq > :nth-child(3) { animation-delay: 0.4s; }
+.audio-stage__eq > :nth-child(4) { animation-delay: 0.1s; }
+.audio-stage__eq > :nth-child(5) { animation-delay: 0.3s; }
+@media (prefers-reduced-motion: reduce) {
+	:where(.audio-stage.is-playing) .audio-stage__cover,
+	:where(.audio-stage.is-playing) .audio-stage__eq b {
+		animation: none;
+	}
+}
+
+/* Компактный превью не-голосового аудио (attachment-view.jsx AudioPreview) —
+   макет .audio/.wave. Волна декоративная (фиксированный узор, не анализ
+   файла — Этап F, F1 запрещает сеть на превью), audio__len показывает
+   РАЗМЕР файла (formatFileSize), не длительность — той тоже неоткуда
+   взяться без скачивания. .bar (REGLAMENT) уже даёт display:flex/nowrap/gap
+   через JSX --gap — здесь только оформление, не раскладка. */
+.audio {
+	align-items: center;
+	padding: var(--space-2xs) var(--space-xs);
+	border-radius: var(--radius-sm);
+	background-color: var(--surface);
+	border-color: var(--border);
+}

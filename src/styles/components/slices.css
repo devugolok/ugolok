@@ -1,0 +1,159 @@
+/* Переключатели раздела и фильтры: вкладки, сегмент, срез.
+   Состояние — атрибутом доступности (aria-selected у вкладки,
+   aria-pressed у сегмента и среза), не модификатором. */
+
+/* ---- Вкладки: разделы экрана. Живут в полосе под шапкой
+   (.screen-strip--tabs): линию снизу рисует полоса, подчёркивание
+   выбранной вкладки ложится ровно на неё (margin -1px). */
+.tabs {
+	display: flex;
+	flex-wrap: nowrap;
+	overflow-x: auto;
+	padding-inline: var(--gutter);
+	scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar {
+	display: none;
+}
+/* Вкладки делят ширину поровну (канал: «Посты» | «Общий чат»). */
+.tabs--fill {
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: 1fr;
+}
+.tab {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--space-2xs);
+	min-block-size: var(--tap);
+	margin-block-end: calc(-1 * var(--border-width));
+	padding: 0 var(--space-xs);
+	border: 0;
+	border-block-end: 2px solid transparent;
+	border-radius: 0;
+	background: none;
+	color: var(--muted);
+	font-size: var(--font-size-menu);
+	font-weight: var(--weight-medium);
+	white-space: nowrap;
+}
+.tab:hover {
+	color: var(--fg);
+}
+.tab[aria-selected="true"] {
+	color: var(--fg);
+	border-block-end-color: var(--accent);
+}
+
+/* ---- Сегмент: выбор одного из нескольких значений (тема, режим
+   загрузки, вид списка). Узкий экран — сегмент во всю ширину,
+   варианты поровну; от 40em — по содержимому. */
+.seg {
+	display: flex;
+	gap: 0.25rem;
+	padding: 0.25rem;
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-pill);
+	background-color: var(--surface);
+}
+.seg__opt {
+	flex: 1 1 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--space-2xs);
+	min-block-size: 2.25rem;
+	padding: 0 var(--space-2xs);
+	border: 0;
+	border-radius: var(--radius-pill);
+	background: none;
+	color: var(--fg);
+	font-size: var(--step-0);
+	font-weight: var(--weight-normal);
+	line-height: 1;
+	white-space: nowrap;
+}
+.seg__opt[aria-pressed="true"] {
+	background-color: var(--accent);
+	color: var(--accent-contrast);
+	font-weight: var(--weight-medium);
+}
+@container screen (width >= 40em) {
+	.seg {
+		display: inline-flex;
+	}
+	.seg__opt {
+		flex: 0 0 auto;
+		padding-inline: var(--space-m);
+	}
+}
+/* Сегмент из иконок (вид списка): всегда по содержимому, узкие поля. */
+.seg--icons {
+	display: inline-flex;
+}
+.seg--icons .seg__opt {
+	flex: 0 0 auto;
+	padding-inline: var(--space-xs);
+}
+
+/* ---- Срез: фильтр-пилюля с иконкой, подписью и числом. */
+.slice {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: var(--space-3xs);
+	min-block-size: var(--avatar-s);
+	padding: 0 var(--space-s);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius-pill);
+	background-color: var(--bg);
+	color: var(--fg);
+	font-size: var(--step--1);
+	font-weight: var(--weight-medium);
+	white-space: nowrap;
+}
+.slice > .icon {
+	inline-size: 1.125rem;
+	block-size: 1.125rem;
+	color: var(--accent-ink);
+}
+.slice__n {
+	color: var(--muted);
+	font-weight: var(--weight-normal);
+	font-variant-numeric: tabular-nums;
+}
+@media (hover: hover) {
+	.slice:hover {
+		background-color: color-mix(in oklch, var(--bg), var(--fg) 5%);
+	}
+}
+/* Выбранный срез — сплошной акцент, текст, иконка и число светлые:
+   бледная подложка 14% не читалась как «нажато». */
+.slice[aria-pressed="true"] {
+	border-color: var(--accent);
+	background-color: var(--accent);
+	color: var(--accent-contrast);
+}
+.slice:where([aria-pressed="true"]) > :is(.icon, .slice__n) {
+	color: inherit;
+}
+@media (hover: hover) {
+	.slice:where([aria-pressed="true"]):hover {
+		background-color: color-mix(in oklch, var(--accent), var(--white) 10%);
+	}
+}
+/* Срезы не помещаются в строку (.is-compact — media-slices.jsx): подпись
+   прячется. У изображений остаётся короткое слово, не обрезка кнопки. */
+.slice__label--short {
+	display: none;
+}
+:where(.media-slices.is-compact) .slice__label {
+	display: none;
+}
+:where(.media-slices.is-compact) .slice__label--short {
+	display: inline;
+}
+/* Палец: та же высота, что и на мыши (--avatar-s = 2rem ≈ 32px).
+   --tap (2.75rem) делал срез заметно выше и не влезал в полосу фильтров. */

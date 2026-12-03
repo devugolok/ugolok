@@ -1,0 +1,960 @@
+/* Экран (слой screens). Оболочка приложения: раскладка окна, боковая панель и выдвижное
+   меню, карточка учётной записи, полоса под шапкой, тосты, баннеры. */
+.app-shell-inner {
+	position: relative;
+	inline-size: 100%;
+	max-inline-size: var(--app-max-width);
+	margin-inline: auto;
+}
+/* Бургер до --bp-tablet (64em): между 48 и 64em сайдбар ещё drawer,
+   не колонка в потоке — иначе список плющится. */
+/* Каркас (.app-layout, .main-content, .content-section, .sidebar) обрезает
+   содержимое через overflow: clip, а не hidden: контейнер с hidden всё ещё
+   прокручивается программно, и scrollIntoView({block:"center"}) у
+   комментария внизу короткой ленты добирал центрирование, сдвигая весь
+   каркас вверх (~200px пустоты снизу до перехода на другой экран). */
+.app-layout {
+	overflow: clip; /* обрезает, но не прокручивается — см. ниже */
+	display: flex;
+	flex-direction: column;
+	position: relative;
+}
+
+/* Адаптив (пользователь: "весь sidebar я предлагаю прятать в бургер-кнопку")
+   — ниже 768px сайдбар больше не стоит в потоке над контентом (там он
+   раньше просто растягивал страницу вниз без ограничения высоты), а
+   выезжает поверх content-area фиксированной панелью, скрытой за левым
+   краем по умолчанию. screen-head/content-area самого экрана остаются
+   на месте — открывает/закрывает только бургер в углу. */
+
+/* .grow (раскладка) уже в JSX — здесь только делегирование скролла вниз. */
+.main-content {
+	overflow: clip;
+}
+
+/* NAY-107: десктопная оболочка от 80em и в альбоме планшета (64–80em). */
+@media (min-width: 80em), (min-width: 64em) and (max-width: 79.99em) and (orientation: landscape) {
+	.app-layout {
+		flex-direction: row;
+	}
+}
+
+/* ================================================================== *
+ *  КАРТОЧКА УЧЁТНОЙ ЗАПИСИ (account-card.jsx) — ASIDE-REDESIGN/       *
+ *  SIDEBAR-SPEC.md, этап 3. Не <details>, не одна кликабельная цель   *
+ *  на всю карточку (было — sidebar-profile-card.jsx): три отдельные   *
+ *  мелкие цели (портрет, «ключ», «ещё»), а не одна большая — та не    *
+ *  давала разместить внутри мелкие действия, и на выезжающей панели   *
+ *  телефона большой триггер срабатывал от случайного касания.        *
+ * ================================================================== */
+.account {
+	padding-block-end: var(--space-s);
+}
+
+/* Портрет во всю ширину колонки. Ловушка файла: <button> получает из
+   @layer elements background-color/color/border/padding/font — все
+   четыре обязаны быть здесь явно, иначе портрет станет акцентной
+   кнопкой. */
+.account-portrait {
+	position: relative;
+	display: block;
+	inline-size: 100%;
+	aspect-ratio: var(--account-ava-ratio);
+	border: 0;
+	border-radius: var(--radius);
+	overflow: hidden;
+	background-color: var(--surface-raised);
+	font: inherit;
+	cursor: pointer;
+}
+/* При наведении снизу выплывает подпись ("Сменить фото", data-hint) —
+   аватар остаётся кнопкой просмотра/замены, и ничем больше. */
+.account-portrait::after {
+	content: attr(data-hint);
+	position: absolute;
+	inset-inline: 0;
+	inset-block-end: 0;
+	padding: var(--space-2xs) var(--space-xs);
+	font-size: var(--step--2);
+	color: oklch(0.98 0 0);
+	background-image: linear-gradient(to top, oklch(0.15 0.02 var(--hue) / 0.72), transparent);
+	transform: translateY(100%);
+	transition: transform var(--transition-speed) var(--ease);
+}
+.account-portrait:hover::after,
+.account-portrait:focus-visible::after {
+	transform: translateY(0);
+}
+
+/* Точка присутствия — молчит, когда всё хорошо: дышит очень медленно
+   (под prefers-reduced-motion глобальное правило minimal.css её
+   остановит). Цвет — НЕ var(--good)/var(--warn): те токены рассчитаны
+   на крупные поверхности (кнопки, текст), их светлая версия при 10px
+   читалась пользователем как "всегда серая точка, будто не реагирует
+   на статус" — здесь нужен более яркий и насыщенный оттенок того же
+   тона, чтобы "онлайн" было видно с одного взгляда. */
+.account-dot {
+	position: absolute;
+	inset-block-end: 0;
+	inset-inline-end: 0;
+	animation: account-dot-breathe 4s var(--transition-ease) infinite;
+}
+@keyframes account-dot-breathe {
+	0%, 100% { opacity: 0.75 }
+	50% { opacity: 1 }
+}
+
+/* ASIDE-REDESIGN/SIDEBAR-SPEC-2.md, этап 2 — меню учётной записи переехало
+   с многоточия на имя (кнопка-детекция действия невозможна: "меню
+   учётной записи" — не действие с предметом, а разнородный список, а имя
+   уже стоит на экране и само сообщает область действия). .account-line
+   (обёртка имя+ключ+многоточие в ряд) — удалена вместе с прежней
+   разметкой, .account-menu/.account-trigger/.account-key заняли её место
+   структурно (portrait → меню-на-имени → био → ключ). */
+.account-menu {
+	position: relative;
+	display: block;
+	margin-block-start: var(--space-2xs);
+	border: 0;
+}
+/* <summary> — реальный тег, элементный слой (@layer elements) даёт ему
+   list-style/cursor/font-weight — все три обязаны быть здесь явно (шапка
+   ТЗ-2 §0), даже там, где совпадают с тем, что нужно. */
+.account-menu > summary {
+	cursor: pointer;
+}
+.account-menu > summary::-webkit-details-marker {
+	display: none;
+}
+.account-menu[open] > summary {
+	margin-block-end: 0;
+}
+/* Триггер теперь слева (не многоточие справа, как раньше) — меню
+   прижимается к левому краю, составной селектор поверх общего .menu-pop
+   (тот не трогаем — общий паттерн выпадашки на всё приложение). */
+.account-menu .menu-pop {
+	inset-inline-start: 0;
+	inset-inline-end: auto;
+}
+
+/* margin-block-end НЕ наследуется от global <p>{margin-block:var(--space-m)}
+   (elements-слой) молча — только start был переопределён раньше, отсюда
+   "конский отступ" под био (живой фидбек пользователя): 24px вместо
+   задуманных небольших. Оба конца обязаны быть здесь явно. font-size —
+   --font-size-bio (14px, живой фидбек — не хватало плотности плавной
+   шкалы между --step--1 и --step-0), --lines в JSX теперь 5, не 2:
+   весь этот редизайн панели затевался в том числе ради того, чтобы био
+   было видно БОЛЬШЕ, не меньше. */
+.account-bio {
+	margin-block: var(--space-3xs) var(--space-2xs);
+	font-size: var(--font-size-bio);
+	line-height: 1.4;
+	color: var(--muted);
+}
+/* Строка ключа — <button>, элементный слой даёт background/color/border/
+   padding/font, все явно обнулены/заданы (шапка ТЗ-2 §0). Моноширинный
+   шрифт отличает ключ от имени строкой выше.
+   Живой фидбек пользователя — три правки разом:
+   1. inline-size:100% + span.grow убраны — иконка была "где-то далеко"
+      у правого края на всю ширину карточки; теперь бокс по контенту,
+      иконка сразу после текста через gap.
+   2. hover был закрашенной подложкой (та же проблема несовпадающих
+      краёв, что у .account-trigger) — теперь только цвет.
+   3. padding-inline ЛОВУШКА ФАЙЛА: <svg class="icon"> — прямой child
+      button → срабатывает глобальное [type="button"]:has(> .icon)
+      (самое начало custom.css), специфичность (0,2,0) выше голого
+      .account-key (0,1,0) — раздувало паддинг до var(--step-0) (16px)
+      вместо var(--space-2xs) (8px), из-за чего текст ключа не совпадал
+      по левому краю с именем/био на те же лишние 8px. Тот же класс
+      бага, что уже чинился у .icon-btn/.message-compose-tool-btn —
+      состав.md сноска, "не просить воркера" здесь ни при чём, просто
+      забыто при первом заходе (SIDEBAR-SPEC-2, этап 2). */
+.drawer-me .account-bio {
+}
+.drawer-copy {
+	justify-content: center;
+	border-radius: var(--radius-full);
+	color: var(--fg);
+}
+.drawer-section {
+	margin: var(--space-s) 0 0;
+	font-size: var(--step--2);
+	font-weight: var(--weight-bold);
+	letter-spacing: 0.14em;
+	text-transform: uppercase;
+	color: var(--muted);
+}
+
+/* Строка состояния: тишина означает норму. Появляется в DOM только при
+   сбое (account-card.jsx: {degraded && ...}) — поэтому её замечают, в
+   отличие от вечного "3 реле на связи". */
+.account-alert {
+	font-size: var(--step--2);
+	line-height: 1.4;
+	color: var(--warn-ink);
+	/* Одна строка зарезервирована всегда (см. account-card.jsx): без прыжков колонки. */
+	min-block-size: 1.4em;
+}
+.account-alert[data-quiet] {
+	visibility: hidden;
+}
+/* Строка поиска+колокольчик+"＋" — визуально продолжение .pane__top (тот же
+   padding-inline), но отдельный DOM-узел (nav-groups.jsx) — не scroller,
+   стоит между .pane__top и .pane__body. .search (components/field.css)
+   переиспользован как есть для самого поля — здесь только его контекстные
+   отступы и компоновка соседних icon-btn/меню. */
+.sidebar-row {
+}
+/* Строка-подсказка "Искать «текст» в сообщениях" (SEARCH-UI-TASK.md,
+   мокап — там в демо-обвязке, комментарий в мокапе прямо указывает: "в
+   проекте это часть nav-groups"). Второй, видимый путь к Enter — контрол
+   выглядит как обычный фильтр списка, без подсказки про Enter никто бы
+   не догадался, что тут вообще есть полноценный поиск (SEARCH-SPEC.md §3.7). */
+.sr-cue {
+	inline-size: 100%;
+	text-align: start;
+	background: none;
+	border: none;
+	cursor: pointer;
+	padding: var(--space-2xs);
+	border-radius: var(--radius-sm);
+	color: var(--accent);
+	font-size: var(--step--1);
+	display: flex;
+	align-items: center;
+	gap: var(--space-2xs);
+}
+.sr-cue:hover { background-color: var(--surface-raised); }
+.pane__body {
+}
+/* "Избранное" — тот же кикер, но НЕ кнопка (сам заголовок никуда не ведёт). */
+.grouphead-plain {
+	padding: var(--space-s) var(--space-3xs) var(--space-2xs);
+	margin-block-end: 0;
+	font-weight: var(--weight-normal);
+}
+/* ASIDE-REDESIGN/SIDEBAR-SPEC-2.md, этап 3 — непрочитанное: точка на
+   аватаре (.ava-dot, обёртка вокруг avatar заводится в StreamItem —
+   nav-groups.jsx, комментарий там про <img> без детей), имя строки
+   плотнее. Числа в строке НЕТ — только точка (см. .group-count ниже,
+   у ЗАГОЛОВКА группы число уместно, там оно одно на весь список). */
+.ava-dot {
+	position: absolute;
+	inset-block-start: -3px;
+	inset-inline-end: -3px;
+}
+/* Звезда (было — текстовый флажок ⚑/⚐, .pin-toggle) — то же самое место в
+   разметке и тот же hover-паттерн (проявляется по hover строки), просто
+   честнее сообщает "избранное": флажок читался как "пометить"/
+   "пожаловаться", жест из почты и модерации. */
+.fav-toggle {
+	border: none;
+}
+/* ЛОВУШКА ФАЙЛА (в третий раз в этом файле — см. .account-key/.menu-pop
+   button выше) — IconStar рендерит <svg class="icon"> прямым child'ом
+   кнопки → глобальное [type="button"]:has(> .icon) (самое начало файла)
+   специфичностью (0,2,0) перебивало обе padding-inline-* строки выше
+   (те — на голом .fav-toggle, 0,1,0) единым var(--step-0)=16px — звезда
+   съезжала мимо "все". Составной селектор класс+:has = тоже (0,2,0),
+   позже в файле — побеждает по source order. */
+.fav-toggle:has(> .icon) {
+	padding-inline: var(--space-2xs) 5px;
+}
+/* Строка панели: пункт (.nav-item) и звёздочка «в избранное» рядом. */
+.stream-row {
+	display: flex;
+	align-items: center;
+}
+.stream-row:hover .fav-toggle,
+.fav-toggle:focus-visible {
+	opacity: 1;
+}
+.fav-toggle[aria-pressed="true"] {
+}
+/* "Выйти" — переехала сюда из меню карточки учётной записи (account-card.jsx,
+   пользователь: то же место, что и остальные ambient-пункты низа панели).
+   .act — тот же готовый рецепт иконка+текст на всю ширину, что "Добавить
+   контакт" использовал раньше (act--primary модификатор здесь не нужен —
+   это не первичное действие экрана). */
+.sidebar-logout-link {
+	margin-block-start: var(--space-2xs);
+	margin-block-end: var(--space-2xs);
+}
+/* .stack (раскладка) уже в JSX — здесь только собственный размер/скролл.
+   HEADERS этап 2 — container-type ЗДЕСЬ, не на шапке (.screen-head —
+   том же элементе, чьи свойства меняются query'ом):
+   self-referencing @container для layout-свойств САМОГО query-контейнера
+   браузер молча игнорирует (found живой проверкой — grid-template-areas
+   не переключался на узком контейнере, хотя простые свойства потомков,
+   white-space и т.п., переключались нормально). Тот же приём, что уже
+   в проекте у .contacts-layout ("контейнер — .content-wrapper", не сам
+   .contacts-layout) — контейнер объявляется на РОДИТЕЛЕ, элемент меняет
+   СВОИ свойства по чужому размеру. */
+.content-section {
+	height: 100%;
+	overflow: clip; /* обрезает, но не прокручивается — см. ниже */
+	container: screen / inline-size;
+}
+
+/* .rigid/.box (раскладка) уже в JSX — здесь только граница. */
+.section-footer {
+}
+
+/* Свет ленты — на скроллере, не на .message-list: список едет с
+   сообщениями и не доходит до краёв из-за --pad .content-wrapper
+   (белая «рамка»). Фон скроллера не двигается с контентом и красится
+   включая padding. :has — только экран с лентой, не все экраны. */
+.content-wrapper:has(.message-list) {
+}
+/* Этап 47-довесок — свои тосты уведомлений (не системный Notification API,
+   который мы не можем стилизовать) — плавный fade+slide вход/выход. */
+.toast-host {
+	/* .stack (раскладка) уже в JSX. */
+	position: fixed;
+	inset-block-start: calc(var(--space-m) + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+	inset-inline-end: var(--space-m);
+	z-index: var(--z-modal);
+	pointer-events: none;
+	max-width: min(24rem, calc(100vw - var(--space-m) * 2));
+}
+
+.toast {
+	pointer-events: auto;
+	background: var(--surface);
+	border: var(--border-width) solid var(--border);
+	border-inline-start: 3px solid var(--accent);
+	border-radius: var(--radius);
+	/* НАЙДЕНО ПОЛЬЗОВАТЕЛЕМ (этап 47-довесок-3): крестик закрытия (absolute,
+	   top-right) перекрывал текст заголовка/тела — паддинг справа не резервировал
+	   под него места. inline-end увеличен на ширину кнопки + отступ. */
+	padding: var(--space-2xs) calc(var(--space-l) + var(--space-2xs)) var(--space-2xs) var(--space-s);
+	box-shadow: 0 4px 16px color-mix(in oklch, var(--black) 18%, transparent);
+	animation: toast-in 0.25s ease-out;
+}
+
+.toast.is-clickable {
+	cursor: pointer;
+}
+
+.toast.is-leaving {
+	animation: toast-out 0.2s ease-in forwards;
+}
+
+.toast-title {
+	font-weight: var(--weight-bold);
+	margin: 0;
+}
+
+.toast-body {
+	color: var(--muted);
+	margin: var(--space-3xs) 0 0;
+}
+
+.toast-close {
+	position: absolute;
+	inset-block-start: var(--space-3xs);
+	inset-inline-end: var(--space-3xs);
+	background: none;
+	border: none;
+	/* minimal.css (@layer elements) даёт button padding: var(--space-2xs)
+	   var(--space-m) по умолчанию — раздувает крестик и сдвигает его от
+	   угла тоста, задуманного через inset-*: var(--space-3xs). Найдено
+	   при систематической проверке всех icon-only кнопок проекта
+	   (MEDIA-OVERLAY-UI-2.md, "живой фидбек №4" — та же ловушка). */
+	padding: 0;
+	cursor: pointer;
+	color: var(--muted);
+	line-height: 1;
+}
+
+@keyframes toast-in {
+	from {
+		opacity: 0;
+		transform: translateY(-0.5rem) scale(0.97);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+}
+
+@keyframes toast-out {
+	from {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+	to {
+		opacity: 0;
+		transform: translateY(-0.25rem) scale(0.97);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.toast,
+	.toast.is-leaving {
+		animation: none;
+	}
+}
+
+/* Этап 47-довесок-3 — клик по уведомлению о комментарии/ответе ведёт к конкретному
+   комментарию; вспышка помогает найти его среди остальных сразу после скролла. */
+.is-target-comment {
+	animation: target-flash 2s ease-out;
+	border-radius: var(--radius);
+}
+
+@keyframes target-flash {
+	from {
+		background: color-mix(in oklch, var(--accent) 25%, transparent);
+	}
+	to {
+		background: transparent;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.is-target-comment {
+		animation: none;
+		background: color-mix(in oklch, var(--accent) 25%, transparent);
+	}
+}
+
+/* ============================================================== *
+ *  СТАТУС СОЕДИНЕНИЯ — существует только при проблеме            *
+ *  (SIDEBAR-SPEC.md §6) — тишина означает норму: постоянные       *
+ *  строки с URL были диагностикой, а не окружающей информацией,  *
+ *  полные адреса Relay/Blossom переехали на экран «Диагностика». *
+ * ============================================================== */
+.conn {
+	padding: var(--space-2xs) var(--space-xs);
+	font-size: var(--step--2);
+	line-height: 1.4;
+	color: var(--warn-ink);
+}
+/* Живой фидбек — relay в деве отваливается/восстанавливается часто;
+   content.jsx больше не снимает панель из потока (return null), а только
+   прячет её visibility — высота зарезервирована всегда, содержимое под
+   ней (aside, "Каналы" и т.п.) больше не прыгает вверх-вниз при каждом
+   переключении. "Тишина = норма" (SIDEBAR-SPEC.md §6) — просто тишина
+   невидима, а не нулевого размера. */
+.conn[data-quiet] {
+	visibility: hidden;
+}
+
+/* ================================================================== *
+ *  Индикатор долгой синхронизации (sync-progress-bar.jsx) —          *
+ *  появляется, только если "синхронизация…" (ConnectionStatusPanel)  *
+ *  длится дольше 3с (пользователь). z-index выше top-corner-actions  *
+ *  (300) — действительно "поверх всего", не только шапки.            *
+ * ================================================================== */
+.sync-progress-bar {
+	/* .stack (раскладка) уже в JSX. */
+	position: fixed;
+	inset-inline: 0;
+	inset-block-start: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+	z-index: var(--z-progress);
+	pointer-events: none;
+}
+.sync-progress-bar-track {
+	width: 100%;
+	height: 3px;
+	background-color: color-mix(in oklch, var(--accent), transparent 75%);
+	overflow: hidden;
+	position: relative;
+}
+/* Неопределённый прогресс (нет процента — только факт "идёт") — скользящая
+   полоса, тот же приём, что нативные браузерные progress-бары без value. */
+.sync-progress-bar-track::after {
+	content: "";
+	position: absolute;
+	inset-block: 0;
+	width: 40%;
+	background-color: var(--accent);
+	border-radius: var(--radius-full);
+	animation: sync-progress-slide 1.2s ease-in-out infinite;
+}
+@keyframes sync-progress-slide {
+	0% {
+		inset-inline-start: -40%;
+	}
+	100% {
+		inset-inline-start: 100%;
+	}
+}
+.sync-progress-bar-label {
+	pointer-events: auto;
+	margin-block-start: var(--space-2xs);
+	padding: var(--space-2xs) var(--space-m);
+	background-color: var(--surface-raised);
+	color: var(--fg);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius-full);
+	box-shadow: var(--shadow);
+	font-size: var(--step--1);
+}
+/* Этап 55 — разворачиваемый список ВСЕХ строк пофазового лога синхронизации
+   (не только последней), появляется по клику на .sync-progress-bar-label. */
+.sync-progress-bar-log {
+	pointer-events: auto;
+	margin-block-start: var(--space-2xs);
+	padding: var(--space-xs) var(--space-m);
+	background-color: var(--surface-raised);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius);
+	box-shadow: var(--shadow);
+	max-height: 200px;
+	overflow-y: auto;
+	max-width: min(90vw, 420px);
+}
+/* .stack (раскладка) уже в JSX. */
+.sync-progress-bar-log ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.sync-progress-bar-log li {
+	font-size: var(--step--1);
+	color: var(--fg);
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+/* .stack (раскладка) уже в JSX. */
+.app-layout .help-rubricator ul,
+.auth-layout .help-rubricator ul {
+	position: sticky;
+	top: var(--space-s);
+}
+.app-layout .md-view h1,
+.app-layout .md-view h2,
+.app-layout .md-view h3,
+.auth-layout .md-view h1,
+.auth-layout .md-view h2,
+.auth-layout .md-view h3 {
+	font-family: var(--font-display);
+	letter-spacing: var(--heading-letter-spacing);
+}
+.app-layout .md-view h1,
+.auth-layout .md-view h1 {
+	font-size: var(--step-2);
+}
+.app-layout .md-view h2,
+.auth-layout .md-view h2 {
+	font-size: var(--step-1);
+	margin-block-start: var(--space-m);
+}
+.app-layout .md-view h3,
+.auth-layout .md-view h3 {
+	font-size: var(--step-0);
+	margin-block-start: var(--space-s);
+}
+.app-layout .md-view p,
+.auth-layout .md-view p {
+	/* Живой фидбег — margin:0 у голого p (первый абзац — вообще без
+	   отступа) + отдельный margin-block-start ТОЛЬКО у p+p (ниже) вместо
+	   глобального p{margin-block:var(--space-m)} (minimal.css) с обеих
+	   сторон каждого p: раньше зазор между соседними абзацами держался на
+	   browser'ном margin-collapse (соседние margin-block схлопываются в
+	   один в normal flow) — работало, но неявно и хрупко (сломалось бы от
+	   любого будущего overflow/display на .md-view или её родителе,
+	   создающего block formatting context). Явный p+p — не завязан на
+	   collapse. 0.5em (не токен шкалы отступов) — межабзацный зазор
+	   пропорционален размеру ШРИФТА конкретного места встраивания
+	   (.md-view используется с разным font-size — .cmt__text/.chat-msg__text/
+	   post-page__body все разные), в отличие от --space-m (фиксирован
+	   относительно --font-size-base). */
+	margin: 0;
+	line-height: 1.6;
+	/* Серия правок 5 — без базового max-width: var(--measure): текст статьи
+	   занимает колонку целиком, как заголовок и картинки. */
+	max-inline-size: none;
+	/* Markdown-этап D — soft break CommonMark (одиночный \n внутри абзаца)
+	   остаётся частью значения ОДНОГО text-узла (проверено тестами Этапа A);
+	   без pre-wrap браузер схлопнёт его в пробел при отображении — та же
+	   регрессия, что уже закрыта точечно для .message-bubble p. */
+	white-space: pre-wrap;
+}
+.app-layout .md-view p + p,
+.auth-layout .md-view p + p {
+	margin-block-start: 0.5em;
+}
+/* Живой фидбег — markdown-рендер оборачивает текст пункта списка в <p>
+   (markdown-view.jsx's listItem -> renderBlock) — список, не проза,
+   отступ между пунктами не нужен вовсе (ни от .md-view p, тот уже 0, ни
+   от p+p выше — второе правило перебивает специфичностью, см. ниже). */
+.app-layout .md-view li > p + p,
+.auth-layout .md-view li > p + p {
+	margin-block-start: 0;
+}
+/* display:grid ОСТАЁТСЯ (не .stack/.grid) — сырой HTML markdown-рендера
+   (MarkdownView), нет своей JSX-точки на каждый <ul>/<ol>, чтобы навесить
+   composition-класс. */
+.app-layout .md-view ul,
+.app-layout .md-view ol,
+.auth-layout .md-view ul,
+.auth-layout .md-view ol {
+	padding-inline-start: var(--space-m);
+	display: grid;
+	gap: var(--space-3xs);
+}
+.app-layout .md-view blockquote,
+.auth-layout .md-view blockquote {
+	margin: 0;
+	padding-inline-start: var(--space-s);
+	border-inline-start: 3px solid var(--border);
+	color: var(--muted);
+}
+.app-layout .md-view hr,
+.auth-layout .md-view hr {
+	border: none;
+	border-block-start: var(--border-width) solid var(--border);
+	margin-block: var(--space-m);
+}
+.app-layout .md-code-inline,
+.auth-layout .md-code-inline {
+	font-family: var(--font-mono);
+	font-size: 0.9em;
+	background-color: var(--surface-raised);
+	padding: 0.1em 0.4em;
+	border-radius: var(--radius-sm);
+}
+.app-layout .md-code-block,
+.auth-layout .md-code-block {
+	font-family: var(--font-mono);
+	font-size: var(--step--1);
+	background-color: var(--surface-raised);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius);
+	padding: var(--space-s);
+	overflow-x: auto;
+}
+
+/* Поля и селекты на фоне панели: у обоих был var(--surface), и контрол
+   растворялся в подложке — от него оставалась одна рамка. Панель
+   поднимает свои контролы на тон выше себя. Чекбоксы/радио/ползунок
+   исключены: им appearance:auto вернули нативную отрисовку, красить их
+   фон нечем и незачем. */
+.panel :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"], [type="color"], .set-row__control) {
+	background-color: var(--surface-raised);
+}
+
+.sr-kbd {
+	display: inline-block;
+	flex: none; /* живой фидбек: без этого flex-родитель (.sr-cue) сжимал
+	               подпись "Enter" уже её собственной ширины — текст вылезал
+	               за рамку. */
+	white-space: nowrap;
+	font-size: var(--step--2);
+	font-family: var(--font-mono);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius-sm);
+	padding: 0 0.35em;
+	color: var(--muted);
+	background-color: var(--surface);
+}
+
+/* ---- 2. Меню (drawer) и сайдбар ------------------------------------- */
+.sidebar-row {
+	padding: var(--space-s) var(--space-m) var(--space-2xs);
+}
+.pane__body {
+	padding: 0 var(--space-s) var(--space-s);
+	gap: var(--space-2xs);
+}
+
+/* Карточка аккаунта: аватар, имя+био, меню «⌄». */
+.account {
+	container-type: inline-size;
+	padding-block-end: 0;
+	gap: var(--space-s);
+}
+.drawer-me {
+	display: flex;
+	align-items: center;
+	gap: var(--space-s);
+}
+/* Портрет в меню — по аватару xl внутри; точка статуса видна целиком. */
+.drawer-me .account-portrait {
+	flex: none;
+	inline-size: var(--avatar-xl);
+	block-size: var(--avatar-xl);
+	border-radius: var(--radius-pill);
+	overflow: visible;
+}
+.drawer-me .account-portrait::after {
+	display: none;
+}
+.drawer-me__text {
+	flex: 1 1 auto;
+	min-inline-size: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 0.125rem;
+}
+.drawer-me .account-bio {
+	margin: 0;
+	font-size: var(--font-size-bio);
+	line-height: 1.3;
+	color: var(--muted);
+}
+.drawer-me .account-menu {
+	margin: 0;
+	flex: none;
+}
+.drawer-more {
+	align-items: center;
+	gap: var(--space-2xs);
+	font-size: var(--step--1);
+	cursor: pointer;
+	list-style: none;
+	display: grid;
+	place-items: center;
+	inline-size: 2rem;
+	block-size: 2rem;
+	border-radius: var(--radius-full);
+	color: var(--muted);
+	background: none;
+}
+.drawer-more:hover,
+.account-menu[open] .drawer-more {
+	background-color: color-mix(in oklch, var(--fg), transparent 92%);
+	color: var(--fg);
+}
+.drawer-more .icon {
+	inline-size: 1.125rem;
+	block-size: 1.125rem;
+	transition: transform var(--transition-speed) var(--ease);
+}
+.account-menu[open] .drawer-more .icon {
+	transform: rotate(180deg);
+}
+.drawer-copy,
+.drawer-copy:has(> .icon) {
+	align-self: flex-start;
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2xs);
+	min-block-size: 2.5rem;
+	padding: 0 var(--space-m);
+	background: none;
+	color: var(--fg);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-full);
+	font-size: var(--step--1);
+	font-weight: var(--weight-normal);
+}
+.drawer-copy:hover {
+	background-color: color-mix(in oklch, var(--accent), transparent 92%);
+	border-color: color-mix(in oklch, var(--accent), transparent 60%);
+	color: var(--fg);
+}
+.drawer-copy .icon {
+	inline-size: 1.125rem;
+	block-size: 1.125rem;
+}
+
+/* Разделы меню — тихие заглавные подписи. */
+.drawer-nav {
+	gap: 0;
+}
+.drawer-section {
+	margin: var(--space-m) 0 var(--space-2xs);
+	padding-inline: var(--space-xs);
+	font-size: var(--step--2);
+	font-weight: var(--weight-medium);
+	letter-spacing: 0.14em;
+	text-transform: uppercase;
+	color: var(--muted);
+}
+.drawer-section:first-child {
+	margin-block-start: var(--space-xs);
+}
+
+/* Список переписок/каналов внутри группы — без буллетов/отступа списка,
+   зазор между строками почти нулевой (макет: 1px) — плотность важнее
+   воздуха в списке из десятков переписок/каналов. */
+.streams {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	gap: 0;
+}
+
+/* Открытое меню закрывает собственный бургер — закрыть можно тапом по фону
+   или Escape (макет ggQHr.jpg: поверх меню нет второй кнопки). */
+/* Этап 66 — было position:relative+flex:1+min-height:0 (content-area) /
+   position:absolute;inset:0 (content-wrapper): обход капризов флекс-
+   переполнения через ручное наложение. REGLAMENT.md §3 п.3 называет это
+   прямо: наложение — .layer (display:grid, grid-area:1/1 на ребёнка), не
+   absolute; а min-block-size:0 у .grow и есть тот самый обход капризов,
+   ради которого раньше городили position. Раскладка теперь в JSX
+   (.grow.layer / .scroller), здесь — только то, что модель не покрывает. */
+.content-wrapper {
+	container-type: inline-size;
+	/* Поля ленты — переменными: полоса срезов (.attachment-slices-bar)
+	   выходит на них, чтобы лечь во всю ширину и прилипнуть к краю. */
+	--wrap-pt: var(--space-m); /* воздух между полосой под шапкой и лентой */
+	--wrap-pi: var(--gutter);
+	padding: var(--wrap-pt) var(--wrap-pi) var(--space-m);
+}
+.content-wrapper:has(.message-list) {
+	background-image: none;
+	padding-block-end: var(--space-xs);
+	/* Подгрузку старых и рост картинок компенсирует экран чата сам.
+	   Браузерный якорь прибавил бы то же смещение второй раз. */
+	overflow-anchor: none;
+}
+
+/* Композер: плашка поверхности [+] [поле · смайл · Aa] [микрофон] [отправить]. */
+.section-footer {
+	border-block-start: 0;
+	background: var(--bg);
+	padding: var(--space-2xs) var(--gutter);
+}
+/* Чат без вкладок: поле стоит сразу над системной панелью.
+   В Chrome переменной нет, отступ 0 — env() отодвигал поле на высоту
+   спрятанной зоны. На Android зону пишет MainActivity, в PWA и на iOS — env(). */
+.shell--no-tabs .section-footer {
+	padding-block-end: calc(var(--space-2xs) + var(--safe-area-inset-bottom, 0px));
+}
+@media (display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui) {
+	.shell--no-tabs .section-footer {
+		padding-block-end: calc(var(--space-2xs) + env(safe-area-inset-bottom, 0px));
+	}
+}
+@supports (-webkit-touch-callout: none) {
+	.shell--no-tabs .section-footer {
+		padding-block-end: calc(var(--space-2xs) + env(safe-area-inset-bottom, 0px));
+	}
+}
+/* Экран-колонка (профиль): заголовок встаёт в ту же колонку, что и содержимое. */
+.content-section:has(.profile-page) > .screen-head-stack > .screen-head {
+	padding-inline: max(var(--gutter), calc((100cqi - 40rem) / 2));
+}
+@media (max-width: 63.99em) {
+	.content-section:has(.profile-page) > .screen-head-stack > .screen-head:not(.screen-head--nested) {
+		padding-inline-start: max(calc(var(--space-xs) + var(--tap) + var(--space-2xs)), calc((100cqi - 40rem) / 2));
+	}
+}
+
+/* ---- Компактные контролы -------------------------------------------- */
+.drawer-copy,
+.drawer-copy:has(> .icon) {
+	min-block-size: 2rem;
+	padding-inline: var(--space-xs);
+}
+
+/* ---- Счётчик «[ 12 ]» строкой после подписи (пункты 10 и 27) --------- */
+.bracket-count {
+	margin-inline-start: 0.3em;
+	font-size: 0.8em;
+	font-weight: var(--weight-normal);
+	font-variant-numeric: tabular-nums;
+	color: var(--muted);
+	white-space: nowrap;
+}
+
+/* ---- Меню: акцентные иконки и заголовки разделов (пункт 16) ------------ */
+.drawer-section {
+	color: color-mix(in oklch, var(--accent) 60%, transparent);
+}
+.media-overlay-slide img.is-zoom-anim {
+	transition: transform 0.2s var(--ease);
+}
+
+/* ---- Каналы: текст записи (пункт 20) ------------------------------------ */
+.app-layout .md-view p,
+.auth-layout .md-view p {
+	font-size: var(--font-size-base);
+}
+.app-layout .md-view blockquote,
+.auth-layout .md-view blockquote {
+	margin: var(--space-s) 0;
+}
+
+/* ---- Срезы по типу вложения (media-slices.jsx) ----------------------------
+   Один вид на всех экранах: таблетки с иконкой, подписью и числом.
+   Выбранная — сплошной акцент (slices.css). */
+.media-slices {
+	flex-wrap: wrap;
+}
+
+/* Плашка «вышла новая версия»: полоса в потоке НАД .app-layout (app.jsx), как .call-bar, — сжимает
+   экран по высоте, а не перекрывает его. Раньше была fixed-тостом снизу и закрывала поле ввода и
+   строку записи голосового (живой прогон 0.0.27). Без автоисчезновения. */
+.update-banner {
+	flex: 0 0 auto;
+	padding: var(--space-2xs) var(--space-s);
+	background: var(--surface);
+	border-block-end: var(--border-width) solid var(--border);
+	border-inline-start: 3px solid var(--accent);
+}
+
+/* Витрина кнопок (src/ui/dev/buttons-showcase.jsx) — только dev-сборка,
+   правила ничего не задевают вне .dev-showcase. */
+.dev-showcase {
+	padding: var(--space-m);
+	background-color: var(--bg);
+	color: var(--fg);
+	min-block-size: 100dvh;
+}
+.dev-showcase__themes {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 60rem), 1fr));
+	gap: var(--space-m);
+}
+.dev-showcase__theme {
+	min-inline-size: 0;
+	overflow-x: auto;
+	padding: var(--space-m);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius-lg);
+	background-color: var(--bg);
+	color: var(--fg);
+}
+.dev-showcase__table {
+	border-collapse: collapse;
+}
+.dev-showcase__table caption {
+	text-align: start;
+	font-weight: var(--weight-bold);
+	padding-block-end: var(--space-2xs);
+}
+.dev-showcase__table :is(th, td) {
+	white-space: nowrap;
+	padding: var(--space-3xs) var(--space-2xs);
+	border: 0;
+	text-align: start;
+	vertical-align: middle;
+}
+.dev-showcase__table th {
+	color: var(--muted);
+	font-weight: var(--weight-normal);
+	font-size: var(--step--1);
+}
+.dev-showcase__plaque {
+	padding: var(--space-s);
+	border: var(--border-width) solid;
+	border-radius: var(--radius);
+}
+.dev-showcase__plaque--warn {
+	background-color: var(--warn-surface);
+	border-color: var(--warn-edge);
+	color: var(--warn-ink);
+}
+.dev-showcase__plaque--info {
+	background-color: var(--info-surface);
+	border-color: var(--info-edge);
+	color: var(--info);
+}
+.dev-showcase__plaque--bad {
+	background-color: var(--bad-surface);
+	border-color: var(--bad-edge);
+	color: var(--bad);
+}
+.dev-showcase__note {
+	color: var(--muted);
+}
+.dev-showcase__contrast td[data-low="true"] {
+	color: var(--bad);
+	font-weight: var(--weight-bold);
+}

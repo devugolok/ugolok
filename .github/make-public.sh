@@ -45,7 +45,7 @@ req = urllib.request.Request(
 )
 try:
     with urllib.request.urlopen(req) as r:
-        print("anonymous", r.status)
+        print("anonymous", r.status, r.headers.get("Docker-Content-Digest", ""))
 except urllib.error.HTTPError as e:
     print("anonymous", e.code)
     sys.exit(1)

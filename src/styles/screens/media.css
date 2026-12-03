@@ -1,0 +1,1037 @@
+/* Экран (слой screens). Просмотрщик вложений: оверлей, мини-бар, каскад, жесты. */
+/* ================================================================== *
+ *  Просмотрщик вложений (media-overlay.jsx) — довесок к этапу D.     *
+ *  Оверлей ВСЕГДА тёмный независимо от темы приложения: color-scheme *
+ *  здесь форсирует тёмную ветвь всех light-dark() внутри. Причина не *
+ *  вкусовая — светлая рамка вокруг фотографии смещает восприятие её  *
+ *  собственных цветов; так устроены все просмотрщики, от Google      *
+ *  Photos до Telegram. z-index НИЖЕ .call-overlay (200) и НИЖЕ       *
+ *  .top-corner-actions (300) — см. html[data-media-full] выше.       *
+ * ================================================================== */
+.media-overlay {
+	position: fixed;
+	inset: 0;
+	z-index: var(--z-media);
+	color-scheme: dark;
+	color: var(--fg);
+	/* --media-pull — доля жеста "потянуть вниз, чтобы закрыть" (этап 3).
+	   На этапе 1 всегда 0; переменная объявлена сразу, чтобы правила
+	   ниже не переписывались повторно. */
+	--media-pull: 0;
+}
+
+/* Подложка: не нейтральный rgba(0,0,0,.85), а тот же тёплый угол света,
+   что у .message-list — окно принадлежит приложению, а не браузеру.
+   ::before, не отдельный div (был .media-overlay-scrim довеском Этапа D,
+   ныне убран из DOM) — довесок к MEDIA-OVERLAY-UI.md этапу 2: свёрнутое
+   аудио/видео обрывалось при sворачивании/разворачивании, потому что
+   scrim-div сдвигал позицию <View> в дереве между mini/full-ветками
+   (Preact диффит детей позиционно — chrome-html'ные подробности в
+   комментарии над media-overlay.jsx's MediaOverlay). ::before не создаёт
+   DOM-узла и не участвует в позиционном diff'е детей вовсе — та же
+   покраска (первым, "под" остальным содержимым), тот же CSS. */
+.media-overlay::before {
+	position: absolute;
+	inset: 0;
+	background:
+		radial-gradient(110% 80% at 100% 0%, color-mix(in oklch, var(--accent), transparent 86%), transparent 55%),
+		oklch(0.13 0.018 var(--hue) / 0.94);
+	backdrop-filter: blur(18px) saturate(120%);
+	opacity: calc(1 - var(--media-pull) * 0.85);
+}
+
+.media-overlay-inner {
+	max-inline-size: 100%;
+	max-block-size: 100%;
+}
+
+/* Хром: две полосы с растяжкой градиента в прозрачность — читаемость
+   текста поверх произвольного кадра без сплошной плашки. */
+.media-overlay-top,
+.media-overlay-bottom {
+	position: absolute;
+	inset-inline: 0;
+	z-index: calc(var(--z-raised) + 1);
+	transition:
+		opacity 0.28s var(--ease-io),
+		transform 0.28s var(--ease-io);
+}
+
+.media-overlay-top {
+	--gap: var(--space-s);
+	inset-block-start: 0;
+	align-items: flex-start;
+	padding: var(--space-s) var(--space-m);
+	padding-block-start: max(var(--space-s), var(--safe-area-inset-top, env(safe-area-inset-top)));
+	background: linear-gradient(oklch(0.12 0.02 var(--hue) / 0.75), transparent);
+}
+
+.media-overlay-title {
+	color: oklch(0.97 0.01 var(--hue));
+	text-shadow: 0 1px 2px oklch(0.1 0.02 var(--hue) / 0.65);
+}
+.media-overlay-title span {
+	font-size: var(--step-0);
+	font-weight: var(--weight-bold);
+}
+
+.media-overlay-title small {
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.media-overlay-acts {
+	--gap: var(--space-3xs);
+}
+/* Телефон: действий в шапке четыре-пять, и в одну строку с ними имени
+   файла оставалось ~77px («landsc…»), а мета рассыпалась в столбик.
+   Шапка переносится: действия — первой строкой справа, имя и мета —
+   под ними во всю ширину. */
+@media (max-width: 35.99em) {
+	.media-overlay-top {
+		flex-wrap: wrap;
+		row-gap: var(--space-3xs);
+	}
+	.media-overlay-acts {
+		order: -1;
+		margin-inline-start: auto;
+	}
+	.media-overlay-title {
+		flex-basis: 100%;
+	}
+}
+/* button[type="button"].media-overlay-nav — тот же запас специфичности
+   (0,2,1), см. комментарий у .media-mini-bar-btn выше. Без явного
+   padding:0 здесь глобальное правило-группа подставляло свой
+   padding-inline бесконфликтно (тут его никто не переопределял) —
+   стрелка визуально оставалась по центру (свой justify-content:center),
+   но с лишним отступом по бокам внутри узкой 2.75rem кнопки. */
+button[type="button"].media-overlay-nav {
+	position: absolute;
+	inset-block-start: 50%;
+	translate: 0 -50%;
+	z-index: calc(var(--z-raised) + 1);
+	inline-size: 2.75rem;
+	block-size: 4.5rem;
+	padding: 0;
+	border: 0;
+	border-radius: var(--radius-md);
+	background: oklch(0.18 0.02 var(--hue) / 0.72);
+	backdrop-filter: blur(8px);
+	/* spec давала только текстовые "‹ ›" (центрируются через line-height
+	   кнопки без усилий); заменены на .icon-компонент — без явного flex
+	   блочный svg (реcет minimal.css) сидел бы у левого верхнего угла. */
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: oklch(0.97 0.01 var(--hue));
+	/* Живой фидбек пользователя (после этапа 1) — стрелки мелковаты;
+	   +70% от исходных 1.25rem. */
+	font-size: 2.125rem;
+	cursor: pointer;
+	opacity: 0;
+	transition:
+		opacity 0.25s var(--ease),
+		background-color var(--transition-speed) var(--transition-ease);
+}
+
+/* Тот же фикс, что .media-overlay-btn .icon выше — тот же ресет
+   minimal.css (svg{height:auto}) бьёт HTML-атрибуты width/height="1em". */
+.media-overlay-nav .icon {
+	width: 1em;
+	height: 1em;
+	max-width: none;
+	flex-shrink: 0;
+}
+
+.media-overlay:hover .media-overlay-nav {
+	opacity: 1;
+}
+
+.media-overlay-nav:focus-visible {
+	opacity: 1;
+}
+
+.media-overlay-nav:hover {
+	background: oklch(0.16 0.02 var(--hue) / 0.75);
+}
+
+.media-overlay-nav.is-prev {
+	inset-inline-start: var(--space-2xs);
+}
+
+.media-overlay-nav.is-next {
+	inset-inline-end: var(--space-2xs);
+}
+
+/* Та же специфичность, что у показа по наведению выше (0,3,0), и позже
+   по файлу — выключенная стрелка не всплывает при наведении. */
+.media-overlay .media-overlay-nav[disabled] {
+	opacity: 0;
+	pointer-events: none;
+}
+
+@media (pointer: coarse) {
+	.media-overlay-nav {
+		display: none;
+	}
+}
+
+.media-overlay-bottom {
+	inset-block-end: 0;
+	flex-direction: column;
+	padding: var(--space-l) var(--space-m) var(--space-s);
+	padding-block-end: max(var(--space-s), var(--safe-area-inset-bottom, env(safe-area-inset-bottom)));
+	background: linear-gradient(transparent, oklch(0.12 0.02 var(--hue) / 0.8) 42%);
+}
+
+/* MEDIA-OVERLAY-UI.md, этап 2.1 — авто-скрытие хрома. data-chrome ставит/
+   снимает media-overlay.jsx по таймеру 2800мс бездействия; пока панель
+   сведений закреплена (data-info="on"), таймер не прячет (см. эффект). */
+.media-overlay[data-chrome="off"] .media-overlay-top,
+.media-overlay[data-chrome="off"] .media-overlay-bottom,
+.media-overlay[data-chrome="off"] .media-overlay-nav {
+	opacity: 0;
+	pointer-events: none;
+}
+
+.media-overlay[data-chrome="off"] .media-overlay-top {
+	transform: translateY(-0.875rem);
+}
+
+.media-overlay[data-chrome="off"] .media-overlay-bottom {
+	transform: translateY(1rem);
+}
+
+/* MEDIA-OVERLAY-UI.md, этап 2.2 — панель сведений. grid-template-rows
+   0fr -> 1fr вместо height:auto — тот анимируется, это нет. */
+.media-overlay-info {
+	display: grid;
+	grid-template-rows: 0fr;
+	transition: grid-template-rows 0.34s var(--ease);
+}
+
+.media-overlay-bottom:hover .media-overlay-info,
+.media-overlay[data-info="on"] .media-overlay-info {
+	grid-template-rows: 1fr;
+}
+
+.media-overlay-info > div {
+	overflow: hidden;
+	min-block-size: 0;
+}
+
+.media-overlay-meta {
+	--gap: var(--space-3xs);
+	flex-wrap: wrap;
+	padding-block-end: var(--space-2xs);
+}
+
+/* Не .chip: тот на var(--surface) и рассчитан на светлый фон. */
+.media-overlay-meta span {
+	padding: 3px var(--space-2xs);
+	border-radius: var(--radius-full);
+	background: color-mix(in oklch, var(--fg), transparent 90%);
+	font-size: var(--step--1);
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+.media-overlay-meta span b {
+	font-weight: var(--weight-normal);
+	color: var(--muted);
+	margin-inline-end: var(--space-3xs);
+}
+
+/* MEDIA-OVERLAY-UI.md, этап 4 — плёнка миниатюр, только для изображений.
+   Блок буквально из текста задачи (§4). */
+.media-overlay-strip {
+	--gap: var(--space-3xs);
+	scrollbar-width: none;
+	padding-block: 4px;
+}
+
+.media-overlay-strip::-webkit-scrollbar {
+	display: none;
+}
+
+.media-overlay-thumb {
+	flex: none;
+	box-sizing: border-box;
+	inline-size: 3.25rem;
+	block-size: 3.25rem;
+	padding: 0;
+	/* Рамка внутри коробки: у .reel overflow-x:auto, верхняя тень снаружи
+	   срезается. Прозрачная рамка держит размер и у выбранной, и у соседних. */
+	border: 2px solid transparent;
+	border-radius: var(--radius);
+	overflow: hidden;
+	cursor: pointer;
+	opacity: 0.5;
+	background: oklch(0.22 0.02 var(--hue) / 0.7);
+	transition:
+		opacity 0.25s var(--ease),
+		border-color 0.25s var(--ease);
+}
+
+.media-overlay-thumb:hover {
+	opacity: 0.85;
+}
+
+.media-overlay-thumb[aria-current="true"] {
+	opacity: 1;
+	border-color: var(--accent);
+}
+
+.media-overlay-thumb img {
+	inline-size: 100%;
+	block-size: 100%;
+	object-fit: cover;
+}
+
+/* Этап 11 — полоса перемотки полноэкранного вида (§11, блок из
+   mini-bar-mockup.html, адаптирован: там .media-overlay-scrub стоял
+   отдельным position:absolute от корня — здесь ВНУТРИ
+   .media-overlay-bottom (первым ребёнком, перед плёнкой/панелью
+   сведений), чтобы естественно уезжать с остальным хромом по общему
+   правилу [data-chrome="off"] .media-overlay-bottom, не задавая новый
+   селектор). Только audio/video — cls==="image" не рендерит вовсе. */
+.media-overlay-scrub {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2xs);
+	font-size: var(--step--1);
+	font-variant-numeric: tabular-nums;
+	padding-block-end: var(--space-xs);
+	color: oklch(0.97 0.01 var(--hue));
+}
+
+/* Ползунок: зона касания во всю высоту --tap, сама полоса 6px;
+   touch-action: none — палец перематывает, а не прокручивает. */
+.media-overlay-scrub-track {
+	flex: 1;
+	block-size: var(--tap);
+	display: flex;
+	align-items: center;
+	cursor: pointer;
+	touch-action: none;
+}
+.media-overlay-scrub-track:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+	border-radius: var(--radius-sm);
+}
+/* Пауза/пуск у полосы — крупнее прочих кнопок просмотрщика: главная. */
+.media-overlay-scrub > .media-overlay-btn {
+	inline-size: var(--control-h-lg);
+	block-size: var(--control-h-lg);
+}
+
+.media-overlay-scrub-track > span {
+	position: relative;
+	display: block;
+	inline-size: 100%;
+	block-size: 6px;
+	border-radius: 3px;
+	background: color-mix(in oklch, var(--fg), transparent 82%);
+}
+
+.media-overlay-scrub-track i {
+	position: absolute;
+	inset-block: 0;
+	inset-inline-start: 0;
+	inline-size: calc(var(--p, 0) * 100%);
+	border-radius: 2px;
+	background: var(--accent);
+}
+
+.media-overlay-scrub-track i::after {
+	content: "";
+	position: absolute;
+	inset-inline-end: -0.4rem;
+	inset-block-start: 50%;
+	inline-size: 0.8rem;
+	block-size: 0.8rem;
+	border-radius: 50%;
+	background: var(--accent);
+	transform: translateY(-50%) scale(0);
+	transition: transform var(--transition-speed) var(--ease);
+}
+
+.media-overlay-scrub-track:where(:hover, :active, :focus-visible) i::after {
+	transform: translateY(-50%) scale(1);
+}
+/* ================================================================== *
+ *  MEDIA-OVERLAY-UI-2.md, этапы 8-9 — мини-бар (перевёрстка) + каскад. *
+ *  .media-mini-bar-shell — ОТДЕЛЬНЫЙ от .media-overlay элемент (И-K:  *
+ *  плашка не размонтируется, присутствует в DOM всегда при живой     *
+ *  сессии; full/mini переключают ВИДИМОСТЬ через data-display, не    *
+ *  монтирование — иначе каскаду нечего измерять). Видео/аудио НЕ     *
+ *  дублируется здесь: единственный <video>/<audio> остаётся в        *
+ *  .media-overlay-viewport (И-A), тот сам визуально сжимается FLIP'ом *
+ *  в прямоугольник .media-mini-bar-preview-slot — см. media-overlay.jsx *
+ *  (applyMiniViewportGeometry). Блок взят из mini-bar-mockup.html     *
+ *  между комментариями «МИНИ-БАР» и «Каскад», токены уже совпадали 1-в-1 *
+ *  с проектными (макет писался по актуальным именам custom.css).      *
+ * ================================================================== */
+.media-mini-bar-shell {
+	position: fixed;
+	inset-inline-end: var(--space-s);
+	inset-block-end: calc(var(--space-s) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+	z-index: var(--z-media);
+	/* Сетка: квадратное превью на две строки слева, справа имя со временем
+	   и ряд кнопок. Прогресс — по верхней кромке (absolute, ячейку не берёт).
+	   Сторона квадрата = высота двух строк: строка имени + кнопка «пуск». */
+	--mini-thumb: calc(1.25rem + 2.5rem + var(--space-3xs));
+	display: grid;
+	grid-template-columns: var(--mini-thumb) minmax(0, 1fr);
+	grid-template-rows: 1.25rem 2.5rem;
+	grid-template-areas:
+		"thumb head"
+		"thumb buttons";
+	gap: var(--space-3xs) var(--space-xs);
+	width: min(24rem, calc(100% - var(--space-s) * 2));
+	padding: var(--space-2xs);
+	padding-block-start: var(--space-xs);
+	background: color-mix(in oklch, var(--surface-raised), transparent 8%);
+	backdrop-filter: blur(14px) saturate(130%);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow);
+	overflow: hidden;
+	transition: opacity 0.2s var(--ease);
+	/* сдвиг перетаскиванием за имя (mini-bar-drag.js) */
+	translate: var(--mini-dx, 0px) var(--mini-dy, 0px);
+}
+
+/* full — плашка невидима и не ловит клики, но ОСТАЁТСЯ измеримой
+   (opacity, не display:none — И-K). */
+.media-mini-bar-shell[data-display="full"] {
+	opacity: 0;
+	pointer-events: none;
+}
+
+.media-mini-bar-head {
+	grid-area: head;
+	display: flex;
+	align-items: baseline;
+	gap: var(--space-2xs);
+	min-inline-size: 0;
+}
+
+/* Ряд кнопок — три группы (переход · режимы · окно), разнесены по ширине. */
+.media-mini-bar-buttons {
+	grid-area: buttons;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-2xs);
+	min-inline-size: 0;
+}
+.media-mini-bar-group {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3xs);
+}
+
+/* Полоса прогресса по верхней кромке — не отдельный элемент в строке,
+   не отнимает горизонталь у имени. */
+.media-mini-bar-progress {
+	position: absolute;
+	inset-inline: 0;
+	inset-block-start: 0;
+	height: 0.5rem;
+	display: flex;
+	align-items: flex-start;
+	cursor: pointer;
+}
+
+.media-mini-bar-progress::before {
+	content: "";
+	position: absolute;
+	inset-inline: 0;
+	inset-block-start: 0;
+	height: 2px;
+	background: color-mix(in oklch, var(--fg), transparent 88%);
+}
+
+.media-mini-bar-progress i {
+	position: relative;
+	display: block;
+	height: 2px;
+	width: calc(var(--p, 0) * 100%);
+	background: var(--accent);
+	transition: height var(--transition-speed) var(--transition-ease);
+}
+
+.media-mini-bar-progress:hover i {
+	height: 4px;
+}
+
+/* Слот превью — квадрат и для аудио, и для видео: видео бывает 16:9, 4:3
+   и вертикальным (соцсети) — квадрат с обрезкой (object-fit: cover) годится
+   всем. FLIP'нутый viewport садится ровно в этот прямоугольник (JS мерит
+   его через getBoundingClientRect). */
+.media-mini-bar-preview-slot {
+	grid-area: thumb;
+	position: relative;
+	inline-size: var(--mini-thumb);
+	block-size: var(--mini-thumb);
+	border-radius: var(--radius);
+	overflow: hidden;
+	background: color-mix(in oklch, var(--fg), transparent 90%);
+	cursor: pointer;
+}
+
+/* Аудио: акцентная подложка вместо нейтральной — эквалайзер/иконка
+   заметнее, тот же приём, что был у .is-audio до этапа 8. */
+.media-mini-bar-preview-slot.is-audio {
+	background: var(--accent);
+	color: var(--accent-contrast);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+/* Обложка из тега mp3 — фоном слота; эквалайзер поверх на затемнении. */
+.media-mini-bar-preview-slot.has-cover {
+	background-position: center;
+	background-size: cover;
+	box-shadow: inset 0 0 0 3rem oklch(0 0 0 / 0.25);
+	color: var(--white);
+}
+
+/* Эквалайзер — единственная индикация "звук идёт", когда обложки нет.
+   Анимация только при data-playing="true" (иначе полосы стоят внизу —
+   пауза читается сразу, без текста). */
+.media-mini-bar-eq {
+	display: flex;
+	align-items: flex-end;
+	justify-content: center;
+	gap: 2px;
+	block-size: 1.1rem;
+}
+
+.media-mini-bar-eq b {
+	width: 3px;
+	height: 18%;
+	border-radius: 1px;
+	background: currentColor;
+	transition: height 0.2s var(--ease-io);
+}
+
+.media-mini-bar-shell[data-playing="true"] .media-mini-bar-eq b {
+	animation: media-mini-bar-eq 0.9s var(--ease-io) infinite;
+}
+
+.media-mini-bar-eq b:nth-child(2) {
+	animation-delay: 0.15s;
+}
+
+.media-mini-bar-eq b:nth-child(3) {
+	animation-delay: 0.3s;
+}
+
+@keyframes media-mini-bar-eq {
+	0%,
+	100% {
+		height: 22%;
+	}
+	50% {
+		height: 78%;
+	}
+}
+
+/* Имя файла — расширение отдельным узлом, НЕ сжимается: при обрезке
+   видно «дорога-домой-финальный-монт….mp4», расширение говорит, чего
+   от файла ждать. Бегущая строка — не бесконечная, см. .is-marquee
+   (§8.2, measureMarquee в media-overlay.jsx). */
+.media-mini-bar-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	font-size: var(--step--1);
+	font-weight: var(--weight-bold);
+	line-height: 1.25rem;
+}
+
+.media-mini-bar-name-inner {
+	display: flex;
+	max-width: 100%;
+	white-space: nowrap;
+	will-change: transform;
+}
+
+.media-mini-bar-name-stem {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	min-width: 0;
+}
+
+.media-mini-bar-name-ext {
+	flex: none;
+	color: var(--muted);
+}
+/* min-width:auto (не 0) — иначе flex-shrink игнорирует overflow:visible и
+   всё равно сжимает stem до clientWidth box'а (автоматический минимум
+   flex-элемента: min-width:auto + overflow:visible => не сжимать ниже
+   содержимого, спека). Без этого JS-замер (scrollWidth-clientWidth) живой
+   проверкой давал 0 при ЛЮБОЙ длине имени — бегущая строка не включалась
+   никогда. */
+.media-mini-bar-name.is-marquee .media-mini-bar-name-stem {
+	overflow: visible;
+	text-overflow: clip;
+	min-width: auto;
+}
+
+.media-mini-bar-name.is-marquee .media-mini-bar-name-inner {
+	animation: media-mini-bar-marquee var(--marquee-dur, 7s) var(--ease-io) 2;
+}
+
+.media-mini-bar-name.is-marquee:hover .media-mini-bar-name-inner,
+.media-mini-bar-name.is-marquee:focus-within .media-mini-bar-name-inner {
+	animation-iteration-count: infinite;
+}
+
+@keyframes media-mini-bar-marquee {
+	0%,
+	12% {
+		transform: translateX(0);
+	}
+	45%,
+	55% {
+		transform: translateX(calc(-1 * var(--marquee-shift, 0px)));
+	}
+	88%,
+	100% {
+		transform: translateX(0);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.media-mini-bar-name.is-marquee .media-mini-bar-name-inner {
+		animation: none;
+	}
+	.media-mini-bar-name.is-marquee .media-mini-bar-name-stem {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		min-width: 0;
+	}
+}
+
+/* «2/5 · 0:12 / 3:40» справа от имени; цифры моноширинные — правый край
+   не дёргается каждую секунду. */
+.media-mini-bar-time {
+	flex: none;
+	font-size: var(--step--2);
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+/* Кнопка мини-бара. Глобальные стили <button> (заливка акцентом, поля)
+   живут в слое elements — слой screens их перебивает без повышения
+   специфичности (раньше здесь стоял button[type="button"].media-mini-bar-btn
+   с (0,2,1), и он же глушил подложку включённых режимов). */
+.media-mini-bar-btn {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 2rem;
+	height: 2rem;
+	padding: 0;
+	gap: 0;
+	border-radius: var(--radius-full);
+	/* Найдено живьём (тот же класс бага, что с padding/display выше) —
+	   minimal.css задаёт ВСЕМ <button> сплошной background-color:
+	   var(--accent) в @layer elements; custom.css здесь никогда явно не
+	   сбрасывал это свойство (в отличие от .media-overlay-btn, у
+	   которого background:transparent стоял с этапа 1) — border: 0
+	   тоже отсутствовал, что неважно визуально, но по духу тот же
+	   пробел. Итог: КАЖДАЯ кнопка мини-бара (prev/next/close/restore/
+	   repeat-off) незаметно была залита акцентом — он визуально
+	   сливался с похожим по тону фоном плашки, из-за чего активный
+	   repeat (та же заливка, намеренно) вообще не выделялся на общем
+	   фоне — все кнопки выглядели одинаково "залитыми". */
+	background: transparent;
+	border: 0;
+	/* var(--fg), не var(--accent-contrast) — та задумана ПАРОЙ к
+	   акцентному фону (текст поверх заливки, is-play/is-repeat-active),
+	   а не для прозрачного/surface-фона. Живой проверкой найдено: на
+	   background:transparent (фикс выше) accent-contrast-dark (0.1,
+	   почти чёрный — контрастен К ЯРКОМУ 0.74-акценту, но НЕ к
+	   0.28-surface плашки) делал иконки в тёмной теме ПОЧТИ невидимыми
+	   — ровно наоборот того, что просил пользователь ("светлыми").
+	   var(--fg) theme-adaptive и всегда контрастен с surface/фоном по
+	   всему проекту — то, что реально требовалось. */
+	color: var(--fg);
+	transition:
+		background-color var(--transition-speed) var(--transition-ease),
+		color var(--transition-speed) var(--transition-ease),
+		transform var(--transition-speed) var(--ease);
+}
+
+.media-mini-bar-btn .icon {
+	width: 1em;
+	height: 1em;
+	max-width: none;
+	flex-shrink: 0;
+}
+
+.media-mini-bar-btn:hover {
+	/* color не задан отдельно — база уже var(--fg) (см. выше), совпадает */
+	background-color: color-mix(in oklch, var(--fg), transparent 90%);
+}
+
+.media-mini-bar-btn:active {
+	transform: scale(0.9);
+}
+
+.media-mini-bar-btn[disabled] {
+	opacity: 0.35;
+	pointer-events: none;
+}
+
+.media-mini-bar-btn.is-close:hover {
+	background-color: color-mix(in oklch, var(--bad), transparent 60%);
+	color: var(--fg);
+}
+
+/* Единственная заливная кнопка на всю плашку — глаз находит "пуск" без
+   чтения иконок, как в любом плеере. */
+.media-mini-bar-btn.is-play {
+	width: 2.5rem;
+	height: 2.5rem;
+	background: var(--accent);
+	color: var(--accent-contrast);
+}
+
+.media-mini-bar-btn.is-play:hover {
+	background: color-mix(in oklch, var(--accent), var(--white) 10%);
+}
+
+/* Переключатели режимов (случайный порядок, повтор) — aria-pressed.
+   Выключен: бледная иконка без подложки. Включён: иконка акцентом, мягкая
+   акцентная подложка и точка под иконкой — общепринятый знак «режим
+   включён» (так у Spotify/Apple Music), виден краем глаза в любой теме.
+   Сплошная заливка остаётся только у «пуска» — главного действия. Повтор
+   «текущий» отличается иконкой с «1» (media-overlay.jsx). */
+.media-mini-bar-btn.is-toggle {
+	position: relative;
+	color: var(--muted);
+}
+.media-mini-bar-btn.is-toggle:where([aria-pressed="true"]) {
+	background-color: color-mix(in oklch, var(--accent) 16%, transparent);
+	color: var(--accent-ink);
+}
+.media-mini-bar-btn.is-toggle:where([aria-pressed="true"])::after {
+	content: "";
+	position: absolute;
+	inset-block-end: 2px;
+	inset-inline-start: 50%;
+	inline-size: 4px;
+	block-size: 4px;
+	margin-inline-start: -2px;
+	border-radius: 50%;
+	background: currentColor;
+}
+.media-mini-bar-btn.is-toggle:where([aria-pressed="true"]:hover) {
+	background-color: color-mix(in oklch, var(--accent) 26%, transparent);
+}
+
+/* Разворот — обведённая, не плоская: главный выход из свёрнутого
+   состояния, должен читаться как выход, не как мелкая иконка в ряду. */
+.media-mini-bar-btn.is-restore {
+	box-shadow: inset 0 0 0 var(--border-width) var(--border);
+}
+
+.media-mini-bar-btn.is-restore:hover {
+	box-shadow: inset 0 0 0 var(--border-width) var(--accent);
+	color: var(--accent);
+}
+
+/* Обложка и имя — вторая, "широкая" цель для разворота: кнопка 2rem
+   пальцем берётся плохо, полоска шириной в половину плашки — хорошо. */
+/* Имя — ручка: тянуть плашку (mini-bar-drag.js), коротко нажать — развернуть.
+   touch-action: none — палец тянет плашку, а не прокручивает страницу. */
+.media-mini-bar-grab {
+	cursor: grab;
+	touch-action: none;
+	user-select: none;
+}
+.media-mini-bar-shell.is-dragging,
+.is-dragging .media-mini-bar-grab {
+	cursor: grabbing;
+}
+
+.media-mini-bar-grab:hover {
+	color: var(--accent);
+}
+
+@media (max-width: 30rem) {
+	.media-mini-bar-shell {
+		inset-inline: var(--space-2xs);
+		width: auto;
+	}
+}
+
+/* ================================================================== *
+ *  Этап 9 — каскад сворачивания/разворачивания.                       *
+ *  Три рамки летят из прямоугольника окна в прямоугольник плашки с    *
+ *  задержкой — глаз успевает проследить траекторию. Рамки живут в     *
+ *  отдельном слое, ничего не двигают, не участвуют в раскладке и не   *
+ *  ловят события (pointer-events:none на слое целиком).               *
+ * ================================================================== */
+.media-fold-layer {
+	position: fixed;
+	inset: 0;
+	z-index: calc(var(--z-media) + 5);
+	pointer-events: none;
+}
+
+.media-fold-ghost {
+	position: absolute;
+	border: 2px solid var(--accent);
+	border-radius: var(--radius-lg);
+	background: color-mix(in oklch, var(--accent), transparent 92%);
+}
+
+/* Этап 8 — виewport, сжатый FLIP'ом в mini, должен садиться ровно в
+   .media-mini-bar-preview-slot (JS пишет position/left/top/width/height
+   через applyMiniViewportGeometry — единственный писатель геометрии
+   viewport'а в mini, см. media-overlay.jsx). Остальной хром full-режима
+   (шапка/стрелки/подвал/подложка) гаснет через opacity — не
+   display:none (И-K), сам viewport остаётся кликабельным (разворот по
+   тапу на превью). */
+.media-overlay[data-display="mini"] {
+	pointer-events: none;
+}
+
+/* Найдено пользователем живьём: превью видео в мини-баре — просто серый
+   квадрат, реального кадра не видно. Причина — .media-overlay и
+   .media-mini-bar-shell делят ОДИН z-index (190); при равенстве
+   побеждает порядок в DOM, а .media-mini-bar-shell идёт ВТОРЫМ
+   (JSX-фрагмент: .media-overlay, затем .media-mini-bar-shell, затем
+   .media-fold-layer) — плашка со своим непрозрачным
+   .media-mini-bar-preview-slot рисуется ПОВЕРХ viewport'а, целиком
+   закрывая долетевший туда через FLIP <video> собой, хотя геометрия и
+   opacity у самого viewport'а верны. Видео-only (audio и так гаснет
+   через opacity выше) — приподнимаем .media-overlay РОВНО настолько,
+   чтобы оказаться над плашкой (190), но остаться ниже .call-overlay
+   (200, этап 48). */
+.media-overlay[data-display="mini"][data-cls="video"] {
+	z-index: calc(var(--z-media) + 1);
+}
+
+.media-overlay[data-display="mini"]::before,
+.media-overlay[data-display="mini"] .media-overlay-top,
+.media-overlay[data-display="mini"] .media-overlay-nav,
+.media-overlay[data-display="mini"] .media-overlay-bottom {
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.2s var(--ease);
+}
+
+/* audio — визуального кадра нет (эквалайзер/иконка рисуются напрямую в
+   .media-mini-bar-preview-slot, статично, без FLIP) — сам viewport с
+   invisible <audio> просто гаснет, как остальной хром. Только video
+   реально сжимается в слот. */
+.media-overlay[data-display="mini"]:not([data-cls="video"]) .media-overlay-viewport {
+	opacity: 0;
+	pointer-events: none;
+}
+
+/* Живой фидбег — .media-overlay-viewport несёт большой АСИММЕТРИЧНЫЙ
+   padding (--space-2xl сверху, --space-2xl+--space-l снизу — место под
+   хром управления в полноэкранном режиме). applyMiniViewportGeometry()
+   (media-overlay.jsx) переключает position/width/height на размер слота
+   мини-бара (48×84px), но padding не трогает — на таком крошечном блоке
+   он крупнее самого блока и, будучи асимметричным, поджимал центрированное
+   видео вверх (верх виден, низ обрезан overflow:hidden). */
+.media-overlay[data-display="mini"] .media-overlay-viewport {
+	pointer-events: auto;
+	cursor: pointer;
+	border-radius: var(--radius);
+	overflow: hidden;
+	padding: 0;
+}
+
+.media-overlay[data-display="mini"] .media-overlay-inner {
+	width: 100%;
+	height: 100%;
+	position: relative;
+}
+
+/* Живой фидбек: в мини-баре кадр «задирался» к верху экрана — обёртка
+   VideoPlayer без высоты, height:100% у <video> не к чему было привязать.
+   transform на viewport (FLIP / translateZ) делает его containing block
+   для position:fixed — inset:0 сажает кадр в слот, не на весь экран. */
+.media-overlay[data-display="mini"][data-cls="video"] .media-overlay-viewport {
+	transform: translateZ(0);
+}
+.media-overlay[data-display="mini"][data-cls="video"] .media-overlay-inner > div {
+	width: 100%;
+	height: 100%;
+}
+.media-overlay[data-display="mini"][data-cls="video"] video {
+	position: fixed;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	max-width: none;
+	max-height: none;
+	object-fit: cover;
+	display: block;
+	margin: 0;
+}
+
+.media-overlay[data-display="mini"] .media-overlay-inner video {
+	width: 100%;
+	height: 100%;
+	max-width: none;
+	max-height: none;
+	object-fit: cover;
+	border-radius: 0;
+}
+
+/* ================================================================== *
+ *  MEDIA-OVERLAY-UI.md, этап 3 — жесты и анимация открытия.          *
+ *  touch-action:none на корне — иначе браузерный pull-to-refresh/    *
+ *  свайп-назад конкурировал бы с нашим --media-pull/--drag-px за тот *
+ *  же тач-жест (найдено при чтении, не живой проверкой — это ровно  *
+ *  тот класс проблемы, что DoD требует ловить на реальном телефоне). *
+ * ================================================================== */
+.media-overlay {
+	touch-action: none;
+}
+
+/* Transition на СВОЙСТВАХ, которые читают --media-pull (transform/opacity),
+   не на самой custom property (та не анимируется без @property — не
+   регистрируем ради этого, transition на transform/opacity и так работает,
+   стандартный приём). .is-pulling — активный драг, JS ставит на pointerdown
+   и снимает на pointerup/cancel — без него КАЖДОЕ pointermove-присваивание
+   --media-pull запускало бы новый 0.3s transition поверх ещё не завершённого
+   предыдущего, палец бы "отставал" от кадра. */
+/* Живой тест 2026-10-21: кнопку «Закрыть» над видео перекрывал viewport —
+   transform делает его отдельным слоем; явно кладём его НИЖЕ хрома
+   (шапка/подвал/стрелки — z-raised + 1). */
+.media-overlay-viewport {
+	position: absolute;
+	inset: 0;
+	z-index: calc(var(--z-raised) - 1);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+	padding: var(--space-2xl) var(--space-l) calc(var(--space-2xl) + var(--space-l));
+	transform: translateY(calc(var(--media-pull) * 180px)) scale(calc(1 - var(--media-pull) * 0.12));
+	border-radius: calc(var(--media-pull) * var(--radius-lg));
+	transition:
+		transform 0.3s var(--ease),
+		border-radius 0.3s var(--ease);
+}
+
+.media-overlay::before {
+	content: "";
+	transition: opacity 0.3s var(--ease);
+}
+
+.media-overlay.is-pulling .media-overlay-viewport,
+.media-overlay.is-pulling::before {
+	transition: none;
+}
+
+/* Карусель из трёх слайдов (§3.1) — классический приём: трек 300% ширины,
+   слайд 33.3334% (=100% контейнера), база translate3d(-33.3334%,...)
+   центрирует средний слайд, --drag-px поверх во время/после жеста.
+   .media-overlay-inner:has() — авто-сайзинг по контенту (0-length CSS
+   иначе растянул бы inner до 300%-ширины трека, вслед за width:auto по
+   умолчанию) переопределяется на 100%×100% ТОЛЬКО когда внутри трек —
+   для audio/video (одиночный View) inner остаётся авто-сайзингом, как
+   было. */
+.media-overlay-inner:has(.media-overlay-track) {
+	width: 100%;
+	height: 100%;
+}
+
+.media-overlay-track {
+	--drag-px: 0px;
+	display: flex;
+	width: 300%;
+	height: 100%;
+	transform: translate3d(calc(-33.3334% + var(--drag-px)), 0, 0);
+	transition: transform 0.42s var(--ease);
+}
+
+.media-overlay-track.is-dragging {
+	transition: none;
+}
+
+.media-overlay-slide {
+	flex: 0 0 33.3334%;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+}
+
+/* draggable=false на самом <img> (image-viewer.jsx) гасит HTML5 drag-and-drop
+   в большинстве браузеров — WebKit иногда всё равно инициирует его, отсюда
+   отдельный -webkit-user-drag. Без этого правила pointerdown+move мышью НА
+   САМОЙ картинке уходит в нативный drag "перетащить файл" вместо наших
+   pointermove — курсор превращается в drag-ghost, дальше события к нам не
+   идут вовсе (найдено живой проверкой пользователя: "мышкой нельзя
+   свайпнуть", хотя автоматизация синтетическими CDP-событиями этот нативный
+   путь не запускала и бага не поймала). user-select:none — тот же класс
+   проблемы с выделением текста/изображения при драге. */
+.media-overlay-slide img,
+.media-overlay-inner img {
+	-webkit-user-drag: none;
+	user-select: none;
+}
+
+/* audio/video (И-B, без ленты) — переход между треками окрашен коротким
+   fade вместо жёсткого попкорн-скачка кадра. Класс ставит/снимает JS
+   (playSwapFade) сразу после mediaNext/Prev на свайпе. */
+@keyframes media-overlay-swap-fade {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+.media-overlay-inner.is-swapping {
+	animation: media-overlay-swap-fade 0.2s var(--ease);
+}
+/* Полноэкранный просмотр: «скачать» и «сохранить к себе» рядом с закрытием. */
+.media-overlay-save {
+	gap: var(--space-2xs);
+}
+[role="dialog"] .row:has(> h2.grow) {
+	flex-wrap: nowrap;
+	align-items: center;
+}
+[role="dialog"] .row:has(> h2.grow) > .icon-btn {
+	flex: none;
+}
+/* Жесты (щипок, перетаскивание) забирает JS: браузеру отдавать прокрутку/масштаб страницы нельзя. */
+.media-overlay-viewport:has(.media-overlay-track) {
+	touch-action: none;
+}
+.media-overlay-slide img {
+	cursor: zoom-in;
+	transform-origin: center;
+}
+.media-overlay-track.is-zoomed .media-overlay-slide img {
+	cursor: grab;
+	will-change: transform;
+}
+/* Увеличенная картинка выходит за рамки слайда на весь экран; соседние слайды прячем. */
+.media-overlay-track.is-zoomed .media-overlay-slide {
+	overflow: visible;
+}
+.media-overlay-track.is-zoomed .media-overlay-slide:not(:nth-child(2)) {
+	visibility: hidden;
+}

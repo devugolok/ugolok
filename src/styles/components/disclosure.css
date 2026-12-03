@@ -1,0 +1,41 @@
+/* Раскрывашка: <details class="disclosure"> с подписью-акцентом и
+   стрелкой, которая поворачивается при раскрытии. Для редкого и
+   длинного — исключения уведомлений, журнал загрузки, тонкая настройка
+   палитры. Подпись — первый ребёнок <summary> по устройству <details>
+   (то же исключение из правила тега, что у .menu). */
+.disclosure {
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius-control);
+	background-color: var(--surface-raised);
+}
+.disclosure > summary {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2xs);
+	padding: var(--space-xs) 0 var(--space-xs) var(--space-s);
+	color: var(--accent);
+	font-size: var(--step--1);
+	list-style: none;
+	cursor: pointer;
+}
+.disclosure > summary::-webkit-details-marker {
+	display: none;
+}
+.disclosure > summary:hover {
+	color: var(--accent-hover);
+}
+.disclosure[open] > summary {
+	border-block-end: var(--border-width) solid var(--border);
+}
+.disclosure > summary > .icon {
+	transition: rotate var(--transition-speed) var(--transition-ease);
+}
+.disclosure[open] > summary > .icon {
+	rotate: 180deg;
+}
+.disclosure__body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-s);
+	padding: var(--space-s);
+}

@@ -1,0 +1,281 @@
+/* Экран (слой screens). Экран «Диагностика». */
+/* Пользователь (item 8) — три строки term/значение, CSS grid на всю катушку:
+   dt/dd — прямые дети <dl>, авто-раскладка в 2 колонки без враппер-<div>. */
+.services-status {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	column-gap: var(--space-s);
+	row-gap: var(--space-3xs);
+	margin: var(--space-2xs) var(--space-3xs);
+	font-size: var(--text-meta-size);
+}
+.services-status dt {
+	color: var(--muted);
+	font-weight: var(--weight-medium);
+}
+.services-status dd {
+	text-align: end;
+	font-variant-numeric: tabular-nums;
+}
+.services-status-value--ok {
+	color: var(--good);
+}
+.services-status-value--bad {
+	color: var(--bad);
+}
+.services-status-value--checking {
+	color: var(--muted);
+}
+/* Тихая пометка «через запасной адрес»: не окрашивает статус, лишь поясняет его. */
+.services-status-note {
+	color: var(--muted);
+}
+
+/* ---- 3. Шкала заполнения ------------------------------------------
+ * Место в хранилище — единственное число на экране, у которого есть
+ * потолок, поэтому единственное, которому полагается полоса.          */
+.gauge {
+	block-size: 0.5rem;
+	border-radius: var(--radius-full);
+	background-color: var(--surface-raised);
+	overflow: hidden;
+}
+.gauge__fill {
+	block-size: 100%;
+	border-radius: inherit;
+	background-color: var(--accent);
+}
+.gauge--warn .gauge__fill { background-color: var(--warn); }
+.gauge--bad  .gauge__fill { background-color: var(--bad); }
+.gauge__legend {
+	font-variant-numeric: tabular-nums;
+}
+
+/* ---- 4. Плитки показателей (вариант 3, 2026-10-21) ---------------
+ * 2×2 на узком (телефон 390), 4 в ряд, когда ширины экрана-контейнера
+ * хватает (`screen`, shell.css) — по контейнеру, не по окну: в узкой
+ * колонке широкого окна плитки тоже складываются. Плитки «Связь» и
+ * «Сервисы» — кнопки: открывают журнал состояний с фильтром области.  */
+.metric-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--space-xs);
+}
+@container screen (min-width: 44rem) {
+	.metric-grid {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: var(--space-s);
+	}
+}
+.metric {
+	min-inline-size: 0;
+	padding: var(--space-xs) var(--space-s);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius);
+	background-color: var(--surface);
+	color: var(--text-body-color);
+	text-align: start;
+	font: inherit;
+}
+.metric__title {
+	color: var(--text-overline-color);
+	font-size: var(--text-overline-size);
+	font-weight: var(--text-overline-weight);
+	letter-spacing: var(--text-overline-tracking);
+	text-transform: uppercase;
+}
+.metric__value {
+	font-family: var(--font-display);
+	font-size: var(--text-title-size);
+	font-weight: var(--text-title-weight);
+	line-height: var(--text-title-leading);
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+.metric__services {
+	flex-wrap: wrap;
+}
+.metric--link {
+	cursor: pointer;
+}
+.metric--link:hover {
+	border-color: var(--accent);
+}
+.metric--link:focus-visible {
+	outline: var(--border-width) solid var(--accent);
+	outline-offset: var(--space-3xs);
+}
+.metric__more {
+	margin-block-start: auto;
+	color: var(--accent-ink);
+}
+
+/* ---- 5. Журнал загрузки -------------------------------------------
+ * Моноширинный, с отдельной прокруткой — .scroller композиционный,
+ * высоту задаёт этот класс (композиция размеров не знает).            */
+.logview {
+	max-block-size: 18rem;
+	font-family: var(--font-mono);
+	font-size: var(--step--2);
+	line-height: 1.5;
+}
+.logview__line { display: flex; gap: var(--space-s); }
+.logview__t { color: var(--muted); flex: none; font-variant-numeric: tabular-nums; }
+.logview__line--warn { color: var(--warn-ink); }
+.logview__line--bad { color: var(--bad); }
+
+/* ---- 6. Подвал со сведениями о сборке ------------------------------ */
+.buildinfo {
+	color: var(--muted);
+	font-size: var(--step--2);
+	word-break: break-all;
+}
+.buildinfo code { font-size: inherit; }
+
+/* TZ-diag-trace.md §1 — постоянный ненавязчивый признак идущей записи,
+   виден с любого экрана. Низ экрана, подальше от .top-corner-actions (верх,
+   z-index 300) и .call-overlay (200) — не должен с ними спорить визуально;
+   z-index ниже toast-host (1000), чтобы уведомления не перекрывались. */
+.diag-trace-badge {
+	position: fixed;
+	inset-block-end: calc(var(--space-s) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+	inset-inline-start: var(--space-s);
+	z-index: var(--z-badge);
+	padding: var(--space-3xs) var(--space-xs);
+	border-radius: var(--radius-full);
+	background: var(--bad);
+	color: var(--white);
+	font-size: 0.75rem;
+	line-height: 1.4;
+	pointer-events: none;
+	opacity: 0.85;
+}
+/* Сводка скорости сервисов — справочная, на телефоне в меню не нужна: она на
+   экране «Диагностика» и видна тут, где есть место (широкий сайдбар). */
+/* Таблица состояний: колонки общие для всех строк, значения — по правому краю. */
+.set-table {
+	inline-size: 100%;
+	border-collapse: collapse;
+}
+.set-table tr {
+	border-block-end: var(--border-width) solid var(--hairline);
+}
+.set-table tr:last-child {
+	border-block-end: 0;
+}
+.set-table td {
+	padding-block: var(--space-xs);
+	border: 0;
+	vertical-align: middle;
+}
+.set-table__name {
+	font-size: var(--step-0);
+	overflow-wrap: anywhere;
+}
+.set-table__name .dot {
+	display: inline-block;
+	margin-inline-end: var(--space-2xs);
+	vertical-align: middle;
+}
+.set-table__value {
+	padding-inline-start: var(--space-s);
+	color: var(--muted);
+	font-size: var(--step--1);
+	font-variant-numeric: tabular-nums;
+	text-align: end;
+	overflow-wrap: anywhere;
+}
+.set-table__action {
+	inline-size: 1%;
+	padding-inline-start: var(--space-s);
+	text-align: end;
+	white-space: nowrap;
+}
+
+/* ---- 7. Вкладка «Журнал состояний» ---------------------------------
+ * Шапка «Сейчас» — пары термин/значение (как .services-status), лента —
+ * сетка: время · точка · что изменилось, под ним объяснение. Узкий
+ * контейнер (телефон) — время над строкой; широкий — отдельной колонкой. */
+.journal {
+	container: diag-journal / inline-size;
+}
+.journal-now__list {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	column-gap: var(--space-s);
+	row-gap: var(--space-2xs);
+	margin: 0;
+	font-size: var(--text-body-size);
+}
+.journal-now__list dt {
+	color: var(--text-label-color);
+	font-size: var(--text-label-size);
+	font-weight: var(--text-label-weight);
+}
+.journal-now__list dd {
+	margin: 0;
+	align-items: center;
+}
+.journal-now__list .dot {
+	margin-inline-end: var(--space-3xs);
+}
+.journal-filter {
+	cursor: pointer;
+}
+.journal-filter[aria-pressed="true"] {
+	--_bg: var(--accent);
+	--_fg: var(--accent-contrast);
+	--_edge: var(--accent);
+}
+.journal-feed {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-xs);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.journal-entry {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	grid-template-areas:
+		"dot t"
+		". what"
+		". why";
+	column-gap: var(--space-2xs);
+	align-items: baseline;
+	padding-block-end: var(--space-xs);
+	border-block-end: var(--border-width) solid var(--hairline);
+	font-size: var(--text-body-size);
+	line-height: var(--text-body-leading);
+}
+.journal-entry:last-child {
+	border-block-end: 0;
+}
+.journal-entry .dot {
+	grid-area: dot;
+	align-self: center;
+}
+.journal-entry__t {
+	grid-area: t;
+	color: var(--text-meta-color);
+	font-family: var(--font-mono);
+	font-size: var(--text-meta-size);
+	font-variant-numeric: tabular-nums;
+}
+.journal-entry__what {
+	grid-area: what;
+	overflow-wrap: anywhere;
+}
+.journal-entry__why {
+	grid-area: why;
+}
+@container diag-journal (min-width: 36rem) {
+	.journal-entry {
+		grid-template-columns: auto auto 1fr;
+		grid-template-areas:
+			"t dot what"
+			". . why";
+		column-gap: var(--space-s);
+	}
+}

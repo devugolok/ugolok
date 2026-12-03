@@ -1,0 +1,666 @@
+/* Пузырь сообщения: чат, общий чат канала, комментарии, быстрая связь
+   (message-bubble.jsx и обёртки) — сам пузырь, свой/чужой, мета, вложения
+   (сетка плиток, одиночное медиа, файлы, голосовое), инструменты пузыря.
+   Вынесен из экранов (шаг 6) как есть, по порядку прежних файлов. */
+/* Картинка-вложение: по умолчанию скругление контрола; внутри сетки
+   пузыря его снимают правила .bubble-media ниже. */
+.attachment-image {
+	display: block;
+	max-width: 100%;
+	border-radius: var(--radius-control);
+	cursor: pointer;
+}
+
+.message-bubble .audio-shell {
+	border-radius: var(--radius-full);
+}
+.message-bubble-own .audio-shell {
+	background-color: color-mix(in oklch, var(--accent-contrast), transparent 70%);
+}
+.message-bubble-own .audio-shell audio {
+}
+
+.message-bubble-own a {
+	color: var(--accent-contrast);
+}
+.message-bubble-own a:hover {
+	color: var(--accent-contrast);
+	text-decoration-line: underline;
+}
+
+/* E1 — композитор общего чата в подвале Screen. .composer__field скопом
+   сильнее bare .comment-text-field (CommentComposer тоже несёт класс
+   .composer, историческая случайность) — textarea, не растущий выше трети
+   экрана, не должен был задеть высоту комментария. .message-compose-tool-btn
+   НЕ переопределяется здесь: класс общий с личным чатом (chat.jsx, не
+   трогать), его текущий стиль (2.25rem, круглая, приглушённый цвет) и так
+   подходит без изменений. */
+.message-bubble-own .audio-shell,
+.message-bubble .audio-shell {
+	/* Найдено живьём (владелец, Tauri/macOS, Э3, 2026-09-27) — 18rem (288px)
+	   меньше 320px, задокументированных выше (.audio-shell) как минимум для
+	   нормального отображения нативных <audio controls>; min-inline-size:0
+	   снимал ту защиту. WKWebView особенно требователен к ширине controls —
+	   органы управления становились почти невидимыми. */
+	min-inline-size: 320px;
+	inline-size: min(100%, 20rem);
+	background-color: transparent;
+	border-radius: var(--radius-full);
+}
+.message-bubble-own .audio-shell audio {
+	accent-color: var(--accent);
+}
+.bubble-tool,
+.bubble-tool:has(> .icon) {
+	display: inline-grid;
+	place-items: center;
+	inline-size: 1.75rem;
+	block-size: 1.75rem;
+	padding: 0;
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-full);
+	background-color: var(--bg);
+	color: var(--muted);
+	box-shadow: 0 1px 4px color-mix(in oklch, var(--fg), transparent 82%);
+}
+.bubble-tool .icon {
+	inline-size: 0.9375rem;
+	block-size: 0.9375rem;
+}
+.bubble-tool:hover {
+	background-color: var(--bg);
+	color: var(--fg);
+	transform: none;
+}
+/* Кнопка-триггер реакций в панели пузыря — такая же круглая, как остальные (<summary> вместо <button>). */
+summary.bubble-tool {
+	cursor: pointer;
+}
+summary.bubble-tool::-webkit-details-marker {
+	display: none;
+}
+.app-layout .message-bubble .md-view p {
+	margin-block: var(--space-3xs);
+}
+.app-layout .message-bubble .md-view ul,
+.app-layout .message-bubble .md-view ol {
+	margin-block: var(--space-3xs);
+	padding-inline-start: var(--space-s);
+	gap: 0;
+}
+.app-layout .message-bubble .md-view li {
+	margin-block: 0;
+}
+.app-layout .message-bubble .md-view > :first-child {
+	margin-block-start: 0;
+}
+.app-layout .message-bubble .md-view > :last-child {
+	margin-block-end: 0;
+}
+/* .stack/.box (раскладка) уже в JSX — здесь только размер/тень.
+   --bubble-radius/--bubble-tail (EXAMPLES/quick-bubbles.css, часть A) —
+   вынесены в переменные вместо четырёх литералов в двух правилах ниже:
+   0.375rem рядом с 1.125rem читался как неровность скругления, не как
+   намерение; --bubble-tail:0 даёт полностью прямой угол. Одна строка
+   меняет характер пузыря вместо восьми значений в четырёх местах. */
+.message-bubble {
+	--bubble-radius: 1.125rem;
+	max-width: 70%;
+}
+
+.message-bubble p {
+	/* Найдено живой проверкой (textarea в quick.jsx впервые позволила
+	   реально ввести перевод строки) — обычный white-space:normal схлопывает
+	   \n в пробел при отображении, хотя textarea{white-space:pre-wrap} уже
+	   сохраняет их при ВВОДЕ. Баг был всегда, просто раньше нечем было его
+	   вызвать (однострочный input): chat.jsx's textarea тоже уязвима. */
+	white-space: pre-wrap;
+}/* .self-end/.self-start (раскладка) уже в JSX. */
+.message-bubble-own {
+	background-color: var(--accent);
+	color: var(--accent-contrast);
+	border-radius: var(--bubble-radius) var(--bubble-radius) var(--bubble-tail) var(--bubble-radius);
+	/* Едва заметный градиент (перепад светлоты ~4%) — на грани
+	   различимости, чтобы не спорить с лампой quick-entry за внимание.
+	   background-image поверх background-color — цвет остаётся фолбэком. */
+	background-image: linear-gradient(to bottom, color-mix(in oklch, var(--accent), var(--white) 5%), var(--accent));
+}.message-bubble-other {
+	background-color: var(--surface-raised);
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--bubble-radius) var(--bubble-radius) var(--bubble-radius) var(--bubble-tail);
+}.message-bubble-deleted p {
+	font-style: italic;
+	color: var(--muted);
+}/* Подпись отправителя (quick.jsx, комнаты "Быстрая связь") — до 5 участников
+   в одной ленте, без имени непонятно, кто пишет (найдено живой проверкой). */
+.message-bubble-sender {
+}.message-bubble-own .message-bubble-sender {
+	color: color-mix(in oklch, var(--accent-contrast), transparent 30%);
+}.message-bubble-other .message-bubble-sender {
+	color: var(--accent);
+}/* margin-block-start убран — .stack родителя (message-bubble) уже даёт
+   зазор через --gap, второй хозяин отступа не нужен. */
+.message-bubble-meta {
+}.message-bubble-own .message-bubble-meta {
+	color: color-mix(in oklch, var(--accent-contrast), transparent 30%);
+}
+.message-bubble-other .message-bubble-meta {
+	color: var(--muted);
+}
+/* Кнопки внутри пузыря ("Редактировать"/"Удалить") — тихие, наравне
+   с самим сообщением, не отдельные "кирпичи" среди текста. */
+.message-bubble-meta button {
+	background: none;
+	border: none;
+	padding: 0;
+	color: inherit;
+	font-size: inherit;
+	font-weight: var(--weight-normal);
+	text-decoration: underline;
+	text-underline-offset: 0.15em;
+}
+.message-bubble-meta .menu {
+}
+.message-bubble-meta .menu > summary {
+	text-decoration: none;
+	color: inherit;
+}
+.message-bubble-meta .menu-pop {
+	/* Пузырь-own задаёт color:accent-contrast — выпадашка на светлой
+	   поверхности иначе наследует светлый текст и иконки. Класс
+	   --bubble нужен, когда хук паркует меню на body. */
+	color: var(--fg);
+}
+.message-bubble-meta .menu-pop button {
+	text-decoration: none;
+	font-size: var(--step--1);
+	color: var(--fg);
+}
+.message-bubble-meta .menu-pop button.danger {
+	color: var(--bad);
+}
+.message-bubble-meta .menu-pop .icon {
+	color: currentColor;
+}
+.message-bubble:has(.audio-shell) {
+	max-width: 100%;
+}
+
+.message-bubble .md-view p {
+	margin-block: var(--space-3xs);
+}
+.message-bubble .md-view ul,
+.message-bubble .md-view ol {
+	margin-block: var(--space-3xs);
+	padding-inline-start: var(--space-s);
+	gap: 0;
+}
+.message-bubble .md-view li {
+	margin-block: 0;
+} /* --bp-phablet */
+
+@media (max-width: 47.99em) {
+	.message-bubble {
+		max-width: 88%;
+	}
+}
+.bubble-media img,
+.bubble-media .bubble-tile img {
+	object-fit: cover;
+	width: 100%;
+	height: 100%;
+	display: block;
+	cursor: pointer;
+	border-radius: 0;
+	max-width: none;
+}
+.bubble-tile {
+	position: relative;
+	overflow: hidden;
+	background-color: var(--surface);
+	border: 0;
+	display: block;
+	width: 100%;
+	height: 100%;
+	cursor: pointer;
+	min-height: 0;
+}
+.bubble-tile p {
+	margin: 0;
+	max-width: none;
+	padding: var(--space-2xs);
+	font-size: var(--step--2);
+}
+.bubble-tile--video {
+	background-color: color-mix(in oklch, var(--fg) 88%, transparent);
+	background-size: cover;
+	background-position: center;
+	background-repeat: no-repeat;
+}
+.bubble-tile--video.has-poster .bubble-tile-play {
+	background: linear-gradient(to top, color-mix(in oklch, var(--black) 38%, transparent), color-mix(in oklch, var(--black) 4%, transparent));
+}
+.bubble-tile-play {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	background: linear-gradient(to top, color-mix(in oklch, var(--black) 45%, transparent), color-mix(in oklch, var(--black) 8%, transparent));
+	pointer-events: none;
+}
+.bubble-tile-play .icon {
+	width: 2.625rem;
+	height: 2.625rem;
+	border-radius: 50%;
+	background: color-mix(in oklch, var(--accent) 88%, var(--white));
+	color: var(--accent-contrast);
+	padding: 0.55rem;
+	box-shadow: var(--shadow);
+}
+.bubble-tile-vmeta {
+	position: absolute;
+	left: 0.4rem;
+	bottom: 0.35rem;
+	font-size: var(--step--2);
+	color: var(--white);
+	text-shadow: 0 1px 3px var(--black);
+	display: flex;
+	gap: 0.35rem;
+	pointer-events: none;
+	z-index: var(--z-raised);
+}
+.bubble-tile-more {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	background: color-mix(in oklch, var(--black) 48%, transparent);
+	color: var(--white);
+	font-weight: var(--weight-bold);
+	font-size: var(--step-1);
+	pointer-events: none;
+	z-index: calc(var(--z-raised) + 1);
+}
+.bubble-media--single {
+	border-radius: 0.85rem;
+	overflow: hidden;
+}
+/* Серия правок 5 — одиночная картинка/видео в своей пропорции (--media-ar,
+   bubble-attachment-cluster.jsx: от 4:5 до 1.91:1, как в ленте канала). Было
+   16:10 с потолком 16rem — на широкой колонке статьи высота упиралась в
+   потолок, пропорция ломалась, и cover резал портрет в полосу. Потолок
+   высоты теперь задаёт ширину (.bubble-media--single ниже), а не обрезку. */
+.bubble-media--single .bubble-tile {
+	aspect-ratio: var(--media-ar, 16 / 10);
+	max-height: none;
+}
+/* Пропорция за пределами нормы — вписать целиком, поля нейтральные. */
+.bubble-media--single[data-fit="contain"] .bubble-tile {
+	background-color: var(--surface-raised);
+}
+.bubble-media--single[data-fit="contain"] .bubble-tile img {
+	object-fit: contain;
+}
+.bubble-media--duo {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 3px;
+	border-radius: 0.85rem;
+	overflow: hidden;
+}
+.bubble-media--duo .bubble-tile {
+	aspect-ratio: 1 / 1.05;
+}
+.bubble-media--trio {
+	display: grid;
+	grid-template-columns: 1.2fr 0.8fr;
+	grid-template-rows: 1fr 1fr;
+	gap: 3px;
+	height: 13.2rem;
+	border-radius: 0.85rem;
+	overflow: hidden;
+}
+.bubble-media--trio .bubble-tile:first-child {
+	grid-row: 1 / -1;
+}
+.bubble-media--quad {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 3px;
+	border-radius: 0.85rem;
+	overflow: hidden;
+}
+.bubble-media--quad .bubble-tile {
+	aspect-ratio: 1;
+}
+.bubble-media--hero {
+	display: grid;
+	gap: 3px;
+	border-radius: 0.85rem;
+	overflow: hidden;
+}
+.bubble-media--hero > .bubble-tile:first-child {
+	aspect-ratio: 16 / 10;
+}
+.bubble-media-strip {
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: 1fr;
+	gap: 3px;
+	height: 4.4rem;
+}
+.bubble-media--stack {
+	display: grid;
+	gap: 3px;
+}
+.bubble-media--stack .bubble-tile {
+	aspect-ratio: 16 / 10;
+	border-radius: 0.7rem;
+	overflow: hidden;
+}
+
+.bubble-chips {
+	display: grid;
+	gap: 0.28rem;
+	margin-block-start: 0.15rem;
+}
+.bubble-filechip,
+.bubble-audiochip {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	min-height: 2.4rem;
+	height: 2.4rem;
+	border-radius: 0.7rem;
+	padding: 0.15rem 0.5rem;
+	text-align: left;
+	background: color-mix(in oklch, var(--surface) 55%, transparent);
+	border: 1px solid color-mix(in oklch, var(--border) 70%, transparent);
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+	max-width: 100%;
+	overflow: hidden;
+}
+.bubble-filechip-ico {
+	width: 28px;
+	height: 28px;
+	border-radius: 0.45rem;
+	display: grid;
+	place-items: center;
+	background: var(--surface);
+	flex: none;
+}
+.bubble-filechip-ico .icon {
+	width: 1rem;
+	height: 1rem;
+}
+.bubble-filechip-text {
+	min-width: 0;
+	flex: 1;
+}
+.bubble-filechip-text b {
+	display: block;
+	font-size: var(--step--1);
+	font-weight: var(--weight-bold);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.bubble-filechip-text small,
+.bubble-audiochip small {
+	font-size: var(--step--2);
+	opacity: 0.7;
+}
+.bubble-audiochip .wave {
+	height: 18px;
+	align-items: end;
+}
+.bubble-audiochip .wave i {
+	width: 2px;
+	background: currentColor;
+	opacity: 0.55;
+	border-radius: 1px;
+}
+.message-bubble-own .bubble-filechip,
+.message-bubble-own .bubble-audiochip {
+	background: color-mix(in oklch, var(--accent-contrast) 18%, transparent);
+	color: var(--accent-contrast);
+	border-color: color-mix(in oklch, var(--accent-contrast) 22%, transparent);
+}
+.message-bubble-own .bubble-filechip-ico {
+	background: color-mix(in oklch, var(--accent-contrast) 16%, transparent);
+}
+.message-bubble-other .bubble-filechip,
+.message-bubble-other .bubble-audiochip {
+	background: var(--surface-raised);
+}
+.message-bubble {
+	/* Серия правок 5 — на 30% меньше (было 1.25rem): «леденец» → строже. */
+	--bubble-radius: 0.875rem;
+	background-image: none;
+	border-radius: var(--bubble-radius);
+}
+/* «Хвостик»: угол, обращённый к отправителю, прямой — пузырь читается как
+   реплика, а не как кирпич. Собеседник — нижний левый, свои — нижний правый. */
+.message-bubble-other,
+.msg--in {
+	background-color: var(--surface-raised);
+	color: var(--fg);
+	border: 0;
+	border-radius: var(--bubble-radius);
+	border-end-start-radius: 0;
+}
+.message-bubble-own,
+.msg--out {
+	background-color: color-mix(in oklch, var(--accent), var(--bg) 66%);
+	color: var(--fg);
+	border: 0;
+	border-radius: var(--bubble-radius);
+	border-end-end-radius: 0;
+}
+.message-bubble-own .message-bubble-sender,
+.message-bubble-own .message-bubble-meta,
+.message-bubble-own a,
+.message-bubble-own a:hover {
+	color: var(--fg);
+}
+.message-bubble-own .message-bubble-meta {
+	color: color-mix(in oklch, var(--accent), var(--fg) 30%);
+}
+.message-bubble-other .message-bubble-meta {
+	color: var(--muted);
+}
+.message-bubble-meta {
+	justify-content: flex-end;
+	font-size: var(--step--1);
+	font-variant-numeric: tabular-nums;
+}
+.message-bubble-meta .menu {
+	position: relative;
+	margin-inline-start: 0;
+}
+.message-bubble:has(.bubble-media) .message-bubble-meta {
+	padding-inline: var(--space-2xs);
+}
+
+/* Вариант A — альбомная сетка вложений в пузыре */
+.bubble-media {
+	overflow: hidden;
+	width: 20.5rem;
+	max-width: 100%;
+	inline-size: 100%;
+	border-radius: var(--radius-md);
+}
+.bubble-media--single {
+	--media-max-h: 22rem;
+	inline-size: min(100%, calc(var(--media-max-h) * var(--media-ar, 1.6)));
+	border-radius: var(--radius-md);
+}
+
+/* Пузырь: действия по наведению вместо меню «⋯». */
+.message-bubble {
+	--bubble-tail: 0rem;
+	--pad: var(--space-2xs);
+	font-size: var(--step-0);
+	max-inline-size: min(85%, 26rem);
+	padding: var(--space-xs) var(--space-s) var(--space-2xs);
+	box-shadow: none;
+	line-height: 1.4;
+	gap: var(--space-3xs);
+	position: relative;
+}
+.bubble-tools {
+	position: absolute;
+	inset-block-start: -0.625rem;
+	inset-inline-end: -0.375rem;
+	z-index: calc(var(--z-raised) + 1);
+	display: flex;
+	gap: 0.25rem;
+	opacity: 0;
+	translate: 0 2px;
+	pointer-events: none;
+	transition: opacity var(--transition-speed) var(--transition-ease), translate var(--transition-speed) var(--ease);
+}
+.message-bubble:hover > .bubble-tools,
+.bubble-tools:focus-within {
+	opacity: 1;
+	translate: 0 0;
+	pointer-events: auto;
+}
+/* Сенсорные экраны: кнопки скрыты, пока не тапнули по тексту пузыря (message-bubble.jsx). */
+.message-bubble.is-tools-open > .bubble-tools {
+	opacity: 1;
+	translate: 0 0;
+	pointer-events: auto;
+}
+.bubble-tool--danger:hover {
+	color: var(--bad);
+	border-color: color-mix(in oklch, var(--bad), transparent 55%);
+}
+/* Несколько вложений: пузырь не сжимается до размера содержимого. */
+.message-bubble:has(.bubble-media) {
+	padding: var(--space-2xs);
+	min-inline-size: min(85%, 18rem);
+}
+/* Вложение занимало всю ширину колонки, а высота ограничена — вертикальное видео превращалось
+   в широкую полосу. Ширина одиночного вложения считается из его пропорций и потолка высоты:
+   вертикальное остаётся вертикальным, горизонтальное упирается в 20.5rem. */
+.chat-msg .bubble-media {
+	inline-size: min(100%, 20.5rem);
+}
+.message-bubble.is-jump-target {
+	animation: reply-jump-flash 1.6s ease-out;
+}
+/* Реакции стоят в строке со временем отправки: компактнее и по центру строки. */
+.message-bubble-meta .reaction-row {
+	flex-wrap: wrap;
+}
+
+/* Чип реакции в строке со временем: общее правило .message-bubble-meta button (подчёркнутые «тихие» кнопки)
+   сбрасывало ему фон/рамку и подчёркивало — перебиваем более точным селектором. */
+.message-bubble-meta .reaction-chip {
+	text-decoration: none;
+	color: var(--fg);
+	padding: 0 0.125rem;
+	min-block-size: 2.25rem;
+	font-size: 1.4rem;
+	font-weight: var(--weight-normal);
+}
+.message-bubble-meta .reaction-chip.is-mine .reaction-chip__count {
+	color: var(--accent);
+	font-weight: var(--weight-bold);
+}
+.message-bubble-meta .reaction-chip__count {
+	text-decoration: none;
+	font-size: var(--step--1);
+	color: var(--muted);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Общий чат канала рисует тот же MessageBubble, что и личный чат:   *
+ *  пузырь прижат к аватару слева, а не растянут/справа               *
+ * ------------------------------------------------------------------ */
+.chat-msg > .message-bubble {
+	align-self: start;
+	justify-self: start;
+	max-inline-size: min(100%, 32rem);
+	min-inline-size: 0;
+}
+/* Сообщение общего чата канала всегда стоит справа от
+   аватара автора — «хвостик» к нему, снизу слева, и у своих тоже (в личном
+   чате свои справа — там хвостик справа, см. .message-bubble-own). */
+.chat-msg > .message-bubble {
+	border-radius: var(--bubble-radius);
+	border-end-start-radius: 0;
+}
+/* Своё в общем чате канала — справа, хвостик справа внизу. */
+.chat-msg--own > .message-bubble {
+	justify-self: end;
+	max-inline-size: min(85%, 32rem);
+	border-end-start-radius: var(--bubble-radius);
+	border-end-end-radius: 0;
+}
+.message-bubble-sender {
+	font-size: var(--step--1);
+	font-weight: var(--weight-medium);
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+}
+.chat-msg .message-bubble {
+	overflow-wrap: anywhere;
+}
+.quick-room .quick-msg .message-bubble {
+	max-inline-size: 78%;
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	column-gap: var(--space-xs);
+	padding: var(--space-2xs) var(--space-s);
+	border-radius: var(--radius-lg);
+	line-height: 1.45;
+}
+/* Время — мелко в конце текста; не влезает в строку — переносится вправо. */
+.quick-room .quick-msg .message-bubble-sender {
+	flex-basis: 100%;
+	color: var(--ava-fg, var(--accent));
+	font-weight: 600;
+}
+.quick-room .quick-msg .message-bubble-meta {
+	margin-inline-start: auto;
+	font-size: var(--step--2);
+	color: var(--muted);
+}
+@media (max-width: 47.99em) {
+	.quick-room .quick-msg .message-bubble {
+		max-inline-size: 84%;
+	}
+}
+.quick-room .quick-msg .message-bubble-other {
+	border: var(--border-width) solid var(--hairline);
+	border-end-start-radius: var(--radius-sm);
+	background-color: var(--room-raised);
+}
+.quick-room .quick-msg .message-bubble-own {
+	border: 0;
+	border-end-end-radius: var(--radius-sm);
+	background-color: color-mix(in oklch, var(--accent) 14%, var(--bg));
+}
+.chat-msg .bubble-media--single {
+	inline-size: min(100%, 20.5rem, calc(var(--media-max-h) * var(--media-ar, 1.6)));
+}
+/* имя автора и значок внутри пузыря */
+.message-bubble-sender .chat-msg__name,
+.message-bubble-sender .cmt__name {
+	font-size: inherit;
+	color: inherit;
+}
+.message-bubble-sender .chat-msg__badge,
+.message-bubble-sender .cmt__op {
+	margin-inline-start: var(--space-2xs);
+	font-weight: var(--weight-normal);
+}
+.bubble-caption {
+	padding-inline: var(--space-2xs);
+}

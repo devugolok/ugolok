@@ -1,0 +1,10 @@
+[
+	{
+		"relation": ["delegate_permission/common.handle_all_urls"],
+		"target": {
+			"namespace": "android_app",
+			"package_name": "tech.ugolok.app",
+			"sha256_cert_fingerprints": ["BA:7A:51:95:8F:E9:F4:15:AB:98:0E:E0:98:C8:A2:CD:E3:26:29:49:8D:2D:32:19:2A:7B:14:6D:31:28:87:E8"]
+		}
+	}
+]

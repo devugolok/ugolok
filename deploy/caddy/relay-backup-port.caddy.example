@@ -1,0 +1,35 @@
+# ПРИМЕР, не применяется автоматически (apply-caddy.sh ставит только test.caddy / prod.caddy).
+# Резервный адрес relay: тот же сервер, тот же strfry, другой порт — wss://relay.ugolok.tech:8443.
+# Зачем: часть сетей режет/«ломает» один порт или SNI-путь, но пропускает другой порт того же хоста.
+# Клиент (docs/config.md, «relayCandidates») пробует кандидатов по очереди; AUTH по-прежнему идёт на
+# канонический wss://relay.ugolok.tech (relay-тег в NIP-42 не меняется).
+#
+# Как включить (владелец, на VPS; прод этой работой НЕ тронут):
+#   1. Открыть порт 8443/tcp в фаерволе (ufw allow 8443/tcp) и у провайдера, если есть внешний фильтр.
+#   2. Положить этот блок в /etc/caddy/sites/relay-backup-port.caddy (файл, не из репозитория-деплоя),
+#      caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy.
+#   3. Проверить: websocat wss://relay.ugolok.tech:8443  (должен отвечать так же, как :443).
+#   4. Добавить кандидата в deploy/config.prod.json → relayCandidates и переподписать config
+#      (node scripts/sign-config.mjs sign …, docs/config.md).
+relay.ugolok.tech:8443 {
+	tls {
+		alpn http/1.1
+	}
+	# Только relay: без /push/*, чтобы второй вход не расширял поверхность.
+	reverse_proxy 127.0.0.1:7777 {
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Real-IP {remote_host}
+		flush_interval -1
+		transport http {
+			versions 1.1
+			read_timeout 0
+			write_timeout 0
+		}
+	}
+	header -Alt-Svc
+	header {
+		X-Content-Type-Options nosniff
+		Strict-Transport-Security "max-age=31536000"
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+}

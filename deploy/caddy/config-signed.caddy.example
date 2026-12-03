@@ -1,0 +1,14 @@
+# ПРИМЕР, не применяется автоматически. Заголовки для /config.signed.json на ugolok.tech и test.ugolok.tech.
+# Сейчас клиент сам ходит с cache:"no-store" и credentials:"omit", так что файл работает и без этого;
+# блок нужен, чтобы (1) промежуточные кэши не отдавали старый config, (2) нативные оболочки
+# (Capacitor/Tauri, origin ≠ ugolok.tech) и зеркала на других хостах могли читать файл через CORS.
+# Подпись защищает содержимое, поэтому «Access-Control-Allow-Origin *» безопасен: файл публичный.
+#
+# Вставить внутрь блока `ugolok.tech, www.ugolok.tech { … }` (и test), рядом с `header /config.json`.
+@configSigned path /config.signed.json
+header @configSigned {
+	Cache-Control "no-cache"
+	Access-Control-Allow-Origin "*"
+	Access-Control-Allow-Methods "GET, HEAD, OPTIONS"
+	Access-Control-Max-Age "86400"
+}

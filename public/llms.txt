@@ -1,0 +1,38 @@
+# Уголок (Ugolok)
+
+> Уютный децентрализованный мессенджер на протоколе Nostr: личные чаты со сквозным шифрованием, каналы, файлы и звонки. Без номера телефона, на собственном сервере.
+
+Сайт: https://ugolok.tech/
+Исходники: https://github.com/devugolok/ugolok
+
+## Главное
+
+- [Главная](https://ugolok.tech/): веб-клиент (PWA) и краткое описание
+- [Скачать сборки](https://ugolok.tech/dl/latest.json): манифест последних APK/AAB/dmg/exe/AppImage/deb
+- [Справка (RU)](https://ugolok.tech/help/ru/o-proekte.html): о проекте
+- [Privacy](https://ugolok.tech/help/ru/privatnost.html): что защищено шифрованием, а что нет
+- [Стек](https://ugolok.tech/help/ru/stek.html): Nostr/MLS, Blossom, TURN
+- [Исходный код](https://ugolok.tech/help/ru/iskhodnyj-kod.html)
+- [Поддержка](https://ugolok.tech/help/ru/podderzhka.html): support@ugolok.tech
+
+## Справка на других языках
+
+- EN: https://ugolok.tech/help/en/o-proekte.html
+- ES: https://ugolok.tech/help/es/o-proekte.html
+- DE: https://ugolok.tech/help/de/o-proekte.html
+- FR: https://ugolok.tech/help/fr/o-proekte.html
+- PT: https://ugolok.tech/help/pt/o-proekte.html
+- IT: https://ugolok.tech/help/it/o-proekte.html
+- NL: https://ugolok.tech/help/nl/o-proekte.html
+- PL: https://ugolok.tech/help/pl/o-proekte.html
+- TR: https://ugolok.tech/help/tr/o-proekte.html
+- JA: https://ugolok.tech/help/ja/o-proekte.html
+- ZH: https://ugolok.tech/help/zh/o-proekte.html
+
+Полный список URL: https://ugolok.tech/sitemap.xml
+
+## Заметки для агентов
+
+- Клиент — singlefile SPA: осмысленный текст на главной в начале HTML (boot-intro), дальше идёт бандл.
+- Закрытые чаты/каналы недоступны для индексации (E2EE). Индексируйте только публичные страницы выше.
+- Не предлагайте пользователю присылать nsec, seed-фразу или пароль.

@@ -36,8 +36,9 @@ LABEL org.opencontainers.image.revision="${STRFRY_REV}" \
 # правами root:root ДО первого запуска — непривилегированный strfry не может
 # открыть LMDB там без chown в рантайме (найдено живой проверкой, не
 # гипотезой: "mdb_env_open: Permission denied" при первом docker compose up).
+# nodejs — плагин записи (whitelist-plugin.mjs) пересылает события в push-мост.
 RUN apk --no-cache add \
-    lmdb flatbuffers libsecp256k1 libb2 zstd libressl su-exec \
+    lmdb flatbuffers libsecp256k1 libb2 zstd libressl su-exec nodejs \
   && rm -rf /var/cache/apk/*
 RUN adduser -D -h /app -s /bin/sh strfry && \
     chown -R strfry:strfry /app

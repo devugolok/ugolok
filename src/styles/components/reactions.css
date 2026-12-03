@@ -1,0 +1,146 @@
+/* Реакции под сообщением, записью и комментарием: чипы с эмодзи и
+   числом, кнопка «добавить реакцию».
+   Вынесено из экранов (шаг 6) как есть. */
+.react-chip,
+.react-add {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
+	height: 2rem;
+	padding: 0 0.55rem;
+	border-radius: var(--radius-full);
+	border: var(--border-width) solid var(--border);
+	background: var(--surface);
+	color: var(--fg);
+	font-size: var(--step--1);
+	line-height: 1;
+	box-shadow: none;
+	width: auto;
+}
+/* Живой фидбег — эмодзи-иконки реакций были "крошечными" (унаследованный
+   мелкий font-size чипа). Явный размер, не завязанный на font-size — тот
+   же приём, что .message-compose-tool-btn .icon (chat.jsx). */
+.react-chip .icon {
+	width: 1.15rem;
+	height: 1.15rem;
+	flex-shrink: 0;
+}
+.react-chip:hover,
+.react-add:hover {
+	border-color: color-mix(in oklch, var(--border), var(--fg) 28%);
+	background: var(--surface);
+	background-color: var(--surface);
+	transform: none;
+}
+.react-chip.is-mine:hover {
+	background: color-mix(in oklch, var(--accent) 16%, transparent);
+	background-color: color-mix(in oklch, var(--accent) 16%, transparent);
+}
+.react-chip.is-mine {
+	border-color: color-mix(in oklch, var(--accent) 55%, var(--border));
+	background: color-mix(in oklch, var(--accent) 16%, transparent);
+}
+.react-chip:disabled {
+	cursor: default;
+	opacity: 1;
+}
+.react-add {
+	color: var(--muted);
+	opacity: 0;
+	pointer-events: none;
+	width: 2rem;
+	justify-content: center;
+	padding: 0;
+}
+.cmt:hover .react-add,
+.cmt:focus-within .react-add,
+.cmt.is-picking .react-add,
+.react-row.is-picking .react-add,
+.post-react .react-add {
+	opacity: 1;
+	pointer-events: auto;
+}
+@media (hover: none) {
+	.react-add {
+		opacity: 1;
+		pointer-events: auto;
+	}
+}
+.react-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	margin-top: 0.4rem;
+	position: relative;
+	gap: var(--space-s);
+}
+.react-add,
+.react-chip {
+	min-block-size: 2.5rem;
+	border-radius: var(--radius-full);
+	background: none;
+	border: var(--border-width) solid var(--hairline);
+	color: var(--fg);
+	font-weight: var(--weight-normal);
+}
+/* «+» был вытянутым эллипсом: ширина 2rem при высоте 2.5rem. Теперь круг 2.5rem со смайликом. */
+.react-add,
+.react-add:has(> .icon) {
+	inline-size: 2.5rem;
+	min-inline-size: 2.5rem;
+	block-size: 2.5rem;
+	padding: 0;
+	justify-content: center;
+}
+.react-add .icon {
+	inline-size: 1.25rem;
+	block-size: 1.25rem;
+	flex-shrink: 0;
+}
+/* Чип реакции: глобальное правило кнопок с иконкой обнуляло боковые отступы. */
+.react-chip,
+.react-chip:has(> .icon) {
+	min-inline-size: 2.5rem;
+	padding-inline: var(--space-xs);
+	justify-content: center;
+}
+
+/* Ряд реакций под сообщением. */
+.reaction-row {
+	flex-wrap: wrap;
+}
+/* Серия правок 5 — реакция без подложки и рамки, смайл в полтора раза
+   крупнее; «моя» отличается числом акцентного цвета. */
+.reaction-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.2rem;
+	padding: 0 0.125rem;
+	min-block-size: 2.25rem;
+	border: 0;
+	border-radius: var(--radius-full);
+	background: none;
+	color: var(--fg);
+	font-size: 1.5rem;
+	line-height: 1;
+}
+.reaction-chip.is-mine .reaction-chip__count {
+	color: var(--accent);
+	font-weight: var(--weight-bold);
+}
+.reaction-chip__count {
+	font-size: var(--step--1);
+	font-variant-numeric: tabular-nums;
+	color: var(--muted);
+}
+.reaction-chip:disabled {
+	opacity: 1;
+	cursor: default;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Реакции каналов — тот же набор Tossface и тот же вид, что в чатах   *
+ * ------------------------------------------------------------------ */
+.react-chip .emoji-glyph {
+	font-size: 2rem;
+}

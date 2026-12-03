@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "payload": "eyJmb3JtYXQiOjEsImF1ZGllbmNlIjoidGVzdC51Z29sb2sudGVjaCIsInNlcSI6MiwiaXNzdWVkQXQiOjE3OTYwNTkyOTgsImV4cGlyZXNBdCI6MTgwMTI0MzI5OCwiY29uZmlnIjp7Imluc3RhbmNlTmFtZSI6InRlc3QudWdvbG9rLnRlY2giLCJyZWxheXMiOlsid3NzOi8vcmVsYXkudGVzdC51Z29sb2sudGVjaCJdLCJib290c3RyYXBSZWxheXMiOlsid3NzOi8vcmVsYXkudGVzdC51Z29sb2sudGVjaCJdLCJibG9zc29tU2VydmVycyI6WyJodHRwczovL2Jsb3Nzb20udGVzdC51Z29sb2sudGVjaCJdLCJpY2VTZXJ2ZXJzIjpbeyJ1cmxzIjoic3R1bjp1Z29sb2sudGVjaDozNDc4In0seyJ1cmxzIjoidHVybjp1Z29sb2sudGVjaDozNDc4P3RyYW5zcG9ydD11ZHAifSx7InVybHMiOiJ0dXJuOnVnb2xvay50ZWNoOjM0Nzg_dHJhbnNwb3J0PXRjcCJ9XSwidHVybkNyZWRlbnRpYWxzVXJsIjoiL2FwaS90dXJuLWNyZWRlbnRpYWxzIn0sImNvbmZpZ01pcnJvcnMiOltdLCJyZXZva2VkS2lkcyI6W119",
+  "sigs": [
+    {
+      "kid": "f69baee5",
+      "alg": "Ed25519",
+      "sig": "JRVLng82AaohE9ZRL06-Bxr915OcT7e1KmZS6p6zIk7pDPFpWQzSMKMIHSLY19G0Vx0E53qSbNA0Obw6dKIAAA"
+    }
+  ]
+}

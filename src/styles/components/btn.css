@@ -1,0 +1,268 @@
+/* Кнопки: .btn с семью ролями и .icon-btn (задание «Кнопки Уголка»,
+   PROCESS-DOCS/QUICK-CALL; витрина #/dev/buttons). Перенесено из
+   custom.css как есть (рефакторинг CSS, шаг 5B): контекстные правила
+   вида «.блок .btn» остались там и, как и раньше, перебивают базу. */
+
+.btn-block {
+	inline-size: 100%;
+}
+
+/* ================================================================== *
+ *  Кнопки: семь ролей (задание «Кнопки Уголка», PROCESS-DOCS/         *
+ *  QUICK-CALL). Вид задаёт ТОЛЬКО роль: она меняет локальные          *
+ *  --_bg/--_fg/--_edge, база их применяет — роли не спорят друг с     *
+ *  другом по специфичности. Цвета только из токенов (палитру меняет   *
+ *  пользователь), свет главной считается от --accent.                 *
+ *                                                                     *
+ *  База — .btn:not(.icon-btn): специфичность (0,2,0), чтобы правила   *
+ *  вида «.блок button» (0,1,1) не перекрашивали кнопку. .btn без роли  *
+ *  выглядит как вторичная — страховка, не разрешённый вариант.        *
+ * ================================================================== */
+.btn:not(.icon-btn) {
+	--_bg: var(--surface-raised);
+	--_fg: var(--fg);
+	--_edge: var(--border);
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--space-2xs);
+	min-block-size: var(--btn-h);
+	padding: var(--space-3xs) var(--btn-pad);
+	border: var(--border-width) solid var(--_edge);
+	border-radius: var(--btn-radius);
+	border-end-start-radius: 0; /* срезанный уголок; в RTL сам переедет вправо */
+	background-color: var(--_bg);
+	color: var(--_fg);
+	font: inherit;
+	font-weight: var(--weight-medium);
+	line-height: 1.2;
+	text-align: center;
+	text-decoration: none;
+	cursor: pointer;
+	transition:
+		background-color var(--transition-speed) var(--transition-ease),
+		border-color var(--transition-speed) var(--transition-ease),
+		box-shadow var(--transition-speed) var(--transition-ease),
+		transform var(--transition-speed) var(--transition-ease);
+}
+.btn:not(.icon-btn) > .icon {
+	flex: none;
+}
+
+/* Главная: заливка акцентом, тёплое пятно из угла --btn-light-at, блик
+   сверху, свечение снизу. Пятно гаснет к 28% радиуса — там, где
+   начинается текст (середина строки по высоте), фон уже ровно --accent,
+   и контраст --accent-contrast на нём тот же, что проверяет генератор.
+   Без поддержки oklch(from …) обе строки отбрасываются целиком — остаётся
+   плоский акцент. */
+.btn.btn--primary {
+	--_bg: var(--accent);
+	--_fg: var(--accent-contrast);
+	--_edge: transparent;
+	font-weight: var(--weight-bold);
+	background-image: radial-gradient(
+		130% 160% at var(--btn-light-at),
+		var(--btn-hi) 0%,
+		oklch(from var(--accent) l c h) 28%,
+		var(--btn-lo) 100%
+	);
+	box-shadow:
+		inset 0 1px 0 oklch(from var(--accent) calc(l + 0.25) c h / 0.45),
+		0 8px 18px -10px oklch(from var(--accent) l c h / 0.7);
+}
+.btn.btn--quiet {
+	--_bg: transparent;
+	--_edge: transparent;
+	--_fg: var(--start-link, var(--accent-ink));
+	padding-inline: var(--space-2xs);
+	text-decoration: underline;
+	text-underline-offset: 0.25em;
+	text-decoration-color: color-mix(in oklch, currentColor 40%, transparent);
+}
+.btn.btn--danger {
+	--_fg: var(--bad);
+	/* --bad-edge (L 0.82) в светлой теме почти сливается с фоном — рамка
+	   заметнее: клюква наполовину с фоном кнопки. */
+	--_edge: color-mix(in oklch, var(--bad) 55%, var(--surface-raised));
+}
+.btn.btn--danger-solid {
+	--_bg: var(--bad);
+	--_fg: var(--bad-contrast);
+	--_edge: transparent;
+	font-weight: var(--weight-bold);
+}
+.btn.btn--warn {
+	--_bg: var(--warn);
+	--_fg: var(--warn-contrast);
+	--_edge: transparent;
+	font-weight: var(--weight-bold);
+}
+.btn.btn--info {
+	--_bg: var(--info);
+	--_fg: var(--info-contrast);
+	--_edge: transparent;
+	font-weight: var(--weight-bold);
+}
+
+/* Переключатель («Микрофон»): aria-pressed на вторичной. */
+.btn.btn--secondary[aria-pressed="true"] {
+	--_bg: color-mix(in oklch, var(--accent) 14%, var(--bg));
+	--_edge: color-mix(in oklch, var(--accent) 40%, var(--bg));
+	--_fg: var(--accent-ink);
+}
+
+.btn.btn--lg {
+	min-block-size: var(--btn-h-lg);
+	font-size: var(--step-1);
+}
+
+/* Состояния — одинаково для всех ролей. */
+@media (hover: hover) {
+	.btn:not(.icon-btn, .btn--primary, .btn--quiet, .btn--danger-solid, .btn--warn, .btn--info):hover {
+		background-color: color-mix(in oklch, var(--_bg), var(--fg) 6%);
+		color: var(--_fg);
+	}
+	.btn:is(.btn--primary, .btn--danger-solid, .btn--warn, .btn--info):hover {
+		background-color: color-mix(in oklch, var(--_bg), var(--fg) 8%);
+		color: var(--_fg);
+	}
+	.btn.btn--quiet:hover {
+		background-color: transparent;
+		color: var(--_fg);
+		text-decoration-color: currentColor;
+	}
+	.btn.btn--primary:hover {
+		box-shadow:
+			inset 0 1px 0 oklch(from var(--accent) calc(l + 0.25) c h / 0.45),
+			0 10px 26px -10px oklch(from var(--accent) l c h / 0.85);
+	}
+}
+.btn:not(.icon-btn):active {
+	transform: translateY(1px);
+}
+.btn.btn--primary:active {
+	box-shadow: inset 0 1px 0 oklch(from var(--accent) calc(l + 0.25) c h / 0.45);
+}
+.btn:not(.icon-btn):is(:disabled, [aria-disabled="true"]) {
+	opacity: 0.5;
+	background-image: none;
+	box-shadow: none;
+	transform: none;
+	cursor: not-allowed;
+}
+/* Идёт действие: крутилка в левом поле кнопки, текст на месте, ширина не
+   меняется, повторное нажатие не проходит. */
+.btn:not(.icon-btn)[aria-busy="true"] {
+	pointer-events: none;
+}
+.btn:not(.icon-btn)[aria-busy="true"]::before {
+	content: "";
+	position: absolute;
+	inset-inline-start: calc(var(--btn-pad) / 2 - 0.35em);
+	inset-block-start: calc(50% - 0.35em);
+	inline-size: 0.7em;
+	block-size: 0.7em;
+	border: 0.13em solid color-mix(in oklch, currentColor 30%, transparent);
+	border-block-start-color: currentColor;
+	border-radius: 50%;
+	animation: spin 0.8s linear infinite;
+}
+/* На телефоне поле кнопки узкое — крутилке нужно место слева. */
+@media (max-width: 47.99em) {
+	.btn:not(.icon-btn, .btn--quiet)[aria-busy="true"] {
+		padding-inline-start: calc(var(--btn-pad) + 0.9em);
+	}
+	.btn:not(.icon-btn, .btn--quiet)[aria-busy="true"]::before {
+		inset-inline-start: calc(var(--btn-pad) * 0.6);
+	}
+}
+/* У тихой нет поля под крутилку — освобождаем место слева. */
+.btn.btn--quiet[aria-busy="true"] {
+	padding-inline-start: calc(var(--space-2xs) + 1em);
+}
+.btn.btn--quiet[aria-busy="true"]::before {
+	inset-inline-start: var(--space-2xs);
+}
+@media (prefers-reduced-motion: reduce) {
+	.btn:not(.icon-btn) {
+		transition: none;
+	}
+	.btn:not(.icon-btn):active {
+		transform: none;
+	}
+}
+
+/* Кнопка только с иконкой (задание «Кнопки Уголка»): квадрат --btn-h со
+   скруглением со всех сторон — уголок не срезан, она не «говорит»; без
+   фона, иконка --muted. aria-label обязателен на вызывающей стороне.
+   Прежде: круг 2.25rem цвета --fg (меньше цели для пальца). */
+.icon-btn {
+	--_bg: transparent;
+	--_fg: var(--muted);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: var(--btn-h);
+	height: var(--btn-h);
+	padding: 0;
+	border-radius: var(--btn-radius);
+	background: var(--_bg);
+	border: var(--border-width) solid transparent;
+	color: var(--_fg);
+	font-size: 1.1rem;
+	cursor: pointer;
+	transition:
+		background-color var(--transition-speed) var(--transition-ease),
+		color var(--transition-speed) var(--transition-ease);
+}
+@media (hover: hover) {
+	.icon-btn:hover {
+		background-color: color-mix(in oklch, var(--_bg), var(--fg) 7%);
+		color: var(--fg);
+	}
+}
+/* Акцентная — главное действие своего блока («Отправить»): круг, заливка
+   акцентом, без света. */
+/* Триггер меню «⋯» — круглый, как и круглые подложки, на которых он
+   обычно стоит (плитка файла, карточка). Соседи звонка, журнала и
+   крестика фильтра тоже круги — эти кнопки не остаются со срезанным углом. */
+.menu > summary.icon-btn,
+.shell-desk-top .icon-btn,
+.shell-head > .icon-btn,
+.screen-head__actions > .icon-btn,
+.icon-btn.rigid {
+	border-radius: 50%;
+}
+.icon-btn.icon-btn--accent {
+	--_bg: var(--accent);
+	--_fg: var(--accent-contrast);
+	border-radius: 50%;
+}
+@media (hover: hover) {
+	.icon-btn.icon-btn--accent:hover {
+		background-color: color-mix(in oklch, var(--accent), var(--fg) 8%);
+		color: var(--accent-contrast);
+	}
+}
+.icon-btn:is(:disabled, [aria-disabled="true"]) {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+/* Статус «скопировано» на кнопке копирования (mnemonic-display). */
+.icon-btn.icon-btn--good {
+	color: var(--good);
+}
+
+/* Найдено живой проверкой этапа с компактными иконками модерации
+   (channel-chat.jsx): SVG внутри inline-flex кнопки (.icon-btn) иногда схлопывается по ширине почти до нуля — классический
+   баг flex-автоминимума (min-width:auto у flex-item с replaced-содержимым
+   вычисляется неверно для SVG с шириной в em). flex:none — та же гигиена,
+   что уже применена к .nav-item-btn, но САМ фикс — явный min-width/
+   min-height, перебивающий автоминимум. */
+.icon-btn .icon {
+	flex: none;
+	min-width: 1em;
+	min-height: 1em;
+}

@@ -1,0 +1,16 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Уголок</string>
+    <string name="title_activity_main">Уголок</string>
+    <string name="package_name">tech.ugolok.app</string>
+    <string name="custom_url_scheme">tech.ugolok.app</string>
+    <string name="call_ringing">Вам звонят</string>
+    <string name="call_decline">Отклонить</string>
+    <string name="call_accept">Принять</string>
+    <string name="call_hangup">Завершить</string>
+    <string name="call_connecting">Соединяем…</string>
+    <string name="call_in_call">Разговор</string>
+    <string name="call_confirm_finger">Подтвердите пальцем</string>
+    <string name="call_need_password">Ответить с блокировки нельзя. Нужен один обычный вход на разблокированном телефоне.</string>
+    <string name="call_biometric_cancel">Отмена</string>
+</resources>

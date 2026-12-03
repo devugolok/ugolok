@@ -1,0 +1,29 @@
+/* Эмодзи-глиф: картинка набора Phosphor/Fluent вместо системного
+   шрифта — одинаково на всех платформах.
+   Вынесено из экранов (шаг 6) как есть. */
+/* ------------------------------------------------------------------ *
+ *  Emoji, реакции, ответы и цитаты в чате                              *
+ * ------------------------------------------------------------------ */
+.emoji-glyph {
+	font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif;
+	line-height: 1;
+	font-style: normal;
+}
+.emoji-glyph--unknown {
+	opacity: 0.5;
+}
+
+/* Живой фидбек: Tossface — плоские светлые картинки, на серой/бежевой плашке и пузыре сливались с фоном. Мягкая тень
+   + тонкий тёмный контур (два drop-shadow без смещения) отделяют смайл от любого фона, светлого и тёмного. */
+.emoji-glyph--img {
+	display: inline-block;
+	inline-size: 1em;
+	block-size: 1em;
+	vertical-align: -0.15em;
+	user-select: none;
+	-webkit-user-drag: none;
+	filter: drop-shadow(0 0 0.5px color-mix(in oklch, var(--fg), transparent 35%)) drop-shadow(0 1px 2px color-mix(in oklch, var(--fg), transparent 70%));
+}
+.sticker-view.emoji-glyph--img {
+	filter: drop-shadow(0 0 1px color-mix(in oklch, var(--fg), transparent 40%)) drop-shadow(0 2px 4px color-mix(in oklch, var(--fg), transparent 65%));
+}

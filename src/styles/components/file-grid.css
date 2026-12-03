@@ -1,0 +1,126 @@
+.file-tile:hover {
+	background-color: var(--surface);
+	border-color: var(--border);
+}
+.file-tile:has(.menu[open]) {
+	z-index: calc(var(--z-raised) + 4);
+}
+.file-tile__frame {
+	aspect-ratio: 1;
+	border-radius: var(--radius-sm);
+	background-color: var(--surface-raised);
+	display: grid;
+	place-items: center;
+	overflow: hidden;
+	/* Теперь <button>, не <div> (клик по самой плитке открывает файл) —
+	   сброс нативных стилей кнопки, инлайновая раскладка не менялась. */
+	border: none;
+	padding: 0;
+	inline-size: 100%;
+	font: inherit;
+	color: inherit;
+	cursor: pointer;
+}
+.file-tile__frame img {
+}
+.file-tile__frame .icon {
+	inline-size: 2.5em;
+	block-size: 2.5em;
+	color: var(--muted);
+}
+.file-tile__menu {
+}
+.file-tile__name {
+}
+
+/* Хранилище, вариант Б (FILES-REDESIGN): плитки, полоса режима, иконки типа.
+   Раскладка экрана — .stack/.row в JSX; здесь только вид. */
+.file-grid {
+	padding-inline-start: 0;
+	margin-block: 0;
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--space-m) var(--space-s);
+	margin: var(--space-2xs) 0 0;
+	padding: 0;
+	list-style: none;
+}
+@container screen (width >= 40em) {
+	.file-grid {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+}
+@container screen (width >= 64em) {
+	.file-grid {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+}/* Сетка плиток файлов (вид «плиткой» в «Файлах»): миниатюра, имя, мета,
+   меню. Вынесена из экрана «Файлы» (шаг 6) как есть. */
+.file-tile {
+	padding: var(--space-2xs);
+	border: var(--border-width) solid transparent;
+	border-radius: var(--radius);
+	background-color: transparent;
+	overflow: visible;
+	text-align: start;
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2xs);
+	margin: 0;
+	min-inline-size: 0;
+	position: relative;
+}
+.file-tile__frame,
+.file-tile__frame:has(> .icon) {
+	position: relative;
+	display: block;
+	padding: 0;
+	inline-size: 100%;
+	aspect-ratio: 1;
+	border: 0;
+	/* Угол кадра уходит под круглую кнопку меню, острый край не торчит. */
+	border-radius: 1.25rem;
+	overflow: hidden;
+	background-color: var(--surface-raised);
+	color: var(--muted);
+}
+.file-tile__frame img {
+	inline-size: 100%;
+	block-size: 100%;
+	object-fit: cover;
+	display: block;
+}
+.file-tile__menu {
+	z-index: calc(var(--z-popover) + 1);
+	position: absolute;
+	inset-block-start: var(--space-2xs);
+	inset-inline-end: var(--space-2xs);
+}
+.file-tile__menu .icon-btn {
+	inline-size: 2rem;
+	block-size: 2rem;
+	min-inline-size: 0;
+	min-block-size: 0;
+	background-color: color-mix(in oklch, var(--bg), transparent 15%);
+	color: var(--fg);
+	border-radius: var(--radius-full);
+}
+.file-tile__name {
+	font-size: var(--step-0);
+	font-weight: var(--weight-medium);
+	color: var(--fg);
+	background: none;
+	border: 0;
+	padding: 0;
+	text-align: start;
+	line-height: 1.3;
+}
+.file-tile__meta {
+	margin-block-start: calc(-1 * var(--space-3xs));
+}
+/* Перенесено из shared.css (шаг 6). */
+.mgrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+	gap: var(--space-3xs);
+}

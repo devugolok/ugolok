@@ -1,0 +1,97 @@
+/* Поле поиска и фильтра: лупа, поле ввода, при надобности — «очистить».
+   Рамка и кольцо фокуса — у короба, не у <input>: два кольца (короба и
+   поля) читались двойной рамкой. Высота — как у кнопки (--control-h). */
+.search {
+	display: flex;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: var(--space-2xs);
+	min-block-size: var(--control-h);
+	padding-inline: var(--space-xs);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-control);
+	background-color: var(--field);
+	color: var(--muted);
+	transition: border-color var(--transition-speed) var(--transition-ease);
+}
+.search:focus-within {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent), transparent 82%);
+}
+.search > .icon {
+	flex: none;
+	inline-size: 1.25rem;
+	block-size: 1.25rem;
+}
+.search__input {
+	flex: 1 1 auto;
+	min-inline-size: 0;
+	min-block-size: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
+	color: var(--fg);
+}
+.search__input:focus-visible {
+	outline: none;
+	box-shadow: none;
+}
+.search__clear {
+	inline-size: 2rem;
+	block-size: 2rem;
+}
+
+/* Поле с иконкой внутри слева (быстрая связь, создание канала):
+   <div class="field-icon"><Icon class="field-icon__ico"/><input
+   class="field-icon__input"></div>. Иконка загорается акцентом на
+   фокусе поля.
+     --area — многострочное: иконка у первой строки, а не по центру;
+     --tall — выше (описание канала). */
+.field-icon {
+	position: relative;
+	display: block;
+}
+.field-icon__ico {
+	position: absolute;
+	inset-inline-start: var(--space-s);
+	inset-block-start: 50%;
+	translate: 0 -50%;
+	inline-size: 1.25rem;
+	block-size: 1.25rem;
+	color: var(--muted);
+	pointer-events: none;
+}
+.field-icon:focus-within .field-icon__ico {
+	color: var(--accent);
+}
+.field-icon__input {
+	padding-inline-start: 2.75rem;
+	background-color: var(--field);
+}
+.field-icon--area .field-icon__ico {
+	inset-block-start: var(--space-s);
+	translate: none;
+}
+.field-icon--area .field-icon__input {
+	min-block-size: 6rem;
+	field-sizing: fixed;
+	resize: vertical;
+}
+.field-icon--tall .field-icon__input {
+	min-block-size: 10rem;
+}
+/* Перенесено из shared.css (шаг 6). */
+.form-group {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2xs);
+}
+.form-group > label,
+.quick-entry label:not(.switch-row):not(:has(input)) {
+	margin: 0;
+	font-size: var(--step-0);
+	font-weight: var(--weight-normal);
+	color: var(--fg);
+}

@@ -1,0 +1,296 @@
+/* Экран (слой screens). Файлы: таблица и плитки, хранилище, подключённые папки, диалоги. */
+/* Кнопка-крошка (переход в папку выше) — элемент навигации, не роль:
+   текст цвета акцента, без рамки и фона, нажимаемая высота --tap. */
+.crumb-btn {
+	min-block-size: var(--tap);
+	padding: 0 var(--space-3xs);
+	border: 0;
+	border-radius: var(--radius-sm);
+	background: none;
+	color: var(--accent-ink);
+	font-weight: var(--weight-normal);
+}
+@media (hover: hover) {
+	.crumb-btn:hover {
+		background-color: color-mix(in oklch, var(--fg) 6%, transparent);
+	}
+}
+
+/* Поиск по файлам — под тулбаром, не во всю ширину. */
+.files-search {
+	margin-block-start: var(--space-s);
+	max-inline-size: 24rem;
+}
+
+/* .row (раскладка) уже в JSX. */
+.file-new-folder-form input {
+	flex: 1 1 16rem;
+}
+
+/* .row (раскладка) уже в JSX. */
+.file-selection-toolbar {
+	padding: var(--space-2xs) var(--space-s);
+	background-color: var(--surface);
+	border-radius: var(--radius);
+}
+
+/* Список файлов — настоящая таблица (files.jsx, file-picker.jsx, «Полученные»). Раньше это были
+   ul/li на flex, и длинное имя файла растягивало строку и ломало вёрстку. table-layout: fixed
+   держит ширину колонок по <th>, а ячейка с именем сжимается и обрезается многоточием.
+   Размеры — переменные: --file-thumb-size (иконка/миниатюра) и --file-row-height (высота строки;
+   ROW_HEIGHT_PX в files.jsx обязан совпадать — на нём стоит виртуализация). */
+:root {
+	--file-thumb-size: 2.75rem;
+	/* Строки списка виртуализируются и обязаны быть фиксированной высоты
+	   (ROW_HEIGHT_PX = 72 в files.jsx) — менять только вместе. */
+	--file-row-height: 72px;
+}
+/* .row/.grow (раскладка) уже в JSX. */
+.file-rename-form input {
+	flex: 1 1 12rem;
+}
+.mode-bar__n {
+	color: var(--muted);
+	font-weight: var(--weight-normal);
+	font-variant-numeric: tabular-nums;
+}
+
+/* --weight-medium, --hairline, --gutter, --tap — в minimal.css, @layer tokens. */
+
+.shell {
+	/* Верхняя зона — .shell-safe-top, не padding: padding рисовал пустую
+	   полосу цветом страницы над розовой шапкой.
+	   Снизу в обычной вкладке Chrome env() оставлял пустоту: браузер и так
+	   стоит над системными кнопками. Зону даёт переменная Android или PWA/iOS. */
+	padding-block-end: var(--safe-area-inset-bottom, 0px);
+	/* Манифест Android — adjustNothing, окно/WebView никогда не резайзится
+	   нативно (ресайз с открытой IME ломает курсор — Chromium-баг
+	   issues.chromium.org/issues/457682720), поэтому этот calc() —
+	   единственное место, где контент подстраивается под клавиатуру.
+	   --keyboard-inset: на Android инжектит MainActivity.java из
+	   WindowInsetsCompat.Type.ime(), на вебе — keyboard-inset.js из
+	   visualViewport; на остальных платформах переменная не установлена,
+	   calc() вырождается в обычный 100dvh. */
+	block-size: calc(100dvh - var(--keyboard-inset, 0px));
+}
+/* Нижняя панель уже стоит у края видимой области. Этот padding на .shell
+   (слой screens, он побеждает components) добавлял env(safe-area-inset-bottom)
+   ещё раз под панелью — во вкладке Chrome под ней оставалась пустота.
+   Сама панель возвращает зону в PWA и на iOS. Ноль для вкладок и чата
+   стоит после: иначе правило .shell той же силы снова включает env(). */
+@media (display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui) {
+	.shell {
+		padding-block-end: env(safe-area-inset-bottom, 0px);
+	}
+}
+@supports (-webkit-touch-callout: none) {
+	.shell {
+		padding-block-end: env(safe-area-inset-bottom, 0px);
+	}
+}
+.shell--tabs,
+.shell--no-tabs:has(.section-footer) {
+	padding-block-end: 0;
+}
+/* Действия «Файлов» на узком экране — голые иконки акцентом, как «⋯» на макете. */
+
+.files-shell {
+	gap: var(--space-s);
+}
+/* Заголовок полосы — подпись выбранного типа, не кнопка: «Видео (132)»
+   крупнее текста, без рамки и подложки. */
+.mode-bar__title {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2xs);
+	min-inline-size: 0;
+	padding-inline-start: var(--space-2xs);
+	color: var(--fg);
+	font-size: var(--step-1);
+	font-weight: var(--weight-semibold);
+	white-space: nowrap;
+}
+.mode-bar__title > .icon {
+	flex: none;
+	color: var(--accent-ink);
+}
+
+/* Полоса режима «Фото / Видео»: пилюля-метка слева, «Смотреть подряд» ссылкой. */
+.mode-bar {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2xs) var(--space-xs);
+	padding: var(--space-2xs) var(--space-xs);
+	border: 0;
+	border-radius: var(--radius-pill);
+	background-color: var(--surface);
+	flex-wrap: wrap;
+	margin-block: var(--space-xs);
+}
+/* Ступени тесноты (use-fit-steps.js): сначала «Смотреть» до иконки, потом —
+   если всё равно в две строки — скругление карточки вместо пилюли. */
+:where(.mode-bar.is-compact) .btn-label {
+	display: none;
+}
+.mode-bar.is-wrapped {
+	border-radius: var(--radius-card);
+}
+.files-shell > .mode-bar:first-child {
+	margin-block-start: var(--space-2xs);
+}
+/* Полоса типов: одна строка. Хвост измеряется и уходит в «Ещё». */
+.screen-tools .media-slices--fit {
+	display: flex;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: var(--gap, var(--space-2xs));
+	inline-size: max-content;
+	max-inline-size: 100%;
+	min-inline-size: 0;
+}
+
+/* Вложения «списком» (лента канала/чата): не в натуральном размере, а в аккуратных рамках. */
+.storage-table tr {
+	border-block-end: var(--border-width) solid var(--hairline);
+}
+.storage-table tr:last-child {
+	border-block-end: 0;
+}
+.storage-table td {
+	padding-block: var(--space-xs);
+	border: 0;
+	vertical-align: middle;
+}
+@media (max-width: 35.99em) {
+	.storage-table .btn-label {
+		display: none;
+	}
+	.storage-table__action button,
+	.storage-table__action button:has(> .icon) {
+		inline-size: var(--btn-h);
+		padding: 0;
+		justify-content: center;
+	}
+}
+
+/* Полоса срезов внутри ленты (чат, канал, общий чат канала) прилипает к
+   верху прокрутки: в переписке на тысячи сообщений до неё не нужно
+   листать. Во всю ширину ленты (отрицательные поля = полям
+   .content-wrapper), фон и тень — как у зоны срезов под шапкой. */
+.attachment-slices-bar {
+	position: sticky;
+	/* залипание считается от внутреннего края ленты — выходим на её поле */
+	inset-block-start: calc(-1 * var(--wrap-pt, 0px));
+	z-index: calc(var(--z-raised) + 1);
+	margin: calc(-1 * var(--wrap-pt, 0px)) calc(-1 * var(--wrap-pi, 0px)) var(--space-s);
+	padding: var(--space-2xs) var(--wrap-pi, 0px);
+	background-color: var(--head-strip-bg);
+	border-block-end: var(--border-width) solid var(--head-edge);
+	box-shadow: var(--head-shadow);
+}
+/* На телефоне липкая полоса внутри ленты вставала поверх шапки экрана
+   (тот же слой, что и стики-шапка, top: 0). Чипы остаются в потоке. */
+@media (max-width: 63.99em), (min-width: 64em) and (max-width: 79.99em) and (orientation: portrait) {
+	.attachment-slices-bar {
+		position: static;
+		inset-block-start: auto;
+		margin-inline: 0;
+		box-shadow: none;
+	}
+}
+
+/* «Отправить» файл: карточка не выше экрана, списки крутятся, кнопки стоят внизу. */
+.modal-card.send-file-dialog {
+	overflow: hidden;
+}
+.send-file-dialog__head {
+	display: flex;
+	flex: 0 0 auto;
+	flex-direction: row;
+	align-items: center;
+	gap: var(--space-s);
+}
+.send-file-dialog__title {
+	flex: 1 1 auto;
+	min-inline-size: 0;
+	margin: 0;
+}
+.send-file-dialog__body {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: var(--space-s);
+	min-block-size: 0;
+	overflow: auto;
+}
+.send-file-dialog__search {
+	inline-size: 100%;
+}
+.send-file-dialog__actions {
+	flex: 0 0 auto;
+}
+.send-file-dialog__hint,
+.send-file-dialog__note {
+	margin: 0;
+	color: var(--muted);
+}
+.send-file-dialog__alert {
+	margin: 0;
+	color: var(--bad);
+}
+.send-file-dialog__heading {
+	margin: 0;
+}
+.send-file-dialog__section {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2xs);
+}
+.send-file-dialog__list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-s);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.send-file-dialog__row {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2xs);
+}
+.send-file-dialog__choice {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: var(--space-s);
+}
+.send-file-dialog__choice-label {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: row;
+	align-items: center;
+	gap: var(--space-s);
+	min-inline-size: 0;
+}
+.send-file-dialog__name {
+	flex: 1 1 auto;
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.send-file-dialog__status {
+	flex: 0 0 auto;
+	color: var(--muted);
+}
+.send-file-dialog__status--error {
+	color: var(--bad);
+}
+.send-file-dialog__caption {
+	field-sizing: fixed;
+	inline-size: 100%;
+	max-block-size: calc(1.4em * 4 + 2 * var(--space-2xs) + 2 * var(--border-width));
+	overflow: auto;
+	resize: none;
+}

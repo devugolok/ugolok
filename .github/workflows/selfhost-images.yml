@@ -1,6 +1,7 @@
-# Одноразовая публикация образов селфхоста из ветки selfhost-images.
+# Одноразовая публикация образа relay 1.0.1 из ветки selfhost-images.
 # Реестр ghcr.io/devugolok принимает пакеты только от GITHUB_TOKEN этого
-# репозитория. В main рабочего репозитория этот файл не входит.
+# репозитория. В рабочий репозиторий этот вариант файла не входит:
+# там workflow ждёт workflow_dispatch или push в main.
 name: selfhost images
 
 on:
@@ -25,4 +26,10 @@ jobs:
       - name: Открыть pull без логина
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash .github/make-public.sh ugolok-relay 1.0.0
+        run: bash .github/make-public.sh ugolok-relay 1.0.1
+      - name: Анонимный pull и node в образе
+        run: |
+          docker logout ghcr.io
+          docker rmi ghcr.io/devugolok/ugolok-relay:1.0.1 || true
+          docker pull --platform linux/amd64 ghcr.io/devugolok/ugolok-relay:1.0.1
+          docker run --rm --platform linux/amd64 --entrypoint node ghcr.io/devugolok/ugolok-relay:1.0.1 -v

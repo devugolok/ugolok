@@ -1,0 +1,409 @@
+/* Таблица файлов (files.jsx, подключённые папки, выбор файла): шапка с
+   сортировкой, строки с иконкой или миниатюрой, именем, подписью и
+   действиями. Вынесена из экрана «Файлы» (шаг 6) как есть. */
+.file-table {
+	inline-size: 100%;
+}
+.file-table th {
+	text-align: start;
+	font-weight: var(--weight-bold);
+	font-size: var(--step--1);
+	color: var(--muted);
+	padding: var(--space-2xs) var(--space-s);
+	border: none; /* глобальные границы ячеек из minimal.css тут не нужны */
+	border-block-end: var(--border-width) solid var(--border);
+	white-space: nowrap;
+}
+.file-table td {
+	padding-inline: var(--space-s);
+	vertical-align: middle;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+/* Высота строки ФИКСИРОВАНА (виртуализация): tr.height — минимум, а nowrap+overflow в ячейках
+   не дают строке вырасти. Разделитель — border на самой строке. */
+.file-row {
+	height: var(--file-row-height);
+	border-block-end: var(--border-width) solid var(--border);
+}
+.file-row:hover {
+	background-color: var(--surface);
+}
+/* Drag-and-drop (§7 TASK.md) — подсветка ТОЛЬКО валидной цели (files.jsx
+   проверяет d∉subtree(n) до простановки класса, не после drop). */
+.file-row--drag-over {
+	background-color: color-mix(in oklch, var(--accent), transparent 88%);
+	outline: var(--border-width) dashed var(--accent);
+	outline-offset: -2px;
+}
+.file-table__icon {
+	inline-size: calc(var(--file-thumb-size) + var(--space-s) * 2);
+}
+.file-table__check {
+	inline-size: 2.5rem;
+}
+.file-table__type {
+	inline-size: 6rem;
+}
+.file-table__size {
+	inline-size: 7.5rem;
+}
+/* «Добавлен» (addedAt). Ячейка несёт и file-table__size — та же видимость в сеточной
+   раскладке без новых селекторов; на телефоне дата — в подстроке имени. */
+.file-table__date {
+	inline-size: 7rem;
+}
+.file-table__access {
+	inline-size: 3rem;
+	text-align: center;
+}
+/* Кнопка-заголовок сортировки: выглядит как заголовок колонки, не как кнопка. */
+.file-table__sort {
+	font: inherit;
+}
+.file-table__sort--on {
+	color: var(--fg);
+}
+.file-table__sort-icon {
+	font-size: 0.9em;
+}
+.file-table__actions {
+	inline-size: calc(var(--btn-h) + 2 * var(--space-s));
+	text-align: end;
+	overflow: visible; /* выпадающее меню действий не должно обрезаться ячейкой */
+	text-overflow: clip;
+}
+.file-table--trash .file-table__actions {
+	inline-size: 15rem;
+}
+.file-table__spacer td {
+	padding: 0;
+	border: none;
+}
+/* Ячейка иконки/миниатюры: значок и картинка одного размера. */
+.file-table__icon .file-row-icon,
+.file-table__icon .file-row-thumb {
+	display: block;
+	inline-size: var(--file-thumb-size);
+	block-size: var(--file-thumb-size);
+}
+.file-table__icon .file-row-icon {
+	font-size: calc(var(--file-thumb-size) * 0.6);
+	padding: calc(var(--file-thumb-size) * 0.2);
+	box-sizing: border-box;
+}
+/* Ячейка действий: меню/кнопки к правому краю, без переносов. */
+.file-table__actions > * {
+	vertical-align: middle;
+} /* --bp-phone */
+@media (max-width: 35.99em) {
+	.file-table__type,
+	.file-table__date,
+	.file-table__access {
+		display: none;
+	}
+}
+@media (max-width: 35.99em) {
+	.file-table__size {
+		inline-size: 5rem;
+	}
+}
+@media (max-width: 35.99em) {
+	.file-table--trash .file-table__actions {
+		inline-size: 6.5rem;
+	}
+}
+.file-row-icon {
+	flex: none;
+	color: var(--muted);
+	font-size: 1.1rem;
+}
+/* Миниатюра (задача 3.8 TASK.md) — тот же слот, что file-row-icon, но сама картинка.
+   Квадратная, обрезана по центру (object-fit). */
+.file-row-thumb {
+	width: var(--file-thumb-size);
+	height: var(--file-thumb-size);
+	object-fit: cover;
+	border-radius: var(--radius);
+	border: var(--border-width) solid var(--border);
+}
+.file-row-name {
+	padding: var(--space-3xs) var(--space-2xs);
+	border-radius: var(--radius);
+	text-align: start;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--fg);
+	display: block;
+	max-inline-size: 100%;
+	min-width: 0;
+}
+.file-row-name:hover {
+	background-color: var(--surface-raised);
+}
+.file-row-status {
+	color: var(--muted);
+	font-style: italic;
+}
+.file-row-icon--audio { color: var(--accent); }
+.file-row-icon--video { color: var(--accent-2); }
+.file-row-icon--image { color: var(--accent-2); }
+.file-row-icon--doc { color: var(--muted); }
+
+/* Список: миниатюра 56, название и подпись столбиком, «⋯» справа. */
+.file-table {
+	border-collapse: collapse;
+	table-layout: fixed;
+	display: block;
+	inline-size: 100%;
+	background-color: var(--surface);
+	border-radius: var(--radius-lg);
+	overflow: hidden;
+}
+.file-table thead,
+.file-table tbody {
+	display: block;
+}
+.file-table thead {
+	padding: var(--space-2xs) var(--space-s);
+	border-block-end: var(--border-width) solid var(--hairline);
+}
+.file-table thead tr {
+	display: flex;
+	align-items: center;
+	gap: var(--space-m);
+}
+.file-table th,
+.file-table td {
+	border: 0;
+	padding: 0;
+	display: block;
+}
+.file-table thead th.file-table__icon,
+.file-table thead th.file-table__access,
+.file-table thead th.file-table__actions {
+	display: none;
+}
+.file-table__sort {
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-3xs);
+	padding: var(--space-2xs) 0;
+	background: none;
+	border: 0;
+	color: var(--muted);
+	font-size: var(--step--1);
+	font-weight: var(--weight-normal);
+}
+.file-table__sort--on {
+	color: var(--fg);
+	font-weight: var(--weight-medium);
+}
+.file-table__sort:hover {
+	background: none;
+	color: var(--fg);
+}
+.file-table tbody tr {
+	display: grid;
+	padding: var(--space-2xs) var(--space-s);
+}
+.file-table tbody tr:first-child {
+	border-block-start: 0;
+}
+.file-table td.file-table__type,
+.file-table td.file-table__size,
+.file-table td.file-table__access {
+	display: none;
+}
+.file-row-name,
+.file-row-name:has(> .icon) {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 0.125rem;
+	min-inline-size: 0;
+	padding: 0;
+	background: none;
+	border: 0;
+	color: var(--fg);
+	text-align: start;
+	font-weight: var(--weight-normal);
+	white-space: normal;
+}
+.file-row-title {
+	font-size: var(--step-0);
+	font-weight: var(--weight-medium);
+	line-height: 1.25;
+	overflow-wrap: anywhere;
+}
+.file-row-thumb,
+.file-table__icon .file-row-icon {
+	inline-size: 3.5rem;
+	block-size: 3.5rem;
+	border-radius: var(--radius-md);
+	object-fit: cover;
+	border: 0;
+	background-color: var(--surface-raised);
+	color: var(--muted);
+	padding: 0.75rem;
+}
+.file-row-thumb {
+	flex: none;
+	padding: 0;
+}
+@container screen (width >= 48em) {
+	.file-table {
+		display: table;
+	}
+}
+@container screen (width >= 48em) {
+	.file-table thead {
+		display: table-header-group;
+	}
+}
+@container screen (width >= 48em) {
+	.file-table tbody {
+		display: table-row-group;
+	}
+}
+@container screen (width >= 48em) {
+	.file-table tr {
+		display: table-row;
+	}
+}
+@container screen (width >= 48em) {
+	.file-table th,
+	.file-table td {
+		display: table-cell;
+		padding: var(--space-2xs) var(--space-s);
+		vertical-align: middle;
+		border-block-end: var(--border-width) solid var(--hairline);
+	}
+}
+@container screen (width >= 48em) {
+	.file-table thead tr {
+		display: table-row;
+	}
+}
+@container screen (width >= 48em) {
+	.file-table thead th.file-table__icon,
+	.file-table thead th.file-table__access,
+	.file-table thead th.file-table__actions,
+	.file-table td.file-table__type,
+	.file-table td.file-table__size,
+	.file-table td.file-table__access {
+		display: table-cell;
+	}
+}
+@container screen (width >= 48em) {
+	.file-table tbody tr {
+		display: table-row;
+		padding: 0;
+	}
+}
+@container screen (width >= 48em) {
+	.file-table thead {
+		padding: 0;
+		border: 0;
+	}
+}
+@container screen (width >= 48em) {
+	.file-table td.file-table__icon {
+		inline-size: 4.5rem;
+	}
+}
+@container screen (width >= 48em) {
+	.file-table td.file-table__actions {
+		inline-size: 3rem;
+		text-align: end;
+	}
+}
+@container screen (width >= 48em) {
+	.file-row-sub {
+		display: none;
+	}
+}
+.file-table tbody tr {
+	border-block-start: var(--border-width) solid var(--hairline);
+	grid-template-columns: 3.5rem minmax(0, 1fr) auto;
+	align-items: center;
+	column-gap: var(--space-s);
+	block-size: var(--file-row-height);
+	min-block-size: 0;
+}
+.file-row-name,
+.file-row-name:has(> .icon) {
+	max-inline-size: 100%;
+	overflow: hidden;
+}
+.file-row-title,
+.file-row-sub {
+	display: block;
+	max-inline-size: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	overflow-wrap: normal;
+}
+
+/* Выбор файла из хранилища (file-picker.jsx): флажок | иконка | имя.
+   На узком экране строка — сетка; у экрана «Файлы» в ней иконка | имя |
+   действия, здесь колонок другие три. Флажок не помещался в 2.5rem за
+   вычетом полей ячейки — у ячейки флажка поля узкие. */
+.file-table--picker tbody tr {
+	grid-template-columns: 2.75rem 3.5rem minmax(0, 1fr);
+}
+.file-table td.file-table__check {
+	inline-size: 2.75rem;
+	padding-inline: var(--space-3xs);
+	overflow: visible;
+}
+
+/* Доля («Мне»): подпись «Сохранить себе» не влезает в колонку действий (3rem,
+   таблица с overflow: hidden обрезает её справа). Кнопки живут под именем
+   и переносятся внутри ячейки. Строка доли не виртуализируется — может вырасти. */
+.file-table--mount .file-row {
+	height: auto;
+	block-size: auto;
+	min-block-size: var(--file-row-height);
+}
+.file-table--mount .file-cell-save {
+	overflow: visible;
+	white-space: normal;
+}
+.file-table--mount .file-row-open {
+	display: inline-flex;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	line-height: 0;
+}
+.file-row-save {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2xs);
+	max-inline-size: 100%;
+	min-inline-size: 0;
+	margin-block-start: var(--space-2xs);
+	white-space: normal;
+}
+.file-row-save .btn {
+	max-inline-size: 100%;
+	min-inline-size: 0;
+	block-size: auto;
+	white-space: normal;
+	flex-wrap: wrap;
+	justify-content: flex-start;
+}
+.file-row-save__label {
+	min-inline-size: 0;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	text-align: start;
+}
+

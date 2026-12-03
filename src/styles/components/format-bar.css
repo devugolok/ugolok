@@ -1,0 +1,108 @@
+/* Форматирование текста: панель над полем (markdown-toolbar) и
+   плавающая панель у выделения (selection-format-bar).
+   Вынесено из экранов (шаг 6) как есть. */
+/* Живой фидбег — единый размер иконки для ВСЕЙ нижней панели (.compose-
+   tools__attach/.compose-tools__emoji/.markdown-toolbar): кнопка сама
+   уравнена с .message-compose-tool-btn (2.25rem), не 2rem. */
+.markdown-toolbar-btn {
+	flex: none;
+	width: 2.25rem;
+	height: 2.25rem;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius-sm);
+	background: none;
+	color: var(--muted);
+}
+/* Глобальный ресет minimal.css (svg{height:auto}) переопределяет HTML-атрибуты
+   width/height="1em" на самом SVG — в обычном block-контексте это резолвится
+   через viewBox-пропорцию нормально, но внутри flex-контейнера (display:flex
+   на самой кнопке) резолвится в 0×0 (найдено живой проверкой, иконка не была
+   видна). Явные width/height здесь побеждают auto-резолюцию — теперь через
+   --icon-size-lg (тот же токен, что .message-compose-tool-btn/.emoji-
+   picker-pop button — единый размер иконки на всю нижнюю панель), не em. */
+.markdown-toolbar-btn .icon {
+	width: var(--icon-size-lg);
+	height: var(--icon-size-lg);
+	max-width: none;
+	flex-shrink: 0;
+}
+.markdown-toolbar-btn:hover {
+	background-color: var(--surface);
+	color: var(--fg);
+}
+/* Живой фидбег — .compose-tools: .markdown-toolbar теперь СРЕДНИЙ из трёх
+   элементов ряда (прикрепление/форматирование/смайлы), margin-inline:auto —
+   самоцентрирование внутри свободного места родителя, легитимное
+   исключение из "нет margin на компонентах" (REGLAMENT.md §3.1: .center). */
+.markdown-toolbar {
+	margin-inline: auto;
+	display: flex;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: var(--space-3xs);
+}
+.markdown-toolbar-btn,
+.markdown-toolbar-btn:has(> .icon) {
+	inline-size: 2.25rem;
+	block-size: 2.25rem;
+	padding: 0;
+	display: inline-grid;
+	place-items: center;
+	background: none;
+	border: 0;
+	border-radius: var(--radius-full);
+	color: var(--muted);
+}
+.markdown-toolbar-btn:hover {
+	background-color: color-mix(in oklch, var(--fg), transparent 92%);
+	color: var(--fg);
+}
+.selection-format-host {
+	display: block;
+}
+.selection-format-bar {
+	/* Обычный поток, ПОД полем ввода: на Android системное меню выделения рисуется НАД выделением и перекрывало
+	   панель, стоявшую над полем. */
+	position: static;
+	margin-block-start: var(--space-3xs);
+	align-self: flex-start;
+	max-inline-size: 100%;
+	padding: var(--space-2xs);
+	background: var(--surface);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-md);
+	box-shadow: 0 0.5rem 2rem color-mix(in oklch, var(--fg), transparent 82%);
+}
+.selection-format-bar .markdown-toolbar {
+	margin-inline: 0;
+}
+.selection-format-bar__link {
+	flex-wrap: nowrap;
+}
+.selection-format-bar__url {
+	flex: 1 1 10rem;
+	min-inline-size: 0;
+	min-block-size: 2.25rem;
+	padding-inline: var(--space-xs);
+	background-color: light-dark(var(--white), var(--bg));
+	color: var(--fg);
+	border: var(--border-width) solid var(--hairline);
+	border-radius: var(--radius-md);
+}
+.selection-format-bar__ok {
+	flex: none;
+	min-block-size: 2.25rem;
+	padding-inline: var(--space-s);
+	background-color: var(--accent);
+	color: var(--accent-contrast);
+	border: 0;
+	border-radius: var(--radius-md);
+	font-weight: var(--weight-medium);
+}
+.selection-format-bar__ok:disabled {
+	opacity: 0.45;
+}

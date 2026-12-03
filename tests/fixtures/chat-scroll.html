@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ru">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Стенд прокрутки чата</title>
+		<style>
+			html, body, #app, .harness { height: 100%; margin: 0; }
+			.harness { display: flex; flex-direction: column; }
+			.harness > .content-wrapper { flex: 1 1 auto; min-block-size: 0; }
+			.media-ph { background: Canvas; }
+		</style>
+	</head>
+	<body>
+		<div id="app"></div>
+		<script type="module" src="./chat-scroll-harness.jsx"></script>
+	</body>
+</html>

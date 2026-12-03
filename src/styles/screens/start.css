@@ -1,0 +1,605 @@
+/* Экран (слой screens). Новый стартовый экран: две плитки, строка состояния и её лист,
+   шаги создания/входа и «свет из угла».
+
+   СВЕТ ИЗ УГЛА — только CSS, без JS-цикла. Три слоя на .auth-layout--light, все fixed и все
+   двигаются только через transform/opacity (на композиторе, без перерисовки):
+     ::before        свет (радиальный + конический градиент), «дышит» и чуть качается, ~28 с;
+     ::after         пылинки A — 4 точки, мерцают (opacity) и медленно плывут, 9 с / 38 с;
+     .start-dust::before   пылинки B (на <main>) — 4 точки с другими периодами (13 с / 52 с),
+                     чтобы не мигали в такт.
+   Выключатель целиком: <html data-start-light="off"> или :root { --start-light-display: none }.
+   Без движения (картинка остаётся): prefers-reduced-motion и слабое устройство — класс
+   auth-layout--still (start-light.js: экономия трафика, ≤2 ГБ памяти, ≤2 ядра).
+   Пауза в скрытой вкладке: <html data-light-paused>. */
+
+/* ── Ширина ─────────────────────────────────────────────────────────────────────────────── */
+.unlock-home.start-home {
+	max-inline-size: 46rem;
+}
+.auth-layout:has(.start-home) {
+	max-inline-size: calc(46rem + 2 * var(--gutter));
+}
+.unlock-home.start-col {
+	max-inline-size: 34rem;
+}
+.auth-layout:has(.start-col) {
+	max-inline-size: calc(34rem + 2 * var(--gutter));
+}
+.start-home .hero-section {
+	text-align: center;
+}
+.start-home .hero-lead {
+	margin: 0 auto;
+	max-inline-size: 32rem;
+	white-space: normal;
+}
+
+/* ── Две плитки ─────────────────────────────────────────────────────────────────────────── */
+.start-tiles {
+	display: grid;
+	gap: var(--space-s);
+}
+.start-tile {
+	display: grid;
+	grid-template-columns: auto 1fr auto;
+	align-items: center;
+	gap: var(--space-s);
+	min-block-size: 5.5rem;
+	padding: var(--space-s) var(--space-m);
+	border: var(--border-width) solid var(--start-tile-border, var(--border));
+	border-radius: var(--radius-card);
+	background-color: var(--start-tile-bg, var(--surface));
+	box-shadow: var(--start-tile-shadow, var(--shadow));
+	color: var(--fg);
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+	transition: transform var(--transition-speed) var(--ease);
+}
+.start-tile:hover {
+	transform: translateY(-2px);
+}
+.start-tile:focus-visible,
+.quick-row:focus-visible,
+.status:focus-visible,
+.start-quiet-link:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 3px;
+}
+.start-tile__icon {
+	display: grid;
+	place-items: center;
+	inline-size: 3rem;
+	block-size: 3rem;
+	border-radius: var(--radius-pill);
+	background-color: var(--start-icon-bg, color-mix(in oklch, var(--accent) 14%, var(--surface)));
+	color: var(--start-icon-fg, var(--accent));
+}
+.start-tile__icon .icon {
+	inline-size: 1.5rem;
+	block-size: 1.5rem;
+}
+.start-tile__text {
+	display: grid;
+	gap: var(--space-3xs);
+	min-inline-size: 0;
+}
+.start-tile__text strong {
+	font-family: var(--start-tile-title-font, inherit);
+	font-size: var(--step-1);
+	font-weight: var(--start-tile-title-weight, 600);
+	line-height: 1.2;
+}
+.start-tile__sub {
+	color: var(--muted);
+	font-size: var(--step--1);
+}
+.start-tile__go {
+	color: var(--muted);
+}
+/* Главная плитка — «диван» в тёмной теме. В светлой «бумаге» (--start-tile-main-*)
+   заливка плоская и светлая: токены задаёт .auth-layout--paper, фолбэк — прежний диван. */
+.start-tile--main {
+	border-color: var(--start-tile-main-border, transparent);
+	color: var(--start-tile-main-fg, var(--sofa-fg));
+	background: var(
+		--start-tile-main-bg,
+		radial-gradient(115% 150% at 0 0, var(--sofa-hi) 0%, color-mix(in oklch, var(--sofa-hi) 40%, transparent) 38%, transparent 70%),
+		linear-gradient(165deg, var(--sofa-base), var(--sofa-lo))
+	);
+	box-shadow: var(
+		--start-tile-main-shadow,
+		inset 0 1px 0 oklch(1 0 0 / 0.22),
+		inset 0 -14px 24px -18px oklch(0 0 0 / 0.45),
+		0 18px 34px -16px color-mix(in oklch, var(--sofa-base) 75%, transparent),
+		0 0 44px -10px color-mix(in oklch, var(--sofa-hi) 55%, transparent)
+	);
+}
+.start-tile--main .start-tile__icon {
+	background-color: var(--start-icon-main-bg, oklch(1 0 0 / 0.17));
+	box-shadow: var(--start-icon-main-shadow, inset 0 0 0 1px oklch(1 0 0 / 0.18));
+	color: var(--start-icon-main-fg, inherit);
+}
+.start-tile--main .start-tile__sub,
+.start-tile--main .start-tile__go {
+	color: var(--start-tile-main-sub, color-mix(in oklch, var(--sofa-fg) 82%, transparent));
+}
+@media (min-width: 48em) {
+	.start-tiles {
+		grid-template-columns: 1fr 1fr;
+	}
+	.start-tile {
+		grid-template-columns: 1fr;
+		justify-items: start;
+		align-content: start;
+		gap: var(--space-m);
+		min-block-size: 11rem;
+		padding: var(--space-m);
+	}
+	.start-tile__go {
+		display: none;
+	}
+}
+
+/* Светлая стартовая «бумажный уют» (NAY-81). Токены плиток — на колонке.
+   Фон окна — --start-page-bg на html (его читает body:has(.auth-layout) в quick.css):
+   колонка уже окна, своего фона на поля не хватает. Тёмная тема классы не получает. */
+.u-start-paper {
+	--start-page-bg: oklch(0.962 0.012 95);
+}
+.auth-layout--paper {
+	--start-paper: oklch(0.962 0.012 95);
+	--start-paper-deep: oklch(0.925 0.018 95);
+	--start-paper-white: oklch(0.992 0.004 95);
+	--start-line: oklch(0.86 0.014 95);
+	--start-olive: oklch(0.42 0.055 135);
+	--start-olive-wash: oklch(0.93 0.018 110);
+	--start-tile-bg: var(--start-paper-white);
+	--start-tile-border: var(--start-line);
+	--start-tile-shadow: 0 1px 1px oklch(0.4 0.02 80 / 0.06);
+	--start-tile-main-fg: var(--fg);
+	--start-tile-main-bg: var(--start-paper-deep);
+	--start-tile-main-border: var(--start-line);
+	--start-tile-main-shadow: 0 1px 1px oklch(0.4 0.02 80 / 0.06);
+	--start-tile-main-sub: var(--muted);
+	--start-icon-bg: var(--start-olive-wash);
+	--start-icon-fg: var(--start-olive);
+	--start-icon-main-bg: var(--start-olive-wash);
+	--start-icon-main-fg: var(--start-olive);
+	--start-icon-main-shadow: none;
+	--start-logo: var(--start-olive);
+	--start-link: var(--fg);
+	--start-hero-font: var(--font-serif);
+	--start-hero-weight: 500;
+	--start-tile-title-font: var(--font-serif);
+	--start-tile-title-weight: 500;
+	background-color: var(--start-paper);
+}
+
+/* Тихая ссылка под плитками и в шагах. */
+.quick-row,
+.start-quiet-link {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	align-self: center;
+	gap: var(--space-2xs);
+	min-block-size: var(--tap);
+	padding: var(--space-3xs) var(--space-xs);
+	border: 0;
+	background: none;
+	color: var(--start-link, var(--accent-ink));
+	font: inherit;
+	text-decoration: underline;
+	text-underline-offset: 0.2em;
+	cursor: pointer;
+}
+.quick-row:hover,
+.start-quiet-link:hover {
+	text-decoration: none;
+}
+.start-links {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: var(--space-3xs) var(--space-s);
+}
+
+/* ── Шаги ───────────────────────────────────────────────────────────────────────────────── */
+.start-back {
+	align-self: flex-start;
+}
+.start-step-title {
+	margin: 0;
+	font-size: var(--step-2);
+	font-weight: 600;
+	line-height: var(--line-height-heading);
+	letter-spacing: -0.02em;
+}
+.steps {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2xs);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	color: var(--muted);
+	font-size: var(--step--1);
+}
+.steps__item {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2xs);
+	white-space: nowrap;
+}
+.steps__n {
+	display: grid;
+	place-items: center;
+	inline-size: 1.5rem;
+	block-size: 1.5rem;
+	border: var(--border-width) solid var(--border-strong);
+	border-radius: var(--radius-pill);
+	font-size: var(--step--2);
+	font-weight: 600;
+}
+.steps__item--on {
+	color: var(--fg);
+	font-weight: 600;
+}
+.steps__item--on .steps__n {
+	border-color: var(--accent);
+	background-color: var(--accent);
+	color: var(--accent-contrast);
+}
+.steps__item--done .steps__n {
+	border-color: var(--good-edge);
+	background-color: var(--good-surface);
+	color: var(--good);
+}
+.steps__sep {
+	flex: 1 1 1rem;
+	block-size: 0;
+	min-inline-size: 0.75rem;
+	border-block-start: var(--border-width) solid var(--border-strong);
+}
+.start-three {
+	display: grid;
+	gap: var(--space-s);
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.start-error {
+	margin: 0;
+	color: var(--bad);
+	font-size: var(--step--1);
+}
+.start-nsec-example {
+	display: grid;
+	gap: var(--space-3xs);
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+.auth-layout textarea {
+	min-block-size: calc(var(--tap) * 2);
+}
+
+/* ── Строка состояния ───────────────────────────────────────────────────────────────────── */
+.site-footer:has(.status) {
+	display: grid;
+	justify-items: center;
+	gap: var(--space-2xs);
+}
+.status {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2xs);
+	min-block-size: var(--tap);
+	padding: var(--space-3xs) var(--space-s);
+	border: var(--border-width) solid transparent;
+	border-radius: var(--radius-pill);
+	background: none;
+	color: var(--muted);
+	font: inherit;
+	cursor: pointer;
+}
+.status:hover {
+	background-color: var(--surface);
+}
+.status .icon {
+	flex: none;
+	inline-size: 1.125rem;
+	block-size: 1.125rem;
+}
+.status__text {
+	display: grid;
+	text-align: start;
+}
+.status__text small {
+	font-size: var(--step--2);
+	opacity: 0.9;
+}
+.status__chev {
+	opacity: 0.6;
+}
+.status--good .status__lead {
+	color: var(--good);
+}
+.status--warn {
+	border-color: var(--warn-edge);
+	background-color: var(--warn-surface);
+	color: var(--warn-ink);
+	font-weight: 600;
+}
+.status--bad {
+	border-color: var(--bad-edge);
+	background-color: var(--bad-surface);
+	color: var(--bad);
+	font-weight: 600;
+}
+.status__dot {
+	flex: none;
+	inline-size: 0.5rem;
+	block-size: 0.5rem;
+	margin-inline: 0.3125rem;
+	border-radius: var(--radius-pill);
+	background-color: currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+	.status--checking .status__dot {
+		animation: start-pulse 1.2s ease-in-out infinite;
+	}
+}
+@keyframes start-pulse {
+	50% {
+		opacity: 0.35;
+		transform: scale(0.7);
+	}
+}
+
+/* Лист «Состояние Уголка». */
+.svc-list {
+	display: grid;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	border: var(--border-width) solid var(--border);
+	border-radius: var(--radius-card);
+	background-color: var(--surface);
+	overflow: hidden;
+}
+.svc {
+	display: grid;
+	grid-template-columns: auto 1fr auto;
+	align-items: center;
+	gap: var(--space-s);
+	min-block-size: var(--tap);
+	padding: var(--space-xs) var(--space-s);
+	/* Лист наследует center от экрана: без этого название и подпись «плавают» относительно
+	   оси из-за разной длины статуса. Левый край названий — один во всех строках. */
+	text-align: start;
+}
+.svc + .svc {
+	border-block-start: var(--border-width) solid var(--border);
+}
+.svc__name {
+	display: grid;
+	min-inline-size: 0;
+	justify-items: start;
+	text-align: start;
+	overflow-wrap: anywhere;
+}
+.svc__name small {
+	color: var(--muted);
+	font-size: var(--step--2);
+}
+.svc__val {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-3xs);
+	font-variant-numeric: tabular-nums;
+	font-size: var(--step--1);
+	justify-self: end;
+	text-align: end;
+}
+.svc--good .svc__val {
+	color: var(--good);
+}
+.svc--warn .svc__val {
+	color: var(--warn-ink);
+}
+.svc--bad .svc__val {
+	color: var(--bad);
+}
+.svc--idle .svc__val {
+	color: var(--muted);
+}
+.sheet-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-xs);
+}
+.sheet-links {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-3xs) var(--space-s);
+}
+.sheet-links button {
+	min-block-size: var(--tap);
+	padding: var(--space-3xs) var(--space-2xs);
+	border: 0;
+	background: none;
+	color: var(--accent-ink);
+	font: inherit;
+	text-decoration: underline;
+	text-underline-offset: 0.2em;
+	cursor: pointer;
+}
+.svc-msg {
+	margin: 0;
+	min-block-size: 1.25em;
+	font-size: var(--step--1);
+}
+.svc-msg--ok {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-3xs);
+	color: var(--good);
+}
+.svc-msg--bad {
+	margin: 0;
+	color: var(--bad);
+	font-size: var(--step--1);
+}
+
+/* ── Свет из угла ───────────────────────────────────────────────────────────────────────── */
+.auth-layout--light {
+	position: relative;
+	isolation: isolate;
+	/* Пылинки: по четыре точки в каждом из двух слоёв, цвет — один токен. */
+	--start-mote: light-dark(oklch(0.62 0.13 62 / 0.5), oklch(0.93 0.07 82 / 0.6));
+}
+.auth-layout--light::before,
+.auth-layout--light::after,
+.start-dust::before {
+	content: "";
+	position: fixed;
+	inset: 0 0 auto 0;
+	block-size: min(100lvh, 56rem);
+	z-index: var(--z-under);
+	pointer-events: none;
+	display: var(--start-light-display, block);
+	transform-origin: 0 0;
+}
+/* Форма луча — в переменных: тёмная тема (концепт A) как была. Светлая — тихая тёплая
+   кромка без персикового клина из угла (NAY-81): одно мягкое пятно малой цветности. */
+:root {
+	--start-beam:
+		radial-gradient(70% 38% at 0 0, var(--glow-halo), color-mix(in oklch, var(--glow-halo) 45%, transparent) 38%, transparent),
+		conic-gradient(
+			from 97deg at 0 0,
+			transparent 0deg,
+			color-mix(in oklch, var(--glow-beam) 8%, transparent) 9deg,
+			color-mix(in oklch, var(--glow-beam) 35%, transparent) 20deg,
+			color-mix(in oklch, var(--glow-beam) 75%, transparent) 31deg,
+			var(--glow-beam) 38deg,
+			color-mix(in oklch, var(--glow-beam) 75%, transparent) 45deg,
+			color-mix(in oklch, var(--glow-beam) 35%, transparent) 56deg,
+			color-mix(in oklch, var(--glow-beam) 8%, transparent) 67deg,
+			transparent 76deg
+		);
+	--start-beam-mask: radial-gradient(130% 100% at 0 0, oklch(0 0 0) 0%, oklch(0 0 0 / 0.6) 35%, transparent 78%);
+	--start-beam-light: radial-gradient(70% 55% at 0 0, oklch(0.94 0.03 85 / 0.45), transparent 68%);
+	--start-beam-mask-light: radial-gradient(90% 70% at 0 0, oklch(0 0 0 / 0.35), transparent 72%);
+}
+/* Светлая тема: свой луч и БЕЗ пылинок — на светлом фоне они читались пятнами, как на старой
+   газете (пользователь, 2026-10-25). Тёмная тема пылинки сохраняет. Дважды, потому что
+   «светлая» бывает явной (data-theme) и системной (без атрибута). */
+html[data-theme="light"] {
+	--start-beam: var(--start-beam-light);
+	--start-beam-mask: var(--start-beam-mask-light);
+	--start-dust: none;
+}
+@media (prefers-color-scheme: light) {
+	html:not([data-theme]) {
+		--start-beam: var(--start-beam-light);
+		--start-beam-mask: var(--start-beam-mask-light);
+		--start-dust: none;
+	}
+}
+.auth-layout--light::before {
+	background: var(--start-beam);
+	mask-image: var(--start-beam-mask);
+}
+.auth-layout--light::after {
+	background:
+		radial-gradient(circle at 11% 9%, var(--start-mote) 0 1.5px, transparent 2.5px),
+		radial-gradient(circle at 27% 21%, var(--start-mote) 0 1px, transparent 2px),
+		radial-gradient(circle at 19% 34%, var(--start-mote) 0 1.5px, transparent 2.5px),
+		radial-gradient(circle at 43% 31%, var(--start-mote) 0 1px, transparent 2px);
+}
+.start-dust::before {
+	background:
+		radial-gradient(circle at 8% 24%, var(--start-mote) 0 1px, transparent 2px),
+		radial-gradient(circle at 34% 14%, var(--start-mote) 0 1.5px, transparent 2.5px),
+		radial-gradient(circle at 52% 44%, var(--start-mote) 0 1px, transparent 2px),
+		radial-gradient(circle at 31% 46%, var(--start-mote) 0 1.5px, transparent 2.5px);
+}
+/* Пылинки гасятся отдельно от света: --start-dust (слабое устройство, reduced motion). */
+.auth-layout--light::after,
+.start-dust::before {
+	display: var(--start-dust, var(--start-light-display, block));
+}
+@media (prefers-reduced-motion: no-preference) {
+	.auth-layout--light::before {
+		animation: start-light-breathe 28s ease-in-out infinite alternate;
+		animation-play-state: var(--start-light-play, running);
+	}
+	.auth-layout--light::after {
+		animation:
+			start-dust-twinkle 9s ease-in-out infinite,
+			start-dust-drift 38s ease-in-out infinite alternate;
+		animation-play-state: var(--start-light-play, running);
+	}
+	.start-dust::before {
+		animation:
+			start-dust-twinkle 13s ease-in-out -4s infinite,
+			start-dust-drift 52s ease-in-out -20s infinite alternate-reverse;
+		animation-play-state: var(--start-light-play, running);
+	}
+}
+/* Слабое устройство: свет остаётся картинкой, пылинок нет. */
+.auth-layout--still {
+	--start-dust: none;
+}
+.auth-layout--still::before {
+	animation: none;
+}
+/* Reduced motion: тоже картинка; неподвижные пылинки были бы как пятна. */
+@media (prefers-reduced-motion: reduce) {
+	.auth-layout--light {
+		--start-dust: none;
+	}
+}
+html[data-light-paused] {
+	--start-light-play: paused;
+}
+html[data-start-light="off"] {
+	--start-light-display: none;
+}
+/* Одна анимация на слой: вторая (появление света, opacity) уводила обе на главный поток —
+   60 пересчётов стилей в секунду и ×4 CPU; замерено scripts/start-light-bench.mjs. */
+@keyframes start-light-breathe {
+	from {
+		transform: rotate(-2deg) scale(1);
+		opacity: 1;
+	}
+	to {
+		transform: rotate(2.5deg) scale(1.04);
+		opacity: 0.82;
+	}
+}
+@keyframes start-dust-twinkle {
+	0%,
+	100% {
+		opacity: 0.1;
+	}
+	22% {
+		opacity: 1;
+	}
+	40% {
+		opacity: 0.35;
+	}
+	63% {
+		opacity: 0.9;
+	}
+	80% {
+		opacity: 0.2;
+	}
+}
+@keyframes start-dust-drift {
+	from {
+		transform: translate3d(-1.2rem, 0.6rem, 0);
+	}
+	to {
+		transform: translate3d(1.4rem, -0.8rem, 0);
+	}
+}
