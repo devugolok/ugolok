@@ -10,7 +10,7 @@
 name: ugolok
 services:
   relay:
-    image: ghcr.io/devugolok/ugolok-relay:1.0.0
+    image: ghcr.io/devugolok/ugolok-relay:1.0.1
     env_file:
       - ./push-bridge-plugin.env
     volumes:

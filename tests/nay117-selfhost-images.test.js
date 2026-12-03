@@ -21,7 +21,7 @@ function service(text, name) {
 
 test("пин образов — точные теги GHCR и ревизия strfry", () => {
 	assert.equal(pin.registry, "ghcr.io/devugolok");
-	assert.equal(pin.relay.image, "ghcr.io/devugolok/ugolok-relay:1.0.0");
+	assert.equal(pin.relay.image, "ghcr.io/devugolok/ugolok-relay:1.0.1");
 	assert.equal(pin.blossom.image, "ghcr.io/devugolok/ugolok-blossom:1.2.1");
 	assert.equal(pin.blossom.privateImage, "git.ugolok.tech/naysy/ugolok-blossom:1.2.1");
 	assert.match(pin.relay.strfryRev, /^[0-9a-f]{40}$/);
@@ -66,6 +66,7 @@ test("сборка образа фиксирует ревизию и не идё
 	const syntax = spawnSync("bash", ["-n", "scripts/publish-selfhost-images.sh"], { encoding: "utf8" });
 	assert.equal(syntax.status, 0, syntax.stderr);
 	assert.match(dockerfile, /ARG STRFRY_REV=/);
+	assert.match(dockerfile, /\bnodejs\b/);
 	assert.match(dockerfile, /org\.opencontainers\.image\.revision="\$\{STRFRY_REV\}"/);
 	assert.match(publish, /--platform linux\/amd64/);
 	assert.match(publish, /--provenance=false/);
