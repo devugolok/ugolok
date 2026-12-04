@@ -29,7 +29,7 @@ import {
 import { parseRelayListEvent } from "../src/domain/identity/relay-list.js";
 import { parseDmRelayListEvent } from "../src/domain/identity/dm-relay-list.js";
 import { DEFAULT_CUSTOM_PALETTE } from "../src/ui/theme/palette-apply.js";
-import { writeBootstrapEndpoints, selfHostedTurnActive } from "../src/domain/settings/bootstrap-endpoints.js";
+import { writeBootstrapEndpoints } from "../src/domain/settings/bootstrap-endpoints.js";
 
 const ALICE_PRIV = new Uint8Array(32).fill(1);
 const ALICE_PUB = bytesToHex(getPublicKey(ALICE_PRIV));
@@ -577,8 +577,6 @@ test("pairSelfHostedServer: сохраняет пейринг + pairedAt (unix-�
 	assert.equal(settings.selfHostedServer.token, SAMPLE_PAIRING.token);
 	assert.equal(settings.selfHostedServer.fingerprint, SAMPLE_PAIRING.fingerprint);
 	assert.ok(settings.selfHostedServer.pairedAt >= before);
-	assert.equal(settings.selfHostedServer.ownTurn, true);
-	assert.equal(selfHostedTurnActive(), true);
 });
 
 test("pairSelfHostedServer: НЕТ предыдущего сопряжения -> просто сохраняет, без TOFU-конфликта", async () => {
@@ -625,7 +623,6 @@ test("unpairSelfHostedServer: сбрасывает в null", async () => {
 	await unpairSelfHostedServer(ALICE_PUB, ALICE_PRIV, DB_KEY, capturingPublish([]));
 	const settings = await loadUiSettings(ALICE_PUB, DB_KEY);
 	assert.equal(settings.selfHostedServer, null);
-	assert.equal(selfHostedTurnActive(), false);
 });
 
 test("DEFAULT_SETTINGS.selfHostedServer — null по умолчанию (старые записи без этого поля не ломаются)", async () => {

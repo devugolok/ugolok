@@ -1,42 +1,33 @@
-# Self-hosted бандл: relay + Blossom + TURN + Caddy + свой push-мост.
-# relay и Blossom — готовые публичные образы. На VPS их не собирают и в
-# приватный реестр не логинятся. Боевой остров этот файл не использует.
-# Теги — в selfhost-images.json. Плагин push читает env, который пишет setup-push.sh.
+# Этап 63, И2 — self-hosted бандл: relay (strfry) + Blossom + TURN (coturn) +
+# reverse-proxy (Caddy). Контексты сборки relay/blossom — СОСЕДНИЕ директории
+# ./relay-src, ./blossom-src, которые клонирует bootstrap-скрипт (И4, ещё не
+# реализован); ИМЕНА путей УЖЕ зафиксированы здесь как контракт для И4, чтобы
+# не рассинхронизировать позже. Для локальной разработки/теста этой итерации
+# они временно создаются вручную (копия/симлинк на server/*/​*-src) — см.
+# CONTRACTS.md "Этап 63, И2", раздел "живая проверка".
 #
-# ./rendered/* не в git: агент рендерит шаблоны туда перед compose up.
-# coturn в сети хоста: публикация диапазона 49152-65535/udp вешает Docker
-# на маленьком VPS. Порты 3478 и релейный UDP слушаются прямо на хосте.
-# blossom-perms отдаёт том файлов uid 1000 — под этим uid процесс в образе Blossom.
-name: ugolok
+# ./rendered/* — НЕ версионируется (gitignore): агент (orchestrator.Render)
+# рендерит *.tmpl из этой директории в ./rendered/ ПЕРЕД docker compose up,
+# подставляя домены/секреты/IP. relay.Dockerfile — СОБСТВЕННЫЙ (не upstream
+# strfry-src/Dockerfile — тот падает на линковке uWebSockets на Alpine/musl,
+# см. CONTRACTS.md "Этап 63, И2", "живая проверка").
 services:
   relay:
-    image: ghcr.io/devugolok/ugolok-relay:1.0.1
-    env_file:
-      - ./push-bridge-plugin.env
+    build:
+      context: ./relay-src
+      dockerfile: ../relay.Dockerfile
     volumes:
       - ./rendered/strfry.conf:/app/strfry.conf:ro
       - relay-data:/app/strfry-db
-      - ./policy:/app/policy:ro
-      - ./policy-conf:/app/policy-conf:ro
     ports:
       - "127.0.0.1:7777:7777"
     restart: unless-stopped
 
-  blossom-perms:
-    image: alpine:3.20
-    user: "0:0"
-    entrypoint: ["chown", "-R", "1000:1000", "/data"]
-    volumes:
-      - blossom-data:/data
-    restart: "no"
-
   blossom:
-    # Публичная копия тега 1.2.1. Остров остаётся на приватном реестре.
-    # Обновление — смена этой строки, не latest.
-    image: ghcr.io/devugolok/ugolok-blossom:1.2.1
-    depends_on:
-      blossom-perms:
-        condition: service_completed_successfully
+    # Готовый образ форка (репозиторий ugolok-blossom), тот же тег, что у
+    # боевого острова (deploy/island/docker-compose.yml). Тег пинится точно:
+    # обновление — осознанная смена этой строки, не latest.
+    image: git.ugolok.tech/naysy/ugolok-blossom:1.2.1
     # blossom.env создаёт агент (права 600) до compose up. Сейчас пуст —
     # сюда лягут ключи S3 (ТЗ-02), чтобы секреты не попадали в compose.
     env_file:
@@ -52,26 +43,24 @@ services:
     restart: unless-stopped
 
   coturn:
-    image: coturn/coturn:4.6.3
-    # Сеть хоста, не проброс UDP 49152–65535: публикация этого диапазона
-    # вешает Docker, а без него медиа звонка не уходит. Клиенту отдаём turn:3478.
-    network_mode: host
-    # Числовой uid nobody. Конфиг и сертификаты агент отдаёт этому uid (режим 0400).
-    user: "65534:65534"
+    image: coturn/coturn:latest
     volumes:
       - ./rendered/coturn.conf:/etc/coturn/turnserver.conf:ro
       - ./rendered/turn-certs:/etc/coturn/certs:ro
     command: ["-c", "/etc/coturn/turnserver.conf"]
+    ports:
+      - "3478:3478"
+      - "3478:3478/udp"
+      - "5349:5349"
+      - "5349:5349/udp"
+      - "49152-65535:49152-65535/udp"
     restart: unless-stopped
 
   caddy:
     image: caddy:latest
     environment:
-      - AGENT_DOMAIN=${AGENT_DOMAIN:?AGENT_DOMAIN обязателен}
       - RELAY_DOMAIN=${RELAY_DOMAIN:?RELAY_DOMAIN обязателен}
       - BLOSSOM_DOMAIN=${BLOSSOM_DOMAIN:?BLOSSOM_DOMAIN обязателен}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -83,65 +72,10 @@ services:
     depends_on:
       - relay
       - blossom
-      - ntfy
-      - push-bridge-server
     restart: unless-stopped
-
-  # Именованные тома создаются root. ntfy и мост пишут базу от uid 1000.
-  push-perms:
-    image: alpine:3.20
-    user: "0:0"
-    entrypoint: ["sh", "-c", "chown -R 1000:1000 /push /ntfy"]
-    volumes:
-      - push-data:/push
-      - ntfy-data:/ntfy
-    restart: "no"
-
-  ntfy:
-    image: binwiederhier/ntfy:v2.28.0
-    command: ["serve"]
-    depends_on:
-      push-perms:
-        condition: service_completed_successfully
-    volumes:
-      - ./ntfy.yml:/etc/ntfy/server.yml:ro
-      - ntfy-data:/var/lib/ntfy
-    ports:
-      - "127.0.0.1:2586:80"
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "ntfy", "user", "list"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-
-  push-bridge-server:
-    build:
-      context: ..
-      dockerfile: push-bridge-server.Dockerfile
-    image: ugolok-push-bridge-server:local
-    depends_on:
-      push-perms:
-        condition: service_completed_successfully
-      ntfy:
-        condition: service_started
-    env_file:
-      - ./push-bridge.env
-    volumes:
-      - push-data:/app/data
-    ports:
-      - "127.0.0.1:8091:8091"
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8091/health"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
 
 volumes:
   relay-data:
   blossom-data:
   caddy-data:
   caddy-config:
-  ntfy-data:
-  push-data:

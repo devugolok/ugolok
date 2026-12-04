@@ -1251,14 +1251,7 @@
 			"instructionsAfterCode": "no seu VPS, abra o endereço do servidor em uma nova aba do navegador e aceite o aviso de certificado (autoassinado — isso é esperado para seu próprio servidor), depois cole o código de pareamento abaixo.",
 			"pairingCodeLabel": "Código de pareamento",
 			"pairingCodePlaceholder": "Cole o código de pareamento do install.sh",
-			"connectButton": "Conectar",
-			"endpointsApplied": "O relay {{relay}} ficou em leitura e escrita. Arquivos e anexos novos vão para {{blossom}}, não para o servidor anterior.",
-			"endpointsMissing": "O servidor não informou os endereços de relay e Blossom. Pegue-os na saída do install.sh. O relay entra na lista de servidores Relay (leitura e escrita). O Blossom entra na lista de servidores Blossom e precisa ficar ativo. Senão, arquivos novos continuam no servidor anterior.",
-			"endpointsManualIntro": "Não deu para ativar estes endereços sozinhos. Cole-os à mão, senão arquivos novos continuam no servidor anterior.",
-			"relayWhere": "Relay (ler e escrever mensagens): {{url}}. Lista de servidores Relay, as duas caixas — leitura e escrita.",
-			"blossomWhere": "Blossom (arquivos e anexos): {{url}}. Lista de servidores Blossom e depois «Tornar ativo».",
-			"relayMissing": "O servidor não informou o endereço do relay. Pegue wss://… na saída do install.sh e acrescente na lista de servidores Relay (leitura e escrita).",
-			"blossomMissing": "O servidor não informou o endereço do Blossom. Pegue https://… na saída do install.sh, acrescente na lista de servidores Blossom e torne-o ativo."
+			"connectButton": "Conectar"
 		},
 		"blossomServersTitle": "Servidores Blossom (arquivos/anexos)",
 		"copiedStatus": "Copiado",
@@ -1526,7 +1519,6 @@
 		"topicsAria": "Tópicos de ajuda",
 		"topics": {
 			"oProekte": "Sobre o projeto",
-			"svojServer": "Seu próprio servidor",
 			"kontaktyIKanaly": "Contatos e canais",
 			"privatnost": "Privacidade",
 			"stek": "Tecnologia",

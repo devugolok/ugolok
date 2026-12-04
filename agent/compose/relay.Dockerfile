@@ -25,20 +25,13 @@ RUN --mount=type=cache,target=/build/.cache \
     make -j4
 
 FROM alpine:3.18.3
-# Ревизию strfry передаёт scripts/publish-selfhost-images.sh. Исходники уже
-# лежат в контексте сборки; метка только фиксирует, из чего собран образ.
-ARG STRFRY_REV=unspecified
-LABEL org.opencontainers.image.revision="${STRFRY_REV}" \
-      org.opencontainers.image.source="https://github.com/hoytech/strfry" \
-      org.opencontainers.image.title="ugolok-relay"
 # su-exec — сбросить root до strfry ПОСЛЕ chown volume (см. entrypoint ниже).
 # Именованный docker-том (relay-data:/app/strfry-db) создаётся Docker'ом с
 # правами root:root ДО первого запуска — непривилегированный strfry не может
 # открыть LMDB там без chown в рантайме (найдено живой проверкой, не
 # гипотезой: "mdb_env_open: Permission denied" при первом docker compose up).
-# nodejs — плагин записи (whitelist-plugin.mjs) пересылает события в push-мост.
 RUN apk --no-cache add \
-    lmdb flatbuffers libsecp256k1 libb2 zstd libressl su-exec nodejs \
+    lmdb flatbuffers libsecp256k1 libb2 zstd libressl su-exec \
   && rm -rf /var/cache/apk/*
 RUN adduser -D -h /app -s /bin/sh strfry && \
     chown -R strfry:strfry /app

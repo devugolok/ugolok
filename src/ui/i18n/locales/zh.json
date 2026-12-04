@@ -1251,14 +1251,7 @@
 			"instructionsAfterCode": "，在浏览器新标签页中打开服务器地址并接受证书警告（自签名证书——对于您自己的服务器这是正常现象），然后在下方粘贴配对码。",
 			"pairingCodeLabel": "配对码",
 			"pairingCodePlaceholder": "粘贴来自 install.sh 的配对码",
-			"connectButton": "连接",
-			"endpointsApplied": "中继 {{relay}} 已开启读取和写入。新的文件和附件会发到 {{blossom}}，不再发到原来的服务器。",
-			"endpointsMissing": "服务器没有给出中继和 Blossom 地址。请从 install.sh 的输出里取。中继填进中继服务器列表（读取和写入）。Blossom 填进 Blossom 服务器列表并设为当前使用。否则新文件仍会发到原来的服务器。",
-			"endpointsManualIntro": "这些地址没能自动启用。请手动粘贴，否则新文件仍会发到原来的服务器。",
-			"relayWhere": "中继（读取和写入消息）：{{url}}。中继服务器列表，读取和写入都要勾上。",
-			"blossomWhere": "Blossom（文件和附件）：{{url}}。Blossom 服务器列表，然后点「设为当前」。",
-			"relayMissing": "服务器没有给出中继地址。请从 install.sh 的输出复制 wss://…，加到中继服务器列表（读取和写入）。",
-			"blossomMissing": "服务器没有给出 Blossom 地址。请从 install.sh 的输出复制 https://…，加到 Blossom 服务器列表并设为当前使用。"
+			"connectButton": "连接"
 		},
 		"blossomServersTitle": "Blossom 服务器（文件/附件）",
 		"copiedStatus": "已复制",
@@ -1526,7 +1519,6 @@
 		"topicsAria": "帮助主题",
 		"topics": {
 			"oProekte": "关于项目",
-			"svojServer": "您自己的服务器",
 			"kontaktyIKanaly": "联系人与频道",
 			"privatnost": "隐私",
 			"stek": "技术",

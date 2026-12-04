@@ -7,7 +7,7 @@
 //
 // Каждая проба: WebSocket/HTTP/ICE (endpoint-health.js), гистерезис провалов
 // (service-health-state.js), без пробы поверх живой передачи. Смена статуса — запись журнала.
-import { readBootstrapEndpoints, resolveCallIceServers, hasTurnAuthKey, onTurnAuthKeyChange, effectiveTurnCredentialsUrl, readCustomServer, selfHostedTurnActive } from "../../domain/settings/bootstrap-endpoints.js";
+import { readBootstrapEndpoints, resolveCallIceServers, hasTurnAuthKey, onTurnAuthKeyChange, effectiveTurnCredentialsUrl, readCustomServer } from "../../domain/settings/bootstrap-endpoints.js";
 import { loadRuntimeConfig } from "../../domain/settings/runtime-config.js";
 import { probeRelay, probeBlossom, probeIce, RELAY_PROBE_TIMEOUT_MS, ICE_PROBE_TIMEOUT_MS } from "../../core/transport/endpoint-health.js";
 import { transportUrlFor } from "../../core/transport/endpoint-candidates.js";
@@ -64,8 +64,7 @@ function startAll() {
 			}
 			// Учётки TURN выдаются по подписи ключом сеанса, а он появляется только в конце
 			// connect(). До ключа это не «недоступен», а «проверка…»; пришёл ключ — проверяем сразу.
-			// Свой TURN ходит с токеном пейринга, ключ сеанса ему не нужен.
-			if (!selfHostedTurnActive() && effectiveTurnCredentialsUrl() && !hasTurnAuthKey()) {
+			if (effectiveTurnCredentialsUrl() && !hasTurnAuthKey()) {
 				return { pending: true };
 			}
 			const resolved = await resolveCallIceServers();

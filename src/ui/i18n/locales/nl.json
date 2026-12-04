@@ -1251,14 +1251,7 @@
 			"instructionsAfterCode": "uit op je VPS, open het serveradres in een nieuw browsertabblad en accepteer de certificaatwaarschuwing (zelfondertekend — dit is normaal voor je eigen server), plak daarna hieronder de koppelcode.",
 			"pairingCodeLabel": "Koppelcode",
 			"pairingCodePlaceholder": "Plak de koppelcode uit install.sh",
-			"connectButton": "Verbinden",
-			"endpointsApplied": "Relay {{relay}} staat aan voor lezen en schrijven. Nieuwe bestanden en bijlagen gaan naar {{blossom}}, niet naar de vorige server.",
-			"endpointsMissing": "De server gaf geen relay- en Blossom-adressen. Neem ze uit de uitvoer van install.sh. Relay hoort in de lijst Relay-servers (lezen en schrijven). Blossom hoort in de lijst Blossom-servers en moet actief worden. Anders gaan nieuwe bestanden nog naar de vorige server.",
-			"endpointsManualIntro": "Deze adressen konden niet vanzelf aan. Plak ze met de hand, anders gaan nieuwe bestanden nog naar de vorige server.",
-			"relayWhere": "Relay (berichten lezen en schrijven): {{url}}. Lijst Relay-servers, beide vakjes — lezen en schrijven.",
-			"blossomWhere": "Blossom (bestanden en bijlagen): {{url}}. Lijst Blossom-servers, daarna «Actief maken».",
-			"relayMissing": "De server gaf geen relay-adres. Neem wss://… uit de uitvoer van install.sh en zet het in de lijst Relay-servers (lezen en schrijven).",
-			"blossomMissing": "De server gaf geen Blossom-adres. Neem https://… uit de uitvoer van install.sh, zet het in de lijst Blossom-servers en maak het actief."
+			"connectButton": "Verbinden"
 		},
 		"blossomServersTitle": "Blossom-servers (bestanden/bijlagen)",
 		"copiedStatus": "Gekopieerd",
@@ -1526,7 +1519,6 @@
 		"topicsAria": "Hulponderwerpen",
 		"topics": {
 			"oProekte": "Over het project",
-			"svojServer": "Eigen server",
 			"kontaktyIKanaly": "Contacten en kanalen",
 			"privatnost": "Privacy",
 			"stek": "Technologie",

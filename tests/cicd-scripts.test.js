@@ -435,8 +435,8 @@ test("deploy/island — боевой стек ugolok.tech без секрета 
 	assert.ok(existsSync(join(ROOT, "deploy/island/relay.Dockerfile")));
 });
 
-test("ТЗ-01: остров и тестовый остров берут один и тот же пинованный образ Blossom", () => {
-	const files = ["deploy/island/docker-compose.yml", "deploy/island-test/docker-compose.yml"];
+test("ТЗ-01: остров, тестовый остров и self-host берут один и тот же пинованный образ Blossom", () => {
+	const files = ["deploy/island/docker-compose.yml", "deploy/island-test/docker-compose.yml", "agent/compose/docker-compose.yml"];
 	const tags = files.map((f) => {
 		const text = read(join(ROOT, f));
 		// до следующего сервиса верхнего уровня (на island-test за blossom идут ntfy/мост профиля push)
@@ -449,11 +449,7 @@ test("ТЗ-01: остров и тестовый остров берут один
 		return m[1];
 	});
 	assert.equal(new Set(tags).size, 1, "разные теги образа: " + tags.join(", "));
-	const selfhost = read(join(ROOT, "agent/compose/docker-compose.yml"));
-	assert.match(selfhost, /env_file:\s*\n\s+- \.\/blossom\.env/);
-	const version = tags[0].split(":").pop();
-	assert.match(selfhost, new RegExp(`image:\\s+ghcr\\.io/devugolok/ugolok-blossom:${version.replace(/\./g, "\\.")}\\s*$`, "m"));
-	assert.equal(selfhost.includes("git.ugolok.tech/naysy/ugolok-blossom"), false);
+	assert.match(read(join(ROOT, "agent/compose/docker-compose.yml")), /env_file:\s*\n\s+- \.\/blossom\.env/);
 });
 
 function blossomService(text) {

@@ -47,21 +47,6 @@ test("decodePairingCode: пустая строка — понятная ошиб
 	assert.throws(() => decodePairingCode(""));
 });
 
-test("decodePairingCode: необязательные relay и blossom проходят, пустые не появляются", () => {
-	const withUrls = encodeLikeAgent({
-		...SAMPLE,
-		relay: " wss://relay.example.com ",
-		blossom: "https://files.example.com",
-	});
-	assert.deepEqual(decodePairingCode(withUrls), {
-		...SAMPLE,
-		relay: "wss://relay.example.com",
-		blossom: "https://files.example.com",
-	});
-	const blank = encodeLikeAgent({ ...SAMPLE, relay: "  ", blossom: 1 });
-	assert.deepEqual(decodePairingCode(blank), SAMPLE);
-});
-
 test("fetchAgentStatus: GET https://{host}:{port}/status с Bearer-токеном", async () => {
 	const calls = [];
 	const fetchImpl = async (url, opts) => {

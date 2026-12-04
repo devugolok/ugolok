@@ -1251,14 +1251,7 @@
 			"instructionsAfterCode": "sul tuo VPS, apri l'indirizzo del server in una nuova scheda del browser e accetta l'avviso del certificato (autofirmato — è normale per il tuo server), quindi incolla il codice di associazione qui sotto.",
 			"pairingCodeLabel": "Codice di associazione",
 			"pairingCodePlaceholder": "Incolla il codice di associazione da install.sh",
-			"connectButton": "Connetti",
-			"endpointsApplied": "Il relay {{relay}} è attivo in lettura e scrittura. I nuovi file e allegati andranno su {{blossom}}, non sul server precedente.",
-			"endpointsMissing": "Il server non ha indicato gli indirizzi di relay e Blossom. Prendili dall'output di install.sh. Il relay va nell'elenco dei server Relay (lettura e scrittura). Blossom va nell'elenco dei server Blossom e va reso attivo. Altrimenti i nuovi file restano sul server precedente.",
-			"endpointsManualIntro": "Questi indirizzi non si sono attivati da soli. Incollali a mano, altrimenti i nuovi file restano sul server precedente.",
-			"relayWhere": "Relay (leggere e scrivere i messaggi): {{url}}. Elenco dei server Relay, entrambe le caselle — lettura e scrittura.",
-			"blossomWhere": "Blossom (file e allegati): {{url}}. Elenco dei server Blossom, poi «Rendi attivo».",
-			"relayMissing": "Il server non ha indicato l'indirizzo del relay. Prendi wss://… dall'output di install.sh e aggiungilo all'elenco dei server Relay (lettura e scrittura).",
-			"blossomMissing": "Il server non ha indicato l'indirizzo Blossom. Prendi https://… dall'output di install.sh, aggiungilo all'elenco dei server Blossom e rendilo attivo."
+			"connectButton": "Connetti"
 		},
 		"blossomServersTitle": "Server Blossom (file/allegati)",
 		"copiedStatus": "Copiato",
@@ -1526,7 +1519,6 @@
 		"topicsAria": "Argomenti della guida",
 		"topics": {
 			"oProekte": "Informazioni sul progetto",
-			"svojServer": "Il tuo server",
 			"kontaktyIKanaly": "Contatti e canali",
 			"privatnost": "Privacy",
 			"stek": "Tecnologie",

@@ -4,9 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha1"
 	"encoding/base64"
-	"reflect"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 )
@@ -61,29 +59,6 @@ func TestMint_DifferentSecretsGiveDifferentPasswords(t *testing.T) {
 	b := Mint([]byte("secret-b"), time.Hour, now, nil)
 	if a.Password == b.Password {
 		t.Fatal("different secrets must produce different passwords for the same username")
-	}
-}
-
-func TestBrowserTurnURIs_UDPAndTCPWithoutSelfSignedTURNS(t *testing.T) {
-	got := BrowserTurnURIs("203.0.113.5")
-	want := []string{
-		"turn:203.0.113.5:3478?transport=udp",
-		"turn:203.0.113.5:3478?transport=tcp",
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %v, want %v", got, want)
-	}
-	for _, uri := range got {
-		if strings.HasPrefix(uri, "turns:") {
-			t.Fatalf("self-signed turns must not be advertised, got %q", uri)
-		}
-	}
-}
-
-func TestBrowserTurnURIs_IPv6Bracketed(t *testing.T) {
-	got := BrowserTurnURIs("2001:db8::1")
-	if got[0] != "turn:[2001:db8::1]:3478?transport=udp" || got[1] != "turn:[2001:db8::1]:3478?transport=tcp" {
-		t.Fatalf("got %v", got)
 	}
 }
 

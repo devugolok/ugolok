@@ -9,7 +9,6 @@ import { notImplemented } from "./native-stub.js";
 import { exceedsMediaSizeLimit, getPlayableSourceUnderLimit } from "./media-native-fallback.js";
 import { APP_VERSION, BUILD_HASH } from "../config.js";
 import { loadRuntimeConfig, getRuntimeConfig } from "../domain/settings/runtime-config.js";
-import { readOwnPushBridge } from "../domain/push/selfhost-bridge.js";
 import { Browser } from "@capacitor/browser";
 import { App } from "@capacitor/app";
 import { SystemBars, SystemBarsStyle, registerPlugin } from "@capacitor/core";
@@ -148,8 +147,7 @@ const UgolokPush = registerPlugin("UgolokPush");
 const CallVault = registerPlugin("CallVault");
 
 function pushAvailable() {
-	if (typeof getRuntimeConfig().pushBridge === "string") return true;
-	return readOwnPushBridge() !== "";
+	return typeof getRuntimeConfig().pushBridge === "string";
 }
 
 async function pushEnable() {

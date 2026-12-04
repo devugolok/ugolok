@@ -24,7 +24,7 @@ Ugolok est construit sur **Nostr** — un protocole ouvert pour la messagerie d�
 
 - **Relay** (serveur de messages) — utilise **strfry**, une implémentation de relay Nostr mature et largement éprouvée.
 - **Blossom** — un protocole et un serveur distincts pour le stockage des fichiers, liés aux mêmes clés que le reste de Nostr.
-- Chacun de ces deux composants peut être hébergé par n'importe qui — voir le sujet « Votre propre serveur » dans cette aide.
+- Chacun de ces deux composants peut être hébergé par n'importe qui — voir la section sur le serveur personnel dans les paramètres du profil.
 
 ## Code source ouvert
 

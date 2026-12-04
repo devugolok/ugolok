@@ -12,13 +12,10 @@ import {
 	setActiveBlossomUrl,
 	pairSelfHostedServer,
 	unpairSelfHostedServer,
-	selfHostedApplyNotice,
 	SelfHostedFingerprintMismatchError,
 } from "../../domain/settings/ui-settings.js";
 import { publish, reconnectWithNewSettings } from "../signals/transport.js";
 import { decodePairingCode, fetchAgentStatus } from "../../domain/selfhost/pairing.js";
-import { instancePushUrl } from "../../domain/push/selfhost-bridge.js";
-import { rebindPushToActiveBridge } from "../../domain/push/registration.js";
 import { requestNotificationPermission, NOTIFICATION_LEVELS } from "../../domain/notifications/notifier.js";
 import { contacts, refreshContacts } from "../signals/contacts.js";
 import { listOwnedChannels, listSubscribedChannels } from "../../domain/content/channel.js";
@@ -366,7 +363,6 @@ function SelfHostedSection({ ownerPubkey, privKey, dbKey }) {
 	const [error, setError] = useState("");
 	const [code, setCode] = useState("");
 	const [status, setStatus] = useState(null);
-	const [endpointNotice, setEndpointNotice] = useState(null);
 
 	async function refresh() {
 		setSettings(await loadUiSettings(ownerPubkey, dbKey));
@@ -378,37 +374,14 @@ function SelfHostedSection({ ownerPubkey, privKey, dbKey }) {
 
 	async function attemptPair(force) {
 		setError("");
-		setEndpointNotice(null);
 		setBusy(true);
 		try {
 			const pairing = decodePairingCode(code.trim());
 			const agentStatus = await fetchAgentStatus(pairing);
-			const push = instancePushUrl(agentStatus, pairing);
-			const applied = await pairSelfHostedServer(
-				ownerPubkey,
-				privKey,
-				dbKey,
-				push ? { ...pairing, push } : pairing,
-				publish,
-				{ force, status: agentStatus },
-			);
-			setEndpointNotice(selfHostedApplyNotice(applied));
-			try {
-				await rebindPushToActiveBridge(ownerPubkey, privKey, dbKey);
-			} catch {
-				// сопряжение уже сохранено; следующий вход повторит регистрацию
-			}
+			await pairSelfHostedServer(ownerPubkey, privKey, dbKey, pairing, publish, { force });
 			setStatus(agentStatus);
 			setCode("");
 			await refresh();
-			if (applied.blossomChanged) resetQuotaForServerChange();
-			if (applied.relayChanged) {
-				try {
-					await reconnectWithNewSettings(ownerPubkey, privKey, dbKeySig.value);
-				} catch (err) {
-					setError(errorMessage(err));
-				}
-			}
 		} catch (err) {
 			if (err instanceof SelfHostedFingerprintMismatchError) {
 				const confirmed = window.confirm(t("profile.selfHosted.fingerprintMismatchConfirm"));
@@ -438,13 +411,7 @@ function SelfHostedSection({ ownerPubkey, privKey, dbKey }) {
 		setError("");
 		try {
 			await unpairSelfHostedServer(ownerPubkey, privKey, dbKey, publish);
-			try {
-				await rebindPushToActiveBridge(ownerPubkey, privKey, dbKey);
-			} catch {
-				// отсоединение уже сохранено; следующий вход вернёт официальный мост
-			}
 			setStatus(null);
-			setEndpointNotice(null);
 			await refresh();
 		} catch (err) {
 			setError(errorMessage(err));
@@ -488,25 +455,6 @@ function SelfHostedSection({ ownerPubkey, privKey, dbKey }) {
 						</strong>
 					</p>
 					<p style={{ color: "var(--muted)", fontSize: "0.85em" }}>{t("profile.selfHosted.fingerprintLabel", { fingerprint: paired.fingerprint })}</p>
-					{endpointNotice?.kind === "applied" && (
-						<p role="status">
-							{t("profile.selfHosted.endpointsApplied", { relay: endpointNotice.relay, blossom: endpointNotice.blossom })}
-						</p>
-					)}
-					{endpointNotice?.kind === "missing" && (
-						<p role="alert" style={{ color: "var(--bad)" }}>
-							{t("profile.selfHosted.endpointsMissing")}
-						</p>
-					)}
-					{endpointNotice?.kind === "manual" && (
-						<div role="alert" class="stack" style={{ "--gap": "var(--space-3xs)", color: "var(--bad)" }}>
-							{(endpointNotice.relay || endpointNotice.blossom) && <p>{t("profile.selfHosted.endpointsManualIntro")}</p>}
-							{endpointNotice.relay && <p>{t("profile.selfHosted.relayWhere", { url: endpointNotice.relay })}</p>}
-							{endpointNotice.blossom && <p>{t("profile.selfHosted.blossomWhere", { url: endpointNotice.blossom })}</p>}
-							{endpointNotice.missingRelay && <p>{t("profile.selfHosted.relayMissing")}</p>}
-							{endpointNotice.missingBlossom && <p>{t("profile.selfHosted.blossomMissing")}</p>}
-						</div>
-					)}
 					{status && (
 						<ul role="list">
 							{(status.services || []).map((s) => (

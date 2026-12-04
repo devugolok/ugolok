@@ -24,7 +24,7 @@ Ugolok basiert auf **Nostr** — einem offenen Protokoll für dezentrale Nachric
 
 - **Relay** (Nachrichtenserver) — verwendet wird **strfry**, eine ausgereifte und breit erprobte Nostr-Relay-Implementierung.
 - **Blossom** — ein separates Protokoll und Server für die Dateispeicherung, gebunden an dieselben Schlüssel wie der Rest von Nostr.
-- Beide Komponenten kann jeder selbst betreiben — siehe das Thema „Eigener Server“ in dieser Hilfe.
+- Beide Komponenten kann jeder selbst betreiben — siehe den Abschnitt zum eigenen Server in den Profileinstellungen.
 
 ## Offener Quellcode
 

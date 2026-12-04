@@ -1251,14 +1251,7 @@
 			"instructionsAfterCode": "na swoim VPS, otwórz adres serwera w nowej karcie przeglądarki i zaakceptuj ostrzeżenie o certyfikacie (samopodpisany — to normalne dla własnego serwera), a następnie wklej poniżej kod parowania.",
 			"pairingCodeLabel": "Kod parowania",
 			"pairingCodePlaceholder": "Wklej kod parowania z install.sh",
-			"connectButton": "Połącz",
-			"endpointsApplied": "Relay {{relay}} jest włączony do odczytu i zapisu. Nowe pliki i załączniki pójdą na {{blossom}}, nie na poprzedni serwer.",
-			"endpointsMissing": "Serwer nie podał adresów relay i Blossom. Weź je z wyjścia install.sh. Relay trafia na listę serwerów Relay (odczyt i zapis). Blossom trafia na listę serwerów Blossom i trzeba go ustawić jako aktywny. Inaczej nowe pliki nadal idą na poprzedni serwer.",
-			"endpointsManualIntro": "Tych adresów nie udało się włączyć samemu. Wklej je ręcznie, inaczej nowe pliki nadal pójdą na poprzedni serwer.",
-			"relayWhere": "Relay (odczyt i zapis wiadomości): {{url}}. Lista serwerów Relay, obie kratki — odczyt i zapis.",
-			"blossomWhere": "Blossom (pliki i załączniki): {{url}}. Lista serwerów Blossom, potem «Ustaw jako aktywny».",
-			"relayMissing": "Serwer nie podał adresu relay. Weź wss://… z wyjścia install.sh i dodaj do listy serwerów Relay (odczyt i zapis).",
-			"blossomMissing": "Serwer nie podał adresu Blossom. Weź https://… z wyjścia install.sh, dodaj do listy serwerów Blossom i ustaw jako aktywny."
+			"connectButton": "Połącz"
 		},
 		"blossomServersTitle": "Serwery Blossom (pliki/załączniki)",
 		"copiedStatus": "Skopiowano",
@@ -1526,7 +1519,6 @@
 		"topicsAria": "Tematy pomocy",
 		"topics": {
 			"oProekte": "O projekcie",
-			"svojServer": "Własny serwer",
 			"kontaktyIKanaly": "Kontakty i kanały",
 			"privatnost": "Prywatność",
 			"stek": "Technologia",

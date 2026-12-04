@@ -24,7 +24,7 @@ Ugolok, merkezi olmayan mesajlaşma için açık bir protokol olan **Nostr** üz
 
 - **Relay** (mesaj sunucusu) — olgun ve yaygın olarak test edilmiş bir Nostr relay uygulaması olan **strfry** kullanılır.
 - **Blossom** — dosya depolama için Nostr'un geri kalanıyla aynı anahtarlara bağlı, ayrı bir protokol ve sunucudur.
-- Her iki bileşeni de isteyen herkes kendi başına çalıştırabilir — bu yardımdaki «Kendi sunucunuz» konusuna bakın.
+- Her iki bileşeni de isteyen herkes kendi başına çalıştırabilir — profil ayarlarındaki kendi sunucunuz bölümüne bakın.
 
 ## Açık kaynak kod
 
