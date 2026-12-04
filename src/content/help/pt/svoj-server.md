@@ -8,7 +8,7 @@ Dois textos. O curto diz o que isto é. O longo diz como se instala o servidor n
 
 Podes usar o Ugolok pelos servidores oficiais ou pôr o teu. O sítio e a aplicação continuam iguais. Na tua máquina correm os serviços de mensagens, ficheiros, chamadas e notificações.
 
-O código de emparelhamento imprime-o o instalador do teu servidor. Cola-o numa versão que já tenha este «servidor próprio». Não abras a aplicação habitual em ugolok.tech para emparelhar enquanto este pacote não estiver num lançamento: o oficial ainda é 0.0.47 e não inclui este pacote. A interface fica a mesma. Nesta versão, depois do emparelhamento, mensagens, ficheiros, chamadas e notificações vão pelo teu servidor. A aplicação preenche sozinha os endereços do relay e dos ficheiros. Um emparelhamento feito com uma versão antiga não se muda sozinho: cola o código outra vez quando a aplicação e o servidor já forem esta versão.
+O código de emparelhamento imprime-o o instalador do teu servidor. Cola-o numa versão que já tenha este «servidor próprio». A aplicação habitual em ugolok.tech já serve para emparelhar: o lançamento oficial 0.0.48 inclui este pacote. A interface fica a mesma. Nesta versão, depois do emparelhamento, mensagens, ficheiros, chamadas e notificações vão pelo teu servidor. A aplicação preenche sozinha os endereços do relay e dos ficheiros. Um emparelhamento feito com uma versão antiga não se muda sozinho: cola o código outra vez quando a aplicação e o servidor já forem esta versão.
 
 Os ficheiros que envias depois do emparelhamento ficam no disco do teu servidor. O armazém oficial do Ugolok fica: o Ugolok oficial continua a usá-lo.
 
@@ -81,7 +81,7 @@ Se a firewall do VPS estiver ligada, abre para as chamadas `3478/tcp`, `3478/udp
 
 ### 3. Liga a aplicação
 
-Não abras a aplicação habitual em ugolok.tech enquanto este pacote não estiver num lançamento: ali ainda está a versão 0.0.47. Precisas de uma versão que já tenha este «servidor próprio». Não abras o endereço do teu servidor como sítio.
+Abre a aplicação habitual em ugolok.tech: o lançamento 0.0.48 já tem este «servidor próprio». Não abras o endereço do teu servidor como sítio.
 
 Definições → Rede → «O teu servidor». Cola o código de emparelhamento e liga.
 

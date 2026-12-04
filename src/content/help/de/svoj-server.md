@@ -8,7 +8,7 @@ Zwei Texte. Der kurze sagt, was das ist. Der lange sagt, wie du den Server in di
 
 Ugolok läuft über die offiziellen Server oder über deinen eigenen. Website und App bleiben gleich. Auf deiner Maschine laufen die Dienste für Nachrichten, Dateien, Anrufe und Benachrichtigungen.
 
-Den Pairing-Code druckt der Installer auf deinem Server. Du fügst ihn in einer Version ein, in der „Dein eigener Server“ schon da ist. Das gewöhnliche Programm auf ugolok.tech nimm dafür noch nicht: das offizielle Release ist noch 0.0.47, und dieses Paket ist darin nicht. Die Oberfläche bleibt dieselbe. In diesem Build gehen nach dem Koppeln Nachrichten, Dateien, Anrufe und Benachrichtigungen über deinen Server. Die App trägt die Adressen für Relay und Dateien selbst ein. Eine Kopplung aus einem älteren Build zieht nicht von allein um: den Code noch einmal einfügen, wenn App und Server dieser Build sind.
+Den Pairing-Code druckt der Installer auf deinem Server. Du fügst ihn in einer Version ein, in der „Dein eigener Server“ schon da ist. Das gewöhnliche Programm auf ugolok.tech passt dafür schon: das offizielle Release 0.0.48 enthält dieses Paket. Die Oberfläche bleibt dieselbe. In diesem Build gehen nach dem Koppeln Nachrichten, Dateien, Anrufe und Benachrichtigungen über deinen Server. Die App trägt die Adressen für Relay und Dateien selbst ein. Eine Kopplung aus einem älteren Build zieht nicht von allein um: den Code noch einmal einfügen, wenn App und Server dieser Build sind.
 
 Dateien, die du nach dem Koppeln hochlädst, liegen auf der Platte deines Servers. Der offizielle Speicher von Ugolok bleibt: das offizielle Ugolok benutzt ihn weiter.
 
@@ -81,7 +81,7 @@ Ist die Firewall des VPS an, für Anrufe `3478/tcp`, `3478/udp` und UDP `49152�
 
 ### 3. Die App verbinden
 
-Öffne nicht das gewöhnliche Programm auf ugolok.tech, solange dieses Paket nicht im Release ist: dort steht noch Version 0.0.47. Du brauchst eine Version, in der „Dein eigener Server“ schon da ist. Die Adresse deines Servers nicht als Website öffnen.
+Öffne das gewöhnliche Programm auf ugolok.tech: Release 0.0.48 hat „Dein eigener Server“ schon. Die Adresse deines Servers nicht als Website öffnen.
 
 Einstellungen → Netz → „Eigener Server“. Den Pairing-Code einfügen und verbinden.
 

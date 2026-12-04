@@ -8,7 +8,7 @@ Due testi. Quello breve dice che cos’è. Quello lungo dice come si installa il
 
 Si può usare Ugolok attraverso i server ufficiali, oppure mettere il proprio. Il sito e l’applicazione restano gli stessi. Sulla tua macchina girano i servizi di messaggi, file, chiamate e notifiche.
 
-Il codice di accoppiamento lo stampa l’installatore sul tuo server. Lo incolli in una versione che ha già questo «server tuo». Non aprire l’applicazione di sempre su ugolok.tech per accoppiarti finché questo pacchetto non è in un rilascio: quello ufficiale è ancora 0.0.47 e non lo contiene. L’interfaccia resta la stessa. In questa versione, dopo l’accoppiamento, messaggi, file, chiamate e notifiche passano dal tuo server. L’applicazione scrive da sola gli indirizzi del relay e dei file. Un accoppiamento fatto con una versione precedente non si sposta da solo: incolla di nuovo il codice quando applicazione e server sono già questa versione.
+Il codice di accoppiamento lo stampa l’installatore sul tuo server. Lo incolli in una versione che ha già questo «server tuo». L’applicazione di sempre su ugolok.tech va già bene per accoppiarti: il rilascio ufficiale 0.0.48 contiene questo pacchetto. L’interfaccia resta la stessa. In questa versione, dopo l’accoppiamento, messaggi, file, chiamate e notifiche passano dal tuo server. L’applicazione scrive da sola gli indirizzi del relay e dei file. Un accoppiamento fatto con una versione precedente non si sposta da solo: incolla di nuovo il codice quando applicazione e server sono già questa versione.
 
 I file che carichi dopo l’accoppiamento stanno sul disco del tuo server. L’archivio ufficiale di Ugolok resta: lo usa l’Ugolok ufficiale.
 
@@ -81,7 +81,7 @@ Se il firewall del VPS è acceso, per le chiamate apri `3478/tcp`, `3478/udp` e 
 
 ### 3. Collega l’applicazione
 
-Non aprire l’applicazione di sempre su ugolok.tech finché questo pacchetto non è in un rilascio: lì c’è ancora la 0.0.47. Serve una versione che abbia già questo «server tuo». Non aprire l’indirizzo del tuo server come sito.
+Apri l’applicazione di sempre su ugolok.tech: il rilascio 0.0.48 ha già questo «server tuo». Non aprire l’indirizzo del tuo server come sito.
 
 Impostazioni → Rete → «Il tuo server». Incolla il codice di accoppiamento e connetti.
 

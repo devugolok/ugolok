@@ -8,7 +8,7 @@ Two texts follow. The short one is for anyone who just wants to know what this i
 
 You can use Ugolok through the official servers, or you can run your own. The site and the app stay the same. Your machine runs the services that carry messages, files, calls, and notifications.
 
-The installer on your server prints a pairing code. Paste it in a build that already has this “Your own server”. Do not open the ordinary app at ugolok.tech for pairing until this package is in a release: the official release is still 0.0.47, and it does not include this package. The interface stays the same. In this build, after pairing, messages, files, calls, and notifications go through your server. The app fills in the relay and file addresses itself. A pairing made by an older build does not move over by itself: paste the code again when both the app and the server are this build.
+The installer on your server prints a pairing code. Paste it in a build that already has this “Your own server”. The ordinary app at ugolok.tech is ready for pairing: the official release 0.0.48 includes this package. The interface stays the same. In this build, after pairing, messages, files, calls, and notifications go through your server. The app fills in the relay and file addresses itself. A pairing made by an older build does not move over by itself: paste the code again when both the app and the server are this build.
 
 Files you upload after pairing sit on your server’s disk. Ugolok’s official file store stays in place: the official Ugolok still uses it.
 
@@ -81,7 +81,7 @@ If the VPS firewall is on, open `3478/tcp`, `3478/udp`, and UDP `49152–65535` 
 
 ### 3. Connect the app
 
-Do not open the ordinary app at ugolok.tech until this package is in a release: that site is still version 0.0.47. You need a build that already has “Your own server”. Do not open your server’s address as a website.
+Open the ordinary app at ugolok.tech: release 0.0.48 already includes “Your own server”. Do not open your server’s address as a website.
 
 Settings → Network → “Your own server”. Paste the pairing code and press Connect.
 

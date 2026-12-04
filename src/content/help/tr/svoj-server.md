@@ -8,7 +8,7 @@ Aşağıda iki metin var. Kısa olan, bunun ne olduğunu merak eden içindir. Ad
 
 Ugolok resmi sunucular üzerinden kullanılabilir ya da kendinizinkini kurabilirsiniz. Site ve uygulama aynı kalır. Makinenizde iletilerin, dosyaların, aramaların ve bildirimlerin geçtiği hizmetler çalışır.
 
-Eşleştirme kodunu sunucunuzdaki kurucu basar. Bu «kendi sunucun» zaten olan bir sürüme yapıştırırsınız. Paket bir sürüme girene kadar ugolok.tech’teki her zamanki uygulamayı bunun için açmayın: resmi sürüm hâlâ 0.0.47 ve bu paketi içermiyor. Arayüz aynı kalır. Bu sürümde eşleştirmeden sonra iletiler, dosyalar, aramalar ve bildirimler kendi sunucunuzdan gider. Relay ve dosya adreslerini uygulama kendisi yazar. Eski bir sürümün yaptığı eşleştirme kendiliğinden taşınmaz: uygulama da sunucu da bu sürüm olduktan sonra kodu yeniden yapıştırın.
+Eşleştirme kodunu sunucunuzdaki kurucu basar. Bu «kendi sunucun» zaten olan bir sürüme yapıştırırsınız. ugolok.tech’teki her zamanki uygulama bunun için artık uygun: resmi sürüm 0.0.48 bu paketi içeriyor. Arayüz aynı kalır. Bu sürümde eşleştirmeden sonra iletiler, dosyalar, aramalar ve bildirimler kendi sunucunuzdan gider. Relay ve dosya adreslerini uygulama kendisi yazar. Eski bir sürümün yaptığı eşleştirme kendiliğinden taşınmaz: uygulama da sunucu da bu sürüm olduktan sonra kodu yeniden yapıştırın.
 
 Eşleştirmeden sonra yüklediğiniz dosyalar sunucunuzun diskindedir. Ugolok’un resmi dosya deposu durur: resmi Ugolok onu kullanmaya devam eder.
 
@@ -81,7 +81,7 @@ VPS’te güvenlik duvarı açıksa aramalar için `3478/tcp`, `3478/udp` ve UDP
 
 ### 3. Uygulamayı bağlayın
 
-Bu paket bir sürüme girene kadar ugolok.tech’teki her zamanki uygulamayı açmayın: orada hâlâ 0.0.47 sürümü var. Bu «kendi sunucun» zaten olan bir sürüm gerekir. Kendi sunucunuzun adresini site gibi açmayın.
+ugolok.tech’teki her zamanki uygulamayı açın: 0.0.48 sürümünde bu «kendi sunucun» zaten var. Kendi sunucunuzun adresini site gibi açmayın.
 
 Ayarlar → Ağ → «Kendi sunucunuz». Eşleştirme kodunu yapıştırın ve bağlanın.
 

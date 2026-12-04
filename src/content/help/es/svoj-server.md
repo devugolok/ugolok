@@ -8,7 +8,7 @@ Dos textos. El corto dice qué es esto. El largo dice cómo se instala el servid
 
 Se puede usar Ugolok por los servidores oficiales o poner el tuyo. El sitio y la aplicación siguen igual. En tu máquina corren los servicios de mensajes, archivos, llamadas y notificaciones.
 
-El código de emparejamiento lo imprime el instalador de tu servidor. Lo pegas en una versión que ya tenga este «servidor propio». No abras la aplicación de siempre en ugolok.tech para emparejar hasta que este paquete esté en una versión publicada: la oficial sigue siendo 0.0.47 y no lo incluye. La interfaz no cambia. En esta versión, después del emparejamiento, los mensajes, los archivos, las llamadas y las notificaciones van por tu servidor. La aplicación rellena sola las direcciones del relay y de los archivos. Un emparejamiento hecho con una versión anterior no se muda solo: hay que pegar el código otra vez cuando la aplicación y el servidor ya sean esta versión.
+El código de emparejamiento lo imprime el instalador de tu servidor. Lo pegas en una versión que ya tenga este «servidor propio». La aplicación de siempre en ugolok.tech ya sirve para emparejar: la versión oficial 0.0.48 incluye este paquete. La interfaz no cambia. En esta versión, después del emparejamiento, los mensajes, los archivos, las llamadas y las notificaciones van por tu servidor. La aplicación rellena sola las direcciones del relay y de los archivos. Un emparejamiento hecho con una versión anterior no se muda solo: hay que pegar el código otra vez cuando la aplicación y el servidor ya sean esta versión.
 
 Los archivos que subes después del emparejamiento están en el disco de tu servidor. El almacén oficial de Ugolok sigue: lo usa el Ugolok oficial.
 
@@ -81,7 +81,7 @@ Si el cortafuegos del VPS está activo, abre para las llamadas `3478/tcp`, `3478
 
 ### 3. Conecta la aplicación
 
-No abras la aplicación de siempre en ugolok.tech hasta que este paquete esté en una versión publicada: allí sigue la 0.0.47. Hace falta una versión que ya tenga el «servidor propio». No abras la dirección de tu servidor como sitio.
+Abre la aplicación de siempre en ugolok.tech: la versión 0.0.48 ya incluye el «servidor propio». No abras la dirección de tu servidor como sitio.
 
 Ajustes → Red → «Tu servidor». Pega el código de emparejamiento y conecta.
 
