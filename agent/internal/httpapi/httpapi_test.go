@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"ugolok.tech/agent/internal/auth"
@@ -42,6 +43,84 @@ func TestStatus_AuthorizedRequestReturnsJSON(t *testing.T) {
 	}
 	if got.Version != "dev" || got.UptimeSeconds != 42 {
 		t.Fatalf("unexpected status body: %+v", got)
+	}
+}
+
+func TestPushURL_OnlyRelayDomain(t *testing.T) {
+	if got := PushURL("relay.example.com"); got != "https://relay.example.com/push" {
+		t.Fatalf("got %q", got)
+	}
+	for _, bad := range []string{"", "https://relay.example.com/push", "203.0.113.5:8443", "relay.example.com/push"} {
+		if got := PushURL(bad); got != "" {
+			t.Fatalf("PushURL(%q) = %q, хотим пусто", bad, got)
+		}
+	}
+}
+
+func TestStatus_IncludesPushWhenSet(t *testing.T) {
+	token, _ := auth.GenerateToken()
+	mux := NewServer(token, func() Status {
+		return Status{Version: "dev", UptimeSeconds: 1, Push: "https://relay.example.com/push"}
+	}, nil)
+	req := httptest.NewRequest(http.MethodGet, "/status", nil)
+	req.Header.Set("Authorization", "Bearer "+auth.EncodeToken(token))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	var got map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["push"] != "https://relay.example.com/push" {
+		t.Fatalf("push = %#v", got["push"])
+	}
+}
+
+func TestStatus_IncludesRelayAndAllowsAppOrigin(t *testing.T) {
+	token, err := auth.GenerateToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := NewServer(token, func() Status {
+		return Status{Version: "dev", Relay: "wss://relay.example.com", Blossom: "https://files.example.com"}
+	}, nil)
+
+	preflight := httptest.NewRequest(http.MethodOptions, "/status", nil)
+	preflight.Header.Set("Origin", "https://ugolok.tech")
+	preflightRec := httptest.NewRecorder()
+	mux.ServeHTTP(preflightRec, preflight)
+	if preflightRec.Code != http.StatusNoContent {
+		t.Fatalf("preflight %d", preflightRec.Code)
+	}
+	if got := preflightRec.Header().Get("Access-Control-Allow-Origin"); got != "https://ugolok.tech" {
+		t.Fatalf("ACAO %q", got)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/status", nil)
+	req.Header.Set("Origin", "https://localhost")
+	req.Header.Set("Authorization", "Bearer "+auth.EncodeToken(token))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d", rec.Code)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "https://localhost" {
+		t.Fatalf("ACAO %q", got)
+	}
+	var body Status
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Relay != "wss://relay.example.com" || body.Blossom != "https://files.example.com" {
+		t.Fatalf("body %+v", body)
+	}
+
+	foreign := httptest.NewRequest(http.MethodGet, "/status", nil)
+	foreign.Header.Set("Origin", "https://evil.example")
+	foreign.Header.Set("Authorization", "Bearer "+auth.EncodeToken(token))
+	foreignRec := httptest.NewRecorder()
+	mux.ServeHTTP(foreignRec, foreign)
+	if foreignRec.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatal("чужой origin не должен получить ACAO")
 	}
 }
 
@@ -138,6 +217,102 @@ func TestTurnCredentials_FnErrorReturns500(t *testing.T) {
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500, got %d", rec.Code)
+	}
+}
+
+func TestStatus_RelayAndBlossomRoundTrip(t *testing.T) {
+	token, _ := auth.GenerateToken()
+	mux := NewServer(token, func() Status {
+		return Status{Version: "dev", Relay: "wss://relay.example.com", Blossom: "https://files.example.com"}
+	}, nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/status", nil)
+	req.Header.Set("Authorization", "Bearer "+auth.EncodeToken(token))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	var got map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["relay"] != "wss://relay.example.com" || got["blossom"] != "https://files.example.com" {
+		t.Fatalf("status body: %s", rec.Body.String())
+	}
+}
+
+func TestStatus_OmitsEmptyRelayAndBlossom(t *testing.T) {
+	token, _ := auth.GenerateToken()
+	mux := NewServer(token, func() Status { return Status{Version: "dev"} }, nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/status", nil)
+	req.Header.Set("Authorization", "Bearer "+auth.EncodeToken(token))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if strings.Contains(rec.Body.String(), "relay") || strings.Contains(rec.Body.String(), "blossom") {
+		t.Fatalf("пустые адреса не должны попадать в JSON: %s", rec.Body.String())
+	}
+}
+
+func TestTurnCredentials_CORS_SiteAndShells(t *testing.T) {
+	token, _ := auth.GenerateToken()
+	mux := NewServer(token, func() Status { return Status{} }, func() (turncreds.Credentials, error) {
+		return turncreds.Credentials{Username: "u", Password: "p", TTL: 60, URIs: []string{"turn:203.0.113.5:3478?transport=udp"}}, nil
+	})
+	for _, origin := range []string{
+		"https://ugolok.tech",
+		"https://test.ugolok.tech",
+		"https://localhost",
+		"tauri://localhost",
+		"http://tauri.localhost",
+		"https://tauri.localhost",
+	} {
+		req := httptest.NewRequest(http.MethodOptions, "/turn-credentials", nil)
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Access-Control-Request-Method", "GET")
+		req.Header.Set("Access-Control-Request-Headers", "authorization")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("%s: OPTIONS = %d, хотим 204 без токена", origin, rec.Code)
+		}
+		if got := rec.Header().Get("Access-Control-Allow-Origin"); got != origin {
+			t.Fatalf("%s: Allow-Origin = %q", origin, got)
+		}
+		allow := strings.ToLower(rec.Header().Get("Access-Control-Allow-Headers"))
+		if !strings.Contains(allow, "authorization") {
+			t.Fatalf("%s: Allow-Headers = %q", origin, allow)
+		}
+
+		get := httptest.NewRequest(http.MethodGet, "/turn-credentials", nil)
+		get.Header.Set("Origin", origin)
+		get.Header.Set("Authorization", "Bearer "+auth.EncodeToken(token))
+		gotRec := httptest.NewRecorder()
+		mux.ServeHTTP(gotRec, get)
+		if gotRec.Code != http.StatusOK {
+			t.Fatalf("%s: GET = %d", origin, gotRec.Code)
+		}
+		if got := gotRec.Header().Get("Access-Control-Allow-Origin"); got != origin {
+			t.Fatalf("%s: GET Allow-Origin = %q", origin, got)
+		}
+	}
+}
+
+func TestTurnCredentials_CORS_UnknownOriginNotEchoed(t *testing.T) {
+	token, _ := auth.GenerateToken()
+	mux := NewServer(token, func() Status { return Status{} }, func() (turncreds.Credentials, error) {
+		return turncreds.Credentials{Username: "u", Password: "p", TTL: 60, URIs: []string{"turn:1.2.3.4:3478"}}, nil
+	})
+	req := httptest.NewRequest(http.MethodGet, "/turn-credentials", nil)
+	req.Header.Set("Origin", "https://evil.example")
+	req.Header.Set("Authorization", "Bearer "+auth.EncodeToken(token))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("чужой origin не должен отражаться, получено %q", got)
 	}
 }
 

@@ -84,6 +84,37 @@ test("publish(): promise резолвится по OK от relay через hand
 	assert.deepEqual(result, { ok: true, reason: "" });
 });
 
+test("publish({requiredWriteUrl}): OK другого релея не закрывает ожидание, OK нужного — закрывает", async () => {
+	const { conn } = setupConnected();
+	const pub = createPublisher(conn, { batchWindowMs: 0, batchSize: 1 });
+	let settled = false;
+	const promise = pub.publish(ev("x"), { requiredWriteUrl: "wss://isle.example/relay" }).then((result) => {
+		settled = true;
+		return result;
+	});
+	assert.equal(pub.handleMessage(["OK", "x", true, ""], "wss://official.example"), false);
+	await Promise.resolve();
+	assert.equal(settled, false);
+	assert.equal(pub.handleMessage(["OK", "x", true, ""], "wss://isle.example/relay/"), true);
+	assert.deepEqual(await promise, { ok: true, reason: "" });
+});
+
+test("publish({requiredWriteUrl}): ok:false с нужного релея резолвится сразу", async () => {
+	const { conn } = setupConnected();
+	const pub = createPublisher(conn, { batchWindowMs: 0, batchSize: 1 });
+	const promise = pub.publish(ev("x"), { requiredWriteUrl: "wss://isle.example" });
+	assert.equal(pub.handleMessage(["OK", "x", false, "blocked"], "wss://isle.example"), true);
+	assert.deepEqual(await promise, { ok: false, reason: "blocked" });
+});
+
+test("publish({requiredWriteUrl}) без sourceUrl принимает OK одного соединения", async () => {
+	const { conn } = setupConnected();
+	const pub = createPublisher(conn, { batchWindowMs: 0, batchSize: 1 });
+	const promise = pub.publish(ev("x"), { requiredWriteUrl: "wss://isle.example" });
+	assert.equal(pub.handleMessage(["OK", "x", true, ""]), true);
+	assert.deepEqual(await promise, { ok: true, reason: "" });
+});
+
 test("handleMessage: OK с id, не относящимся к очереди publisher'а — не перехватывается (false)", () => {
 	const { conn } = setupConnected();
 	const pub = createPublisher(conn);

@@ -114,7 +114,7 @@ test("mediaController эмитит LOCAL_OFFER_READY -> SEND_OFFER реальн�
 	assert.equal(published[0].pubkey, ALICE_PUB);
 });
 
-test("ring timeout: таймер срабатывает -> ENDED(no_answer), CLOSE_PC исполнен, таймеры очищены (кроме нового ended-auto-reset)", async () => {
+test("ring timeout: таймер срабатывает -> ENDED(no_answer) остаётся, пока человек не закроет", async () => {
 	const { runtime, media, timers, stateChanges } = makeRuntime(ALICE_PRIV, ALICE_PUB);
 	runtime.placeCall(BOB_PUB);
 	await flush();
@@ -123,18 +123,19 @@ test("ring timeout: таймер срабатывает -> ENDED(no_answer), CLO
 	assert.equal(runtime.getState().name, "ENDED");
 	assert.equal(runtime.getState().reason, "no_answer");
 	assert.ok(media.calls.some((c) => c.type === "CLOSE_PC"));
-	// CLOSE_PC чистит осиротевшие FSM-таймеры (ring/connect/grace/backoff), но
-	// EMIT(ENDED) сразу следом сам планирует РОВНО один новый — автовозврат в IDLE.
-	assert.equal(timers.pendingCount, 1, "остаётся только новый ended-auto-reset таймер");
+	// «не ответили» не прячется само через 3 с (NAY-129).
+	assert.equal(timers.pendingCount, 0, "автовозврат в IDLE для no_answer не планируется");
 	assert.deepEqual(stateChanges.at(-1), { stateName: "ENDED", reason: "no_answer" });
 });
 
-test("ENDED автоматически возвращается в IDLE спустя паузу (VOICE.md §1.1) — иначе следующий звонок не проходил бы вовсе", async () => {
+test("ENDED(cancelled) автоматически возвращается в IDLE спустя паузу (VOICE.md §1.1) — иначе следующий звонок не проходил бы вовсе", async () => {
 	const { runtime, media, timers, stateChanges } = makeRuntime(ALICE_PRIV, ALICE_PUB);
 	runtime.placeCall(BOB_PUB);
 	await flush();
-	await timers.fireOldest(); // ring -> ENDED(no_answer)
+	runtime.hangup();
+	await flush();
 	assert.equal(runtime.getState().name, "ENDED");
+	assert.equal(runtime.getState().reason, "cancelled");
 
 	await timers.fireOldest(); // ended-auto-reset
 	assert.equal(runtime.getState().name, "IDLE");
@@ -151,17 +152,87 @@ test("ENDED автоматически возвращается в IDLE спус
 	);
 });
 
-test("dismissEnded(): ручной сброс ENDED -> IDLE сразу, не дожидаясь автотаймера, отменяет сам таймер", async () => {
+test("dismissEnded(): ручной сброс ENDED(no_answer) -> IDLE, автотаймера нет", async () => {
 	const { runtime, timers } = makeRuntime(ALICE_PRIV, ALICE_PUB);
 	runtime.placeCall(BOB_PUB);
 	await flush();
 	await timers.fireOldest(); // ring -> ENDED
 	assert.equal(runtime.getState().name, "ENDED");
-	assert.equal(timers.pendingCount, 1);
+	assert.equal(runtime.getState().reason, "no_answer");
+	assert.equal(timers.pendingCount, 0);
 
 	runtime.dismissEnded();
 	assert.equal(runtime.getState().name, "IDLE");
-	assert.equal(timers.pendingCount, 0, "dismissEnded обязан отменить запланированный автовозврат");
+	assert.equal(timers.pendingCount, 0);
+});
+
+test("SEND_OFFER: эфемерное протухание — следующая подпись со сдвигом часов, звонок не обрывается", async () => {
+	const { resetRelayClock } = await import("../src/domain/transport/relay-clock.js");
+	resetRelayClock();
+	let calls = 0;
+	const seen = [];
+	try {
+		const { runtime, media } = makeRuntime(ALICE_PRIV, ALICE_PUB, {
+			publish: async (event) => {
+				seen.push(event.created_at);
+				calls += 1;
+				if (calls === 1) return { ok: false, reason: "invalid: ephemeral event expired" };
+				return { ok: true };
+			},
+		});
+		runtime.placeCall(BOB_PUB);
+		await flush();
+		await media.fire({ type: "LOCAL_OFFER_READY", sdp: { type: "offer", sdp: "x" } });
+		await flush();
+		assert.equal(runtime.getState().name, "OUTGOING_RINGING");
+		assert.equal(calls, 2);
+		assert.ok(seen[1] >= seen[0] + 120);
+	} finally {
+		resetRelayClock();
+	}
+});
+
+test("SEND_OFFER: постоянный отказ острова сразу ENDED и отдаёт текст OK", async () => {
+	const reasons = [];
+	let calls = 0;
+	const { runtime, media } = makeRuntime(ALICE_PRIV, ALICE_PUB, {
+		publish: async () => {
+			calls += 1;
+			return { ok: false, reason: "blocked: pubkey" };
+		},
+		onSignalRejected: (reason) => reasons.push(reason),
+	});
+	runtime.placeCall(BOB_PUB);
+	await flush();
+	await media.fire({ type: "LOCAL_OFFER_READY", sdp: { type: "offer", sdp: "x" } });
+	await flush();
+	// Вторая публикация — SEND_HANGUP при переходе в ENDED, не повтор оффера.
+	assert.equal(calls, 2);
+	assert.equal(runtime.getState().name, "ENDED");
+	assert.equal(runtime.getState().reason, "signal_failed");
+	assert.deepEqual(reasons, ["blocked: pubkey"]);
+});
+
+test("SEND_OFFER не доставлен за бюджет -> ENDED(signal_failed) без автосброса", async () => {
+	const realNow = Date.now;
+	let now = realNow();
+	const { runtime, media } = makeRuntime(ALICE_PRIV, ALICE_PUB, {
+		publish: async () => {
+			now += 30_000;
+			return { ok: false };
+		},
+	});
+	runtime.placeCall(BOB_PUB);
+	await flush();
+	Date.now = () => now;
+	try {
+		await media.fire({ type: "LOCAL_OFFER_READY", sdp: { type: "offer", sdp: "x" } });
+		await flush();
+		assert.equal(runtime.getState().name, "ENDED");
+		assert.equal(runtime.getState().reason, "signal_failed");
+	} finally {
+		Date.now = realNow;
+	}
 });
 
 test("dismissEnded() в состоянии, отличном от ENDED, — no-op", async () => {

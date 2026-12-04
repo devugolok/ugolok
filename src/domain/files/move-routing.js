@@ -8,7 +8,7 @@
 import { coveringShares } from "./permissions.js";
 import { walkLiveNodes, ROOT_ID, TRASH_ID } from "./tree.js";
 import { ASCEND_LIMIT } from "./ops.js";
-import { publishSubtreeOps, reuploadUnderShareKey } from "./share.js";
+import { publishSubtreeOps, reuploadUnderShareKey, shareBlobServers } from "./share.js";
 import { loadShareMeta, getShareKey } from "./store.js";
 import { carriedTimes } from "./node-times.js";
 
@@ -23,7 +23,7 @@ async function buildCreateOp(ownerPubkey, dbKey, node, parentId, subtreeKeyHex, 
 		const onFileProgress = onRouteFileProgress ? (fraction) => onRouteFileProgress({ name: node.name.value, fraction }) : undefined;
 		onFileProgress?.(0);
 		const { blob, plaintextDigest } = await reuploadUnderShareKey(ownerPubkey, dbKey, node, subtreeKeyHex, { ...netOpts, onFileProgress });
-		return { type: "create", id: node.id, kind: "file", blob, parentId, name: node.name.value, origin: node.origin.value, label, plaintextDigest, ...carriedTimes(node) };
+		return { type: "create", id: node.id, kind: "file", blob, parentId, name: node.name.value, origin: node.origin.value, label, plaintextDigest, ...carriedTimes(node), ...shareBlobServers(netOpts.serverUrl) };
 	}
 	return { type: "create", id: node.id, kind: node.kind, blob: null, parentId, name: node.name.value, origin: node.origin.value, label, ...carriedTimes(node) };
 }

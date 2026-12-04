@@ -16,7 +16,9 @@ function bash(code) {
 test("install.sh проходит bash -n и говорит про вход администратора", () => {
 	const syntax = spawnSync("bash", ["-n", script], { encoding: "utf8" });
 	assert.equal(syntax.status, 0, syntax.stderr);
-	const src = readFileSync(script, "utf8");
+	const src = readFileSync("install-ugolok.sh", "utf8");
+	const wrapper = readFileSync(script, "utf8");
+	assert.match(wrapper, /install-ugolok\.sh/);
 	assert.match(src, /ADMIN_PUBKEY/);
 	assert.match(src, /adminPubkey/);
 	assert.match(src, /Канал «Уголок: проблемы и решения» появится, когда этот человек войдёт в приложение/);

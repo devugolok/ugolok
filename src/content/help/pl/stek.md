@@ -24,7 +24,7 @@ Ugolok jest zbudowany na **Nostr** — otwartym protokole do zdecentralizowanej 
 
 - **Relay** (serwer wiadomości) — używa **strfry**, dojrzałej i szeroko sprawdzonej implementacji relaya Nostr.
 - **Blossom** — osobny protokół i serwer do przechowywania plików, powiązany z tymi samymi kluczami co reszta Nostr.
-- Obydwa komponenty może uruchomić u siebie każdy chętny — patrz sekcja o własnym serwerze w ustawieniach profilu.
+- Obydwa komponenty może uruchomić u siebie każdy chętny — patrz temat «Własny serwer» w tej pomocy.
 
 ## Otwarty kod źródłowy
 

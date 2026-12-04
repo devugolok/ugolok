@@ -17,6 +17,7 @@ import { recordBlobs } from "../uploads/journal.js";
 import { DomainError } from "../errors.js";
 import { carriedTimes } from "./node-times.js";
 import { verifyPlaintextAgainstManifest } from "./local-originals.js";
+import { sanitizeServerHint } from "./servers.js";
 
 export const FILE_SHARE_GRANT_KIND = 30075;
 // Приватный слух внутри gift wrap (kind 1059), не отдельное событие на relay.
@@ -27,6 +28,14 @@ export const FILE_SHARE_REVOKE_KIND = 3015;
 // этап 53 И6) — routing-тег #h ЕДИНОБУКВЕННЫЙ (NIP-12, урок этапа 30:
 // "#channel" не индексируется).
 export const FILE_SUBTREE_OP_KIND = 3008;
+
+// Куда залита копия для читателей. В узле дерева поля нет (mkNode его не читает) —
+// оно едет в зашифрованной операции, как plaintextDigest. Без адреса читатель
+// спрашивает только свой активный blossom и получает 404, хотя файл лежит на другом.
+export function shareBlobServers(serverUrl) {
+	const servers = sanitizeServerHint(serverUrl);
+	return servers.length ? { servers } : {};
+}
 
 // Честная перезаливка файла ПОД КЛЮЧОМ, ПРОИЗВОДНЫМ от subtreeKey
 // (CONTRACTS.md/DESIGN.md, этап 53 И6, задача 6.6b — закрытие находки
@@ -114,7 +123,7 @@ export async function snapshotSubtree(ownerPubkey, dbKey, treeState, nodeId, sub
 			const { blob, plaintextDigest } = await reuploadUnderShareKey(ownerPubkey, dbKey, node, subtreeKeyHex, { ...opts, journalTarget: nodeId, onFileProgress: onShareProgress ? report : undefined });
 			done += 1;
 			report(0);
-			ops.push({ type: "create", id, kind: "file", blob, parentId, name: node.name.value, origin: node.origin.value, label, plaintextDigest, ...carriedTimes(node) });
+			ops.push({ type: "create", id, kind: "file", blob, parentId, name: node.name.value, origin: node.origin.value, label, plaintextDigest, ...carriedTimes(node), ...shareBlobServers(opts.serverUrl) });
 		} else {
 			ops.push({ type: "create", id, kind: node.kind, blob: null, parentId, name: node.name.value, origin: node.origin.value, label, ...carriedTimes(node) });
 		}

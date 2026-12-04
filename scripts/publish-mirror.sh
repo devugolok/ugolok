@@ -8,7 +8,11 @@
 # зеркале), НЕ личным ключом разработчика: личный ключ привязан к личному
 # аккаунту, и пуш им связал бы аккаунты на стороне площадки.
 #
-# usage: scripts/publish-mirror.sh [ref]          ref по умолчанию main
+# usage: scripts/publish-mirror.sh [ref] [ветка-зеркала]
+#   ref по умолчанию main. Ветка зеркала по умолчанию main.
+#   Установщик своего сервера клонирует ветку dev зеркала:
+#     scripts/publish-mirror.sh dev dev
+#   MIRROR_BRANCH   — ветка зеркала, если второй аргумент не передан.
 #   MIRROR_URLS     — адреса через пробел (по умолчанию публичное зеркало на GitHub).
 #                     Codeberg не используем: его правила (§ 2 (1) 7) запрещают проекты,
 #                     написанные в основном генеративными ИИ-инструментами.
@@ -18,6 +22,11 @@
 set -euo pipefail
 
 REF="${1:-main}"
+MIRROR_BRANCH="${2:-${MIRROR_BRANCH:-main}}"
+if ! printf '%s' "$MIRROR_BRANCH" | grep -Eq '^[A-Za-z0-9._/-]+$'; then
+	echo "publish-mirror: ветка зеркала «$MIRROR_BRANCH» не похожа на имя ветки" >&2
+	exit 1
+fi
 MIRROR_URLS="${MIRROR_URLS:-git@github.com:devugolok/ugolok.git}"
 MIRROR_SSH_KEY="${MIRROR_SSH_KEY:-$HOME/.ssh/ugolok_mirror_ed25519}"
 # Не витрина: PROCESS-DOCS — служебные заметки разработки (docs/RUNBOOK.md);
@@ -50,10 +59,10 @@ VERSION="$(git describe --tags --always "$REF" 2>/dev/null || git rev-parse --sh
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 for url in $MIRROR_URLS; do
-	parent="$(git ls-remote "$url" refs/heads/main 2>/dev/null | cut -f1 || true)"
+	parent="$(git ls-remote "$url" "refs/heads/${MIRROR_BRANCH}" 2>/dev/null | cut -f1 || true)"
 	parent_args=()
 	if [[ -n "$parent" ]]; then
-		git fetch -q "$url" "refs/heads/main" 2>/dev/null || { echo "publish-mirror: $url — не удалось получить main" >&2; exit 1; }
+		git fetch -q "$url" "refs/heads/${MIRROR_BRANCH}" 2>/dev/null || { echo "publish-mirror: $url — не удалось получить ${MIRROR_BRANCH}" >&2; exit 1; }
 		if [[ "$(git rev-parse "$parent^{tree}")" == "$TREE" ]]; then
 			echo "publish-mirror: $url — без изменений"
 			continue
@@ -67,6 +76,6 @@ for url in $MIRROR_URLS; do
 		echo "publish-mirror (dry run): $url <- $commit ($(git log -1 --format='%an <%ae> %ad %s' --date=iso-strict "$commit"))"
 		continue
 	fi
-	git push -q "$url" "$commit:refs/heads/main"
+	git push -q "$url" "$commit:refs/heads/${MIRROR_BRANCH}"
 	echo "publish-mirror: $url <- $commit (Уголок $VERSION)"
 done

@@ -97,6 +97,32 @@ func TestRenderAll_OutputFilePermissions(t *testing.T) {
 	}
 }
 
+func TestRenderAll_KnownFilesAreReadableByContainerUsers(t *testing.T) {
+	templatesDir := t.TempDir()
+	outputDir := filepath.Join(t.TempDir(), "rendered")
+	writeTemplate(t, templatesDir, "coturn.conf.tmpl", "secret={{.TurnSecret}}")
+	writeTemplate(t, templatesDir, "strfry.conf.tmpl", "relay={{.RelayDomain}}")
+	writeTemplate(t, templatesDir, "blossom-config.yml.tmpl", "files={{.BlossomDomain}}")
+
+	if err := RenderAll(templatesDir, outputDir, Config{TurnSecret: "s3cr3t", RelayDomain: "r", BlossomDomain: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	checks := map[string]os.FileMode{
+		"coturn.conf":        0o400,
+		"strfry.conf":        0o440,
+		"blossom-config.yml": 0o440,
+	}
+	for name, want := range checks {
+		info, err := os.Stat(filepath.Join(outputDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != want {
+			t.Fatalf("%s mode %o, хотим %o", name, info.Mode().Perm(), want)
+		}
+	}
+}
+
 func TestRenderAll_InvalidTemplateSyntaxRejected(t *testing.T) {
 	templatesDir := t.TempDir()
 	outputDir := filepath.Join(t.TempDir(), "rendered")

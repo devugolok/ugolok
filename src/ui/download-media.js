@@ -2,12 +2,14 @@
 // чата: байты через getRange, запись через platform.files.saveAs. На Android WebView
 // ссылка <a download> молча ничего не делает, поэтому отдельной ссылки нет.
 import { getManifest, getRange } from "../domain/files/content.js";
-import { uploadTarget } from "../domain/files/servers.js";
+import { resolveReadServers, uploadTarget } from "../domain/files/servers.js";
 import { getPlatform } from "../platform/index.js";
 
 export async function downloadMediaRef(mediaRef, deps = {}) {
 	if (!mediaRef?.digest || !mediaRef.key) throw new Error("file key missing");
-	const serverUrl = deps.serverUrl ?? uploadTarget();
+	// Подсказка доли/вложения — первым. Без неё адрес остаётся строкой, как раньше.
+	const explicit = deps.serverUrl ?? uploadTarget();
+	const serverUrl = mediaRef.servers?.length ? resolveReadServers(mediaRef.servers, explicit) : explicit;
 	const getManifestFn = deps.getManifest ?? getManifest;
 	const getRangeFn = deps.getRange ?? getRange;
 	const saveAs = deps.saveAs ?? ((file) => getPlatform().files.saveAs(file));

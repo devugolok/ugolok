@@ -19,6 +19,7 @@ export const HELP_LOCALES = ["ru", "en", "es", "de", "fr", "pt", "it", "nl", "pl
 // Тот же порядок и те же titleKey, что TOPIC_DEFS в src/ui/components/help-content.jsx.
 export const HELP_TOPICS = [
 	{ id: "o-proekte", titleKey: "oProekte" },
+	{ id: "svoj-server", titleKey: "svojServer" },
 	{ id: "kontakty-i-kanaly", titleKey: "kontaktyIKanaly" },
 	{ id: "privatnost", titleKey: "privatnost" },
 	{ id: "stek", titleKey: "stek" },

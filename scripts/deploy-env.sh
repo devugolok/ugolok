@@ -338,6 +338,15 @@ if [[ -d "$ISLAND_SRC" ]]; then
 		[[ -f "$ISLAND_DST/policy-conf/whitelist.json" ]] || echo '["*"]' >"$ISLAND_DST/policy-conf/whitelist.json"
 		[[ -f "$ISLAND_DST/policy-conf/peers.json" ]] || printf '{\n\t"kinds": [],\n\t"peers": []\n}\n' >"$ISLAND_DST/policy-conf/peers.json"
 		[[ -f "$ISLAND_DST/policy-conf/policy.json" ]] || printf '{\n\t"mode": "open"\n}\n' >"$ISLAND_DST/policy-conf/policy.json"
+		# Каталоги 755 и JSON 644. umask 077 оставляет drwx------ root: strfry
+		# не входит в каталог, Node пишет MODULE_NOT_FOUND, запись — internal error.
+		chmod 755 "$POLICY_DST" "$POLICY_DST/server" "$POLICY_DST/server/strfry" \
+			"$POLICY_DST/src" "$POLICY_DST/src/domain" "$POLICY_DST/src/domain/discovery" \
+			"$ISLAND_DST/policy-conf"
+		chmod 644 "$POLICY_DST/package.json" \
+			"$ISLAND_DST/policy-conf/whitelist.json" \
+			"$ISLAND_DST/policy-conf/peers.json" \
+			"$ISLAND_DST/policy-conf/policy.json"
 	fi
 	if [[ "$ENV" == "prod" ]]; then
 		# скрипты эксплуатации — рядом с apply-caddy.sh, чтобы systemd-юниты не

@@ -2,19 +2,21 @@ import { useState, useEffect, useId, useMemo } from "preact/hooks";
 import { currentUser, privKeySig, dbKeySig } from "../signals/auth.js";
 import { ensureConnected, publish, refreshChannelContentSubscription } from "../signals/transport.js";
 import { groups, refreshGroups } from "../signals/contacts.js";
-import { messagingActivity } from "../signals/chats.js";
+import { messagingActivity, bumpMessagingActivity } from "../signals/chats.js";
 import {
 	createChannel,
 	listOwnedChannels,
 	listSubscribedChannels,
 	listAvailableChannels,
 	subscribeToChannelAction,
+	unsubscribeFromChannelAction,
 	countSubscribersForChannels,
 } from "../../domain/content/channel.js";
 import { validateAttachment } from "../../domain/files/attachment-validation.js";
 import { uploadMessageAttachment } from "../../domain/messaging/attachments.js";
 import { place, openChannel } from "../signals/place.js";
 import { desktopShell } from "../signals/shell-layout.js";
+import { mobileSectionReel } from "../components/shell-nav.jsx";
 import ChannelDetail from "./channel.jsx";
 import ChannelAvatarThumb from "../components/channel-avatar-thumb.jsx";
 import FavStar, { pinnedIds } from "../components/fav-star.jsx";
@@ -284,6 +286,7 @@ function ChannelsList() {
 	const dbKey = dbKeySig.value;
 
 	const [owned, setOwned] = useState([]);
+	const [subscribed, setSubscribed] = useState([]);
 	const [available, setAvailable] = useState([]);
 	const [subscriberCounts, setSubscriberCounts] = useState({});
 	const [showCreateForm, setShowCreateForm] = useState(false);
@@ -299,6 +302,7 @@ function ChannelsList() {
 		const s = await listSubscribedChannels(ownerPubkey, dbKey);
 		const a = await listAvailableChannels(ownerPubkey, dbKey);
 		setOwned(o);
+		setSubscribed(s);
 		setAvailable(a);
 		setSubscriberCounts(await countSubscribersForChannels(ownerPubkey, dbKey, [...o, ...s, ...a].map((c) => c.id)));
 	}
@@ -315,6 +319,22 @@ function ChannelsList() {
 		try {
 			await subscribeToChannelAction(ownerPubkey, privKey, channelId, publish);
 			pushToast({ title: t("channels.list.subscribedToast") });
+			bumpMessagingActivity();
+			await refreshLists();
+		} catch (err) {
+			setError(errorMessage(err));
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	async function handleUnsubscribe(channelId) {
+		setBusy(true);
+		setError("");
+		try {
+			await unsubscribeFromChannelAction(ownerPubkey, privKey, channelId, publish);
+			pushToast({ title: t("channels.list.unsubscribedToast") });
+			bumpMessagingActivity();
 			await refreshLists();
 		} catch (err) {
 			setError(errorMessage(err));
@@ -326,6 +346,7 @@ function ChannelsList() {
 	return (
 		<Screen
 			title={t("nav.channels")}
+			slices={mobileSectionReel()}
 			actions={
 				!showCreateForm && (
 					<button class="btn btn--primary screen-cta" type="button" onClick={() => setShowCreateForm(true)}>
@@ -353,14 +374,26 @@ function ChannelsList() {
 				/>
 			)}
 
-			{/* Пользователь: "Мои каналы"/"Подписки" — не табы, а прямо блоки в
-			    контенте; "Доступные" — в дополнительном aside справа, чтобы всегда
-			    было видно. */}
+			{/* «Мои каналы» и «Подписки» — блоки в ленте, не вкладки.
+			    «Доступные» — сбоку. Подписанный канал открывается здесь,
+			    не только через контакты. */}
 			<div class="channels-layout">
 				<div class="channels-main stack" style={{ "--gap": "var(--space-l)" }}>
 					<section class="channels-block">
 						<h2>{t("channels.list.myChannelsTitle", { count: owned.length })}</h2>
 						<ChannelList channels={sortPinnedFirst(owned, pinnedIds("channel"), (channel) => channel.id, (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))} subscriberCounts={subscriberCounts} emptyText={t("channels.list.myChannelsEmpty")} onOpen={openChannel} />
+					</section>
+					<section class="channels-block">
+						<h2>{t("channels.list.subscriptionsTitle", { count: subscribed.length })}</h2>
+						<ChannelList
+							channels={sortPinnedFirst(subscribed, pinnedIds("channel"), (channel) => channel.id, (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))}
+							subscriberCounts={subscriberCounts}
+							emptyText={t("channels.list.subscriptionsEmpty")}
+							showUnsubscribe
+							onUnsubscribe={handleUnsubscribe}
+							onOpen={openChannel}
+							busy={busy}
+						/>
 					</section>
 				</div>
 				<aside class="channels-aside" aria-label={t("channels.list.availableAriaLabel")}>

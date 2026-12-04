@@ -4,6 +4,8 @@ import Avatar from "./avatar.jsx";
 import { currentUser, dbKeySig } from "../signals/auth.js";
 import { incomingRequests, discoveryProfiles } from "../signals/contacts.js";
 import { place, openChat, openSearch, closeSearch, goTo } from "../signals/place.js";
+import { desktopShell } from "../signals/shell-layout.js";
+import { requestAccountMenu } from "../signals/account-menu.js";
 import { listSubscribedChannels } from "../../domain/content/channel.js";
 import { messagingActivity } from "../signals/chats.js";
 import { unreadMessagesCount, refreshUnreadMessagesCount } from "../signals/notifications.js";
@@ -183,8 +185,9 @@ export function DesktopTopbar({ unreadJournalCount, onOpenMenu }) {
 	);
 }
 
-// «Подписки (N) / Кто здесь (M) / Ещё». Только вторая полоса экрана «Контакты».
-// На чатах и файлах этой полосы нет: она не часть общей оболочки.
+// «Подписки (N) / Кто здесь (M) / Ещё». Вторая полоса там, откуда эти экраны
+// открывают: контакты, каналы, сами подписки и «Кто здесь».
+// На чатах и файлах полосы нет. На десктопе те же пункты в боковой колонке.
 export function ShellReel({ onMore }) {
 	const subscribed = useSubscribedChannels();
 	const hasSubs = subscribed.length > 0;
@@ -219,6 +222,12 @@ export function ShellReel({ onMore }) {
 			</div>
 		</nav>
 	);
+}
+
+// undefined на десктопе, чтобы шапка не рисовала пустую полосу.
+export function mobileSectionReel() {
+	if (desktopShell.value) return undefined;
+	return <ShellReel onMore={() => requestAccountMenu()} />;
 }
 
 export function MobileChrome({ unreadJournalCount, chromeHidden, searchOpen, setSearchOpen, onOpenMenu }) {
@@ -332,7 +341,7 @@ export function MobileChrome({ unreadJournalCount, chromeHidden, searchOpen, set
 
 export function BottomNav() {
 	const chatActive = place.value.kind === "chat";
-	const channelActive = place.value.kind === "channels" || place.value.kind === "channel";
+	const channelActive = place.value.kind === "channels" || place.value.kind === "channel" || place.value.kind === "subscriptions";
 	const onRequests = requestsActive();
 	const contactsActive = place.value.kind === "people" && !onRequests;
 	const filesActive = place.value.kind === "storage";

@@ -11,7 +11,7 @@ import { currentUser, dbKeySig } from "../signals/auth.js";
 import { openMedia } from "../signals/media.js";
 import { setMediaOrigin } from "../signals/media-origin.js";
 import { getManifest } from "../../domain/files/content.js";
-import { getCachedManifest, putCachedManifest } from "../../domain/files/store.js";
+import { getCachedManifest, listMountFileMeta, putCachedManifest } from "../../domain/files/store.js";
 import { resolveMountFileKey } from "../../domain/files/mount.js";
 import { ROOT_ID, TRASH_ID, LOST_FOUND_ID } from "../../domain/files/tree.js";
 import { sortEntries } from "../../domain/files/sort.js";
@@ -19,7 +19,7 @@ import { filterByClass } from "../../domain/files/filter.js";
 import { buildVisibleMediaPlaylist } from "../../domain/files/visible-media.js";
 import { fileExtLabel, liveChildCount } from "../../domain/files/file-meta.js";
 import { classOf } from "../../domain/media/media-ref.js";
-import { uploadTarget } from "../../domain/files/servers.js";
+import { resolveReadServers, uploadTarget } from "../../domain/files/servers.js";
 import { formatFileSize } from "./attachment-view.jsx";
 import FileThumbnail from "./file-thumbnail.jsx";
 import FileTableHead from "./file-table-head.jsx";
@@ -48,8 +48,37 @@ function MountFolder({ openMountId, mountFolderId, setMountFolderId, closeMountV
 	const rawEntries = R
 		? (R.children.get(mountFolderId) ?? []).filter((id) => id !== TRASH_ID && id !== LOST_FOUND_ID).map((id) => ({ id, ...R.nodes.get(id) }))
 		: [];
+	// Подсказка blossom из снимка доли. Пока меты нет — свой сервер и запасные (старые доли без адреса).
+	const [serversByNode, setServersByNode] = useState({});
+	const fileIds = rawEntries
+		.filter((e) => e.kind === "file")
+		.map((e) => e.id)
+		.join("|");
+	useEffect(() => {
+		let cancelled = false;
+		listMountFileMeta(ownerPubkey, openMountId)
+			.then((rows) => {
+				if (cancelled) return;
+				const map = {};
+				for (const row of rows) map[row.id] = resolveReadServers(row.servers, uploadTarget());
+				setServersByNode(map);
+			})
+			.catch(() => {
+				if (!cancelled) setServersByNode({});
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [ownerPubkey, openMountId, fileIds]);
+	function readServersFor(node) {
+		return serversByNode[node.id] ?? resolveReadServers(undefined, uploadTarget());
+	}
 	// В долях (обычно небольших) манифесты всех файлов папки нужны сразу: и mime для фильтра, и размер для сортировки.
-	const info = useManifestInfo(ownerPubkey, rawEntries.filter((e) => e.kind === "file"), uploadTarget());
+	const info = useManifestInfo(
+		ownerPubkey,
+		rawEntries.filter((e) => e.kind === "file").map((e) => ({ ...e, serverUrl: readServersFor(e) })),
+		uploadTarget(),
+	);
 	const entriesAll = rawEntries.map((e) => (e.kind === "file" ? { ...e, mime: e.mime ?? info[e.id]?.mime ?? null, size: info[e.id]?.size ?? 0 } : e));
 	const entries = sortEntries(filterByClass(entriesAll, typeFilter), sortKey, sortDir); // у узлов доли addedAt — от владельца
 
@@ -73,12 +102,14 @@ function MountFolder({ openMountId, mountFolderId, setMountFolderId, closeMountV
 	async function resolveRef(node) {
 		const key = await resolveMountFileKey(ownerPubkey, dbKeySig.value, openMountId, node.id);
 		if (!key) return null;
+		const serverUrl = readServersFor(node);
 		let manifest = await getCachedManifest(ownerPubkey, node.blob);
 		if (!manifest) {
-			manifest = await getManifest(node.blob, { serverUrl: uploadTarget() });
+			manifest = await getManifest(node.blob, { serverUrl });
 			await putCachedManifest(ownerPubkey, node.blob, manifest);
 		}
-		return { digest: node.blob, key, mime: manifest.mime, name: manifest.name || node.displayName, size: manifest.size, sourceKind: "node", sourceMeta: { nodeId: node.id, mountId: openMountId } };
+		const servers = manifest.servers ?? serverUrl;
+		return { digest: node.blob, key, mime: manifest.mime, name: manifest.name || node.displayName, size: manifest.size, servers, sourceKind: "node", sourceMeta: { nodeId: node.id, mountId: openMountId } };
 	}
 
 	async function openEntry(entry, event) {
@@ -180,6 +211,7 @@ function MountFolder({ openMountId, mountFolderId, setMountFolderId, closeMountV
 											<FileThumbnail
 												entry={entry}
 												ownerPubkey={ownerPubkey}
+												serverUrl={readServersFor(entry)}
 												resolveKey={() => resolveMountFileKey(ownerPubkey, dbKeySig.value, openMountId, entry.id)}
 												onManifest={() => {}}
 											/>
@@ -220,9 +252,15 @@ function MountFolder({ openMountId, mountFolderId, setMountFolderId, closeMountV
 									<small class="file-row-status">{entry.kind === "dir" ? t("files.kindFolder") : fileExtLabel(entry.displayName)}</small>
 								</td>
 								<td class="file-table__size">
-									<small class="file-row-status">
-										{entry.kind === "dir" ? tPlural("files.objectCount", liveChildCount(R.children, entry.id)) : info[entry.id]?.size != null ? formatFileSize(info[entry.id].size) : ""}
-									</small>
+									{entry.kind === "file" && info[entry.id]?.gone ? (
+										<small class="file-row-status" title={t("files.freedFromServer")} style={{ color: "var(--warn-ink, var(--muted))" }}>
+											{t("files.freedFromServer")}
+										</small>
+									) : (
+										<small class="file-row-status">
+											{entry.kind === "dir" ? tPlural("files.objectCount", liveChildCount(R.children, entry.id)) : info[entry.id]?.size != null ? formatFileSize(info[entry.id].size) : ""}
+										</small>
+									)}
 								</td>
 								<td class="file-table__size file-table__date">
 									<small class="file-row-status">{entryAddedAt(entry) !== null ? formatFileDate(entryAddedAt(entry), currentLocale.value) : ""}</small>

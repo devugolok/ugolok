@@ -3,6 +3,9 @@
 // при подключении и по таймеру. Нижний слой: отделы routes/* и сценарий входа сюда не нужны.
 // Издателя создаёт и снимает сеанс (setPublisher), здесь он только хранится и используется.
 import { publishToRelay } from "../../../core/transport/relay-pool.js";
+import { CALL_SIGNAL_KIND } from "../../../domain/calls/signaling-adapter.js";
+import { SESSION_PRESENCE_KIND } from "../../../domain/messaging/session-presence.js";
+import { pairedRelayUrl } from "../paired-relay.js";
 import { getRuntimeConfig } from "../../../domain/settings/runtime-config.js";
 import { selectInboxRelays } from "../../../domain/identity/dm-relay-list.js";
 import { db } from "../../../core/store/database.js";
@@ -124,11 +127,21 @@ async function deliverToInboxRelays(recipientPubkeyHex, event) {
 // kind:30053 channel VIEW-грант — тоже, см. CONTRACTS.md, этап 60). Не await —
 // не должно задерживать/влиять на возврат publish() (AC-09 outbox-путь
 // chat.js полагается на его текущий тайминг).
+// Звонок и присутствие при сопряжении ждут OK именно острова. OK официального
+// релея иначе выглядел бы как доставка, хотя подписка собеседника — на острове.
+function requiredWriteUrlFor(event) {
+	const url = pairedRelayUrl.value;
+	if (!url) return undefined;
+	if (event?.kind === CALL_SIGNAL_KIND || event?.kind === SESSION_PRESENCE_KIND) return url;
+	return undefined;
+}
+
 export async function publish(event) {
 	if (!publisher) {
 		throw noConnectionError();
 	}
-	const result = await publisher.publish(event);
+	const requiredWriteUrl = requiredWriteUrlFor(event);
+	const result = await publisher.publish(event, requiredWriteUrl ? { requiredWriteUrl } : undefined);
 	const recipientTag = event.tags?.find((t) => t[0] === "p");
 	if (recipientTag) deliverToInboxRelays(recipientTag[1], event);
 	return result;

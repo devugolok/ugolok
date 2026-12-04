@@ -95,6 +95,16 @@ describe("shell nav", () => {
 		expect(chat.container.querySelector(".shell-reel")).toBeNull();
 	});
 
+	test("на подписках нижняя панель подсвечивает «Каналы»", () => {
+		place.value = { kind: "subscriptions" };
+		const { container } = render(<BottomNav />);
+		const items = [...container.querySelectorAll(".bottom-nav__item")];
+		const channels = items.find((el) => el.textContent.includes(t("nav.channels")));
+		const contacts = items.find((el) => el.textContent.includes(t("nav.contacts")) && !el.textContent.includes(t("shell.navRequests")));
+		expect(channels.getAttribute("aria-current")).toBe("page");
+		expect(contacts.getAttribute("aria-current")).toBeNull();
+	});
+
 	test("на контактах есть профиль и нет полосы внутри оболочки", () => {
 		currentUser.value = { id: "u1", login: "me" };
 		place.value = { kind: "people" };

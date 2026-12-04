@@ -25,6 +25,14 @@
 export const RING_TIMEOUT = 60000;
 const CONNECT_TIMEOUT = 15000;
 
+// Эти причины человек должен успеть прочитать. Остальные ENDED runtime
+// сам возвращает в IDLE через пару секунд (VOICE.md §1.1).
+const PERSISTENT_END_REASONS = new Set(["no_answer", "connect_failed", "signal_failed"]);
+
+export function callEndStaysVisible(reason) {
+	return PERSISTENT_END_REASONS.has(reason);
+}
+
 // TZ-recovery-policy.md §2.2 — пауза после ICE_DISCONNECTED/ICE_FAILED перед
 // ПЕРВОЙ попыткой восстановления. Раньше 4000 (DISCONNECT_GRACE) — короче,
 // потому что попытки больше не "дорогие" (не тратят последний из четырёх
@@ -96,6 +104,19 @@ function ignore(state) {
 // отдельно, там SEND_HANGUP и так уже был всегда); endedByRemote — для
 // remote_hangup, единственного случая без SEND_HANGUP (отвечать хангапом на
 // хангап — эхо, не нужно).
+function signalNotDelivered(state) {
+	return {
+		state: { ...state, name: "ENDED", reason: "signal_failed" },
+		commands: [
+			{ type: "SEND_HANGUP" },
+			{ type: "CLOSE_PC" },
+			{ type: "CANCEL_TIMER", name: "ring" },
+			{ type: "CANCEL_TIMER", name: "connect" },
+			emit("ENDED", "signal_failed"),
+		],
+	};
+}
+
 function ended(state, reason, extraCommands = []) {
 	const commands = [{ type: "SEND_HANGUP" }, { type: "CLOSE_PC" }, ...extraCommands, emit("ENDED", reason)];
 	return { state: { ...state, name: "ENDED", reason }, commands };
@@ -228,6 +249,8 @@ function reduceOutgoingRinging(state, event) {
 				state: { ...state, name: "ENDED", reason: "no_answer" },
 				commands: [{ type: "SEND_HANGUP" }, { type: "CLOSE_PC" }, emit("ENDED", "no_answer")],
 			};
+		case "SIGNAL_NOT_DELIVERED":
+			return signalNotDelivered(state);
 		case "USER_HANGUP":
 			return {
 				state: { ...state, name: "ENDED", reason: "cancelled" },
@@ -303,6 +326,8 @@ function reduceConnecting(state, event) {
 				state: { ...state, name: "ENDED", reason: "connect_failed" },
 				commands: [{ type: "SEND_HANGUP" }, { type: "CLOSE_PC" }, emit("ENDED", "connect_failed")],
 			};
+		case "SIGNAL_NOT_DELIVERED":
+			return signalNotDelivered(state);
 		case "USER_HANGUP":
 			return {
 				state: { ...state, name: "ENDED", reason: "hangup" },

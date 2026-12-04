@@ -9,8 +9,9 @@ import { sign } from "../src/core/crypto/sign.js";
 import { generateSubtreeKey, encryptShareGrant, encryptSubtreeOp } from "../src/core/crypto/share-key.js";
 import { FILE_SUBTREE_OP_KIND, snapshotSubtree } from "../src/domain/files/share.js";
 import { mount, applyMountSubtreeEvent, unmount, resolveMountFileKey } from "../src/domain/files/mount.js";
-import { loadMount, loadMountState, saveFileKey } from "../src/domain/files/store.js";
-import { putStream, getManifest, getRange } from "../src/domain/files/content.js";
+import { loadMount, loadMountState, saveFileKey, getMountFileMeta, saveMountFileMeta } from "../src/domain/files/store.js";
+import { resolveReadServers } from "../src/domain/files/servers.js";
+import { putStream, getManifest, getRange, clearManifestCache } from "../src/domain/files/content.js";
 import { createInitialState, applyOp, project, liveChildrenOf, ROOT_ID } from "../src/domain/files/tree.js";
 import { createFolder, createFile } from "../src/domain/files/ops.js";
 
@@ -273,4 +274,38 @@ test("resolveMountFileKey: узел без сайдкара (никогда не
 
 	const fileKey = await resolveMountFileKey(ALICE_PUB, dbKey, "n-mount-9", "n-never-seen");
 	assert.equal(fileKey, undefined);
+});
+
+// Остров читателя отвечает 404 (sql: no rows). Копия лежит на blossom, куда её залил владелец.
+function blossomMissingOn(inner, homeUrl) {
+	const home = new URL(homeUrl).host;
+	return async (url, opts = {}) => {
+		if ((opts.method ?? "GET") !== "PUT" && new URL(url).host !== home) {
+			return { ok: false, status: 404, text: async () => "sql: no rows in result set" };
+		}
+		return inner(url, opts);
+	};
+}
+
+test("доля: манифест читается с blossom владельца, свой сервер с 404 его не прячет", async () => {
+	const { fetchImpl: stored } = makeFakeBlossom();
+	const fetchImpl = blossomMissingOn(stored, "https://blossom.test");
+	const { grantEvent, snapshotEvent, fileA } = await buildShareGrantAndSnapshot(fetchImpl);
+	let recipientTree = createInitialState();
+	const { treeState } = await mount(ALICE_PUB, ALICE_PRIV, dbKey, recipientTree, grantEvent, ROOT_ID, "Друг: Shared", "n-mount-10", label());
+	recipientTree = treeState;
+	const mountState = await applyMountSubtreeEvent(ALICE_PUB, dbKey, "n-mount-10", snapshotEvent);
+
+	const meta = await getMountFileMeta(ALICE_PUB, "n-mount-10", fileA);
+	assert.deepEqual(meta.servers, ["https://blossom.test"]);
+	await saveMountFileMeta(ALICE_PUB, "n-mount-10", fileA, meta.plaintextDigest, meta.version);
+	assert.deepEqual((await getMountFileMeta(ALICE_PUB, "n-mount-10", fileA)).servers, ["https://blossom.test"], "повтор без адреса не стирает подсказку");
+
+	const blob = mountState.nodes.get(fileA).blob;
+	const isle = "https://files.isle.test";
+	// У владельца манифест ещё в памяти сессии. У читателя — другой процесс, кэша нет.
+	clearManifestCache();
+	await assert.rejects(getManifest(blob, { serverUrl: isle, fetchImpl, retries: 0 }), /404/);
+	const manifest = await getManifest(blob, { serverUrl: resolveReadServers(meta.servers, isle), fetchImpl, retries: 0 });
+	assert.equal(manifest.name, "A.txt");
 });

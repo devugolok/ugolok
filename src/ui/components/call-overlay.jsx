@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { callState, localMediaStream, remoteMediaStream, acceptCall, rejectCall, hangupCall, dismissEndedCall, micProblem, micProblemFor, micUnavailableMessage } from "../signals/call.js";
+import { callState, callSignalFailureDetail, localMediaStream, remoteMediaStream, acceptCall, rejectCall, hangupCall, dismissEndedCall, micProblem, micProblemFor, micUnavailableMessage } from "../signals/call.js";
 import IconMicrophoneSlash from "../icons/microphone-slash.jsx";
 import { profiles } from "../signals/contacts.js";
 import IconPhoneCall from "../icons/phone-call.jsx";
@@ -245,10 +245,10 @@ export default function CallOverlay() {
 		reconnectingSinceRef.current = null;
 	}
 
-	// ENDED — краткая справка; call-runtime.js сам возвращает FSM в IDLE спустя
-	// пару секунд (см. call-runtime.js — "после очистки ресурсов", VOICE.md
-	// §1.1), но НАЙДЕНО ПОЛЬЗОВАТЕЛЕМ: до этого фикса не возвращал вовсе, плашка
-	// висела бесконечно — крестик даёт закрыть сразу, не дожидаясь автовозврата.
+	// ENDED — краткая справка. Обычные причины runtime сам возвращает в IDLE
+	// через пару секунд (VOICE.md §1.1). no_answer, connect_failed и
+	// signal_failed остаются, пока человек не закроет плашку: три секунды
+	// читались как «ничего не было» (NAY-129).
 	if (call.name === "ENDED") {
 		return (
 			<div class="call-overlay call-overlay-ended row" style={{ "--gap": "var(--space-s)", "--align": "center" }} role="status" aria-live="polite">
@@ -360,6 +360,7 @@ const CALL_END_REASON_KEYS = {
 	cancelled: "call.reason.cancelled",
 	cancelled_by_caller: "call.reason.cancelledByCaller",
 	connect_failed: "call.reason.connectFailed",
+	signal_failed: "call.reason.signalFailed",
 	hangup: "call.reason.hangup",
 	remote_hangup: "call.reason.remoteHangup",
 	// TZ-recovery-policy.md §1 — "connection_lost" как причина завершения
@@ -374,5 +375,7 @@ const CALL_END_REASON_KEYS = {
 };
 
 function callEndReasonLabel(reason) {
+	const detail = callSignalFailureDetail.value;
+	if (reason === "signal_failed" && detail) return t("call.reason.signalRejected", { reason: detail });
 	return CALL_END_REASON_KEYS[reason] ? t(CALL_END_REASON_KEYS[reason]) : reason;
 }

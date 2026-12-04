@@ -22,6 +22,7 @@
 // аккаунта (account-deletion.js), туда и подключено (unregisterPushForAccount).
 import { getPlatform } from "../../platform/index.js";
 import { getRuntimeConfig } from "../settings/runtime-config.js";
+import { readOwnPushBridge } from "./selfhost-bridge.js";
 import { registerPush, updatePushFilters, unregisterPush } from "../../core/transport/push-bridge-client.js";
 import { db } from "../../core/store/database.js";
 import { fromEncryptedRow } from "../../core/store/encrypted-table.js";
@@ -69,6 +70,17 @@ export async function getMyGroupIds(ownerPubkey, dbKey) {
 // же вызове enable/syncFilters. Продакшен-код всегда зовёт без этого параметра.
 function resolvePlatform(options) {
 	return options.platform ?? getPlatform();
+}
+
+// Свой мост после сопряжения этой сборки, иначе официальный pushBridge.
+function activeBridgeUrl() {
+	return readOwnPushBridge() || getRuntimeConfig().pushBridge || "";
+}
+
+// Запись без поля bridge — регистрация старой сборки на официальном мосте.
+function recordedBridge(existing) {
+	if (existing?.bridge) return existing.bridge;
+	return getRuntimeConfig().pushBridge || "";
 }
 
 // available() уже учитывает сервер (config.json.pushBridge, capacitor.js);
@@ -125,7 +137,7 @@ async function applyNativeTopics(options = {}) {
 // ещё не видели, пока функция уже включена (мультиаккаунт, Ворота П3).
 export async function enablePushForAccount(ownerPubkey, privKey, dbKey, options = {}) {
 	if (!isPushSupported(options)) return null;
-	const bridgeUrl = getRuntimeConfig().pushBridge;
+	const bridgeUrl = activeBridgeUrl();
 	if (!bridgeUrl) return null;
 
 	const groups = await getMyGroupIds(ownerPubkey, dbKey);
@@ -138,6 +150,7 @@ export async function enablePushForAccount(ownerPubkey, privKey, dbKey, options 
 		expiresAt: result.expires_at,
 		groupsKey: groupsKey(groups),
 		renewedAt: options.now ?? Date.now(),
+		bridge: bridgeUrl,
 	};
 	writeRegistrations(regs);
 	setEnabledFlag(true);
@@ -151,7 +164,9 @@ export async function enablePushForAccount(ownerPubkey, privKey, dbKey, options 
 // устройства (если были) останутся до истечения TTL на мосту (30 дней) —
 // честное ограничение, не баг.
 export async function disablePushEverywhere(ownerPubkey, privKey, options = {}) {
-	const bridgeUrl = getRuntimeConfig().pushBridge;
+	const regs = readRegistrations();
+	const existing = ownerPubkey ? regs[ownerPubkey] : null;
+	const bridgeUrl = (existing && recordedBridge(existing)) || activeBridgeUrl();
 	if (bridgeUrl && ownerPubkey && privKey) {
 		try {
 			await unregisterPush(bridgeUrl, privKey, options);
@@ -170,7 +185,7 @@ export async function disablePushEverywhere(ownerPubkey, privKey, options = {}) 
 export async function unregisterPushForAccount(ownerPubkey, privKey, options = {}) {
 	const regs = readRegistrations();
 	if (!regs[ownerPubkey]) return;
-	const bridgeUrl = getRuntimeConfig().pushBridge;
+	const bridgeUrl = recordedBridge(regs[ownerPubkey]) || activeBridgeUrl();
 	if (bridgeUrl && privKey) {
 		try {
 			await unregisterPush(bridgeUrl, privKey, options);
@@ -188,12 +203,17 @@ export async function unregisterPushForAccount(ownerPubkey, privKey, options = {
 // аккаунт уже свежий — безопасно звать безусловно на каждый вход.
 export async function syncPushOnLogin(ownerPubkey, privKey, dbKey, options = {}) {
 	if (!isPushEnabled() || !isPushSupported(options)) return;
-	const bridgeUrl = getRuntimeConfig().pushBridge;
+	const bridgeUrl = activeBridgeUrl();
 	if (!bridgeUrl) return;
 
 	const regs = readRegistrations();
 	const existing = regs[ownerPubkey];
 	const now = options.now ?? Date.now();
+
+	if (existing && recordedBridge(existing) !== bridgeUrl) {
+		await rebindPushToActiveBridge(ownerPubkey, privKey, dbKey, options);
+		return;
+	}
 
 	if (!existing) {
 		await enablePushForAccount(ownerPubkey, privKey, dbKey, options);
@@ -202,7 +222,7 @@ export async function syncPushOnLogin(ownerPubkey, privKey, dbKey, options = {})
 	if (now - existing.renewedAt >= RENEWAL_INTERVAL_MS) {
 		const groups = await getMyGroupIds(ownerPubkey, dbKey);
 		const result = await updatePushFilters(bridgeUrl, groups, privKey, options);
-		regs[ownerPubkey] = { ...existing, expiresAt: result.expires_at, groupsKey: groupsKey(groups), renewedAt: now };
+		regs[ownerPubkey] = { ...existing, expiresAt: result.expires_at, groupsKey: groupsKey(groups), renewedAt: now, bridge: existing.bridge || bridgeUrl };
 		writeRegistrations(regs);
 	}
 	await applyNativeTopics(options);
@@ -219,7 +239,7 @@ const pendingFilterSync = new Map(); // ownerPubkey -> timer handle
 // как вообще думать о сети.
 export function notifyGroupsMayHaveChanged(ownerPubkey, privKey, dbKey, groupIds, options = {}) {
 	if (!isPushEnabled() || !isPushSupported(options)) return;
-	const bridgeUrl = getRuntimeConfig().pushBridge;
+	const bridgeUrl = activeBridgeUrl();
 	if (!bridgeUrl) return;
 
 	const regs = readRegistrations();
@@ -243,8 +263,9 @@ export function notifyGroupsMayHaveChanged(ownerPubkey, privKey, dbKey, groupIds
 			if (!current) return; // отключили/удалили аккаунт, пока ждали таймер
 			const freshKey = groupsKey(freshGroups);
 			if (freshKey === current.groupsKey) return;
-			const result = await updatePushFilters(bridgeUrl, freshGroups, privKey, options);
-			freshRegs[ownerPubkey] = { ...current, expiresAt: result.expires_at, groupsKey: freshKey, renewedAt: options.now ?? Date.now() };
+			const liveBridge = activeBridgeUrl() || bridgeUrl;
+			const result = await updatePushFilters(liveBridge, freshGroups, privKey, options);
+			freshRegs[ownerPubkey] = { ...current, expiresAt: result.expires_at, groupsKey: freshKey, renewedAt: options.now ?? Date.now(), bridge: current.bridge || liveBridge };
 			writeRegistrations(freshRegs);
 		} catch {
 			// best-effort — следующее реальное изменение групп попробует снова;
@@ -253,6 +274,32 @@ export function notifyGroupsMayHaveChanged(ownerPubkey, privKey, dbKey, groupIds
 	}, delay);
 
 	pendingFilterSync.set(ownerPubkey, timer);
+}
+
+// После сопряжения или отсоединения: снять регистрацию со старого моста
+// и записать устройство на тот, который сейчас активен. Если push выключен,
+// сеть не трогаем — следующее включение само возьмёт активный адрес.
+export async function rebindPushToActiveBridge(ownerPubkey, privKey, dbKey, options = {}) {
+	if (!isPushEnabled() || !isPushSupported(options)) return;
+	const next = activeBridgeUrl();
+	if (!next) return;
+	const regs = readRegistrations();
+	const existing = regs[ownerPubkey];
+	const prev = recordedBridge(existing);
+	if (existing && prev === next) {
+		await applyNativeTopics(options);
+		return;
+	}
+	if (existing && prev && prev !== next && privKey) {
+		try {
+			await unregisterPush(prev, privKey, options);
+		} catch {
+			// best-effort: следующий вход попробует ещё раз
+		}
+		delete regs[ownerPubkey];
+		writeRegistrations(regs);
+	}
+	await enablePushForAccount(ownerPubkey, privKey, dbKey, options);
 }
 
 // Тестовый хук — не экспортируется в обычных доменных модулях этого проекта

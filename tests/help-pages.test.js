@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { buildHelpPages, extractMeta, helpPath, HELP_LOCALES, HELP_TOPICS, markdownToHtml } from "../scripts/help-pages.mjs";
 
-const SRC = new URL("../src", import.meta.url).pathname;
+// pathname оставляет %20 в «Application Support», и existsSync этот путь не видит.
+const SRC = fileURLToPath(new URL("../src", import.meta.url));
 
 test("markdownToHtml: разметка и экранирование", () => {
 	const html = markdownToHtml("# Заголовок\n\nТекст **жирный** и <script>alert(1)</script>\n\n- раз\n- два\n");

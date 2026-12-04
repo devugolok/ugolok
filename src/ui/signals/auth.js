@@ -8,7 +8,7 @@ import { clearPlaintextCache } from "../../domain/media/plaintext-cache.js";
 import { clearPlayerCaches } from "../../domain/files/player-bridge.js";
 import { setFilesBlobsOwner } from "../../domain/files/blob-cache.js";
 import { logInfo } from "../../core/diag/boot-log.js";
-import { setTurnAuthKey } from "../../domain/settings/bootstrap-endpoints.js";
+import { setTurnAuthKey, setSelfHostedTurnPairing } from "../../domain/settings/bootstrap-endpoints.js";
 
 export const currentUser = signal(null);
 export const privKeySig = signal(null);
@@ -43,6 +43,9 @@ export function lock() {
   setFilesBlobsOwner(null);
   cancelBackgroundDownloads();
   // Ключ сеанса больше не подписывает запросы учёток TURN, креды сбрасываются.
+  // Токен сопряжения тоже не должен пережить блокировку: следующий вход
+  // поставит его заново из настроек этого аккаунта.
+  setSelfHostedTurnPairing(null);
   setTurnAuthKey(null);
   for (const fn of lockHooks) {
     try {

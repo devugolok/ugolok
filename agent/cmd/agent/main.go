@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"flag"
 	"fmt"
@@ -8,7 +9,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"ugolok.tech/agent/internal/auth"
@@ -22,13 +25,19 @@ import (
 
 const turnCredentialsTTL = 12 * time.Hour
 
+// Сколько ждать сертификат Caddy на опубликованном порту, прежде чем
+// отказаться печатать пейринг-код. Дольше — и установщик не должен
+// успеть решить, что служба так и не запустилась.
+const publicCertWait = 3 * time.Minute
+
 // Версия агента — заполняется при сборке (-ldflags "-X main.version=..."),
 // "dev" — значение по умолчанию для локальной разработки без флага сборки.
 var version = "dev"
 
 func main() {
 	stateDir := flag.String("state-dir", "state", "директория для token.hex/cert.pem/key.pem")
-	port := flag.Int("port", 8443, "TCP-порт HTTPS-сервера агента")
+	port := flag.Int("port", 8443, "TCP-порт, на котором агент слушает сам (самоподписанный сертификат, его забирает Caddy)")
+	publicPort := flag.Int("public-port", 0, "порт в пейринг-коде; 0 значит тот же, что --port. Установщик передаёт 443: снаружи домен с сертификатом Let's Encrypt")
 	host := flag.String("host", "", "публичный адрес/домен агента — печатается в пейринг-коде, сам агент его не угадывает")
 	composeDir := flag.String("compose-dir", "", "директория с docker-compose.yml/*.tmpl (Этап 63, И2) — пусто = заглушка статуса (совместимость с И1, без docker)")
 	relayDomain := flag.String("relay-domain", "", "домен/IP relay (WSS) — подставляется в strfry.conf.tmpl/Caddyfile")
@@ -40,6 +49,23 @@ func main() {
 
 	if *host == "" {
 		log.Fatal("--host обязателен (публичный IP/домен этого VPS — агент не умеет угадывать его сам)")
+	}
+	advertisedPort := *publicPort
+	if advertisedPort == 0 {
+		advertisedPort = *port
+	}
+	if advertisedPort == 443 && net.ParseIP(*host) != nil {
+		log.Fatal("порт 443 требует домен: на голый IP обычный сертификат не выпускается, Android отвечает Failed to fetch")
+	}
+
+	// Домены relay и Blossom не выводятся из --host: у агента это часто IP:8443.
+	relayURL, err := pairing.ServiceURL("wss", *relayDomain)
+	if err != nil {
+		log.Fatal(err)
+	}
+	blossomURL, err := pairing.ServiceURL("https", *blossomDomain)
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	if err := os.MkdirAll(*stateDir, 0o700); err != nil {
@@ -63,25 +89,6 @@ func main() {
 		log.Fatalf("не удалось загрузить/создать TLS-сертификат: %v", err)
 	}
 
-	if firstRun {
-		fingerprint, err := tlscert.Fingerprint(cert)
-		if err != nil {
-			log.Fatalf("не удалось вычислить отпечаток сертификата: %v", err)
-		}
-		code, err := pairing.Encode(pairing.Code{
-			Host:        *host,
-			Port:        *port,
-			Token:       auth.EncodeToken(token),
-			Fingerprint: fingerprint,
-		})
-		if err != nil {
-			log.Fatalf("не удалось закодировать пейринг-код: %v", err)
-		}
-		fmt.Println("=== Пейринг-код (вставьте в приложение Уголок при сопряжении, показывается только один раз) ===")
-		fmt.Println(code)
-		fmt.Println("=================================================================================")
-	}
-
 	startTime := time.Now()
 
 	var statusFn func() httpapi.Status
@@ -89,7 +96,13 @@ func main() {
 	if *composeDir == "" {
 		// И1-совместимость: без --compose-dir агент не трогает docker вовсе.
 		statusFn = func() httpapi.Status {
-			return httpapi.Status{Version: version, UptimeSeconds: int64(time.Since(startTime).Seconds())}
+			return httpapi.Status{
+				Version:       version,
+				UptimeSeconds: int64(time.Since(startTime).Seconds()),
+				Relay:         relayURL,
+				Blossom:       blossomURL,
+				Push:          httpapi.PushURL(*relayDomain),
+			}
 		}
 	} else {
 		if *relayDomain == "" || *blossomDomain == "" || *turnExternalIP == "" {
@@ -103,19 +116,23 @@ func main() {
 		// поэтому достаточно Setenv здесь, без отдельного .env файла.
 		os.Setenv("RELAY_DOMAIN", *relayDomain)
 		os.Setenv("BLOSSOM_DOMAIN", *blossomDomain)
+		os.Setenv("AGENT_DOMAIN", *host)
 
 		turnSecretPath := filepath.Join(*stateDir, "turn-secret.hex")
 		turnSecret, err := auth.LoadOrCreateToken(turnSecretPath)
 		if err != nil {
 			log.Fatalf("не удалось загрузить/создать TURN-секрет: %v", err)
 		}
+		// В coturn.conf попадает hex-строка файла, не сырые байты LoadOrCreateToken.
+		// HMAC по сырым байтам coturn отвергает: check_stun_auth не находит креды.
+		staticSecret := selfHostTurnSecret(turnSecret)
 
 		renderedDir := filepath.Join(*composeDir, "rendered")
 		cfg := render.Config{
 			RelayDomain:    *relayDomain,
 			RelayName:      *relayName,
 			BlossomDomain:  *blossomDomain,
-			TurnSecret:     auth.EncodeToken(turnSecret),
+			TurnSecret:     staticSecret,
 			TurnRealm:      *turnRealm,
 			TurnExternalIP: *turnExternalIP,
 		}
@@ -130,29 +147,53 @@ func main() {
 		if _, err := tlscert.LoadOrGenerate(filepath.Join(turnCertsDir, "cert.pem"), filepath.Join(turnCertsDir, "key.pem")); err != nil {
 			log.Fatalf("не удалось загрузить/создать TLS-сертификат TURN: %v", err)
 		}
+		if err := render.GrantTree(turnCertsDir, 65534, 65534); err != nil {
+			log.Fatalf("не удалось отдать сертификаты TURN процессу coturn: %v", err)
+		}
 
 		if err := ensureBlossomEnv(filepath.Join(*composeDir, "blossom.env")); err != nil {
 			log.Fatalf("не удалось подготовить blossom.env: %v", err)
 		}
 
+		if err := runPushSetup(*composeDir, *relayDomain, *blossomDomain); err != nil {
+			log.Fatalf("не удалось подготовить push-мост: %v", err)
+		}
+
 		if err := orchestrator.ComposeUp(orchestrator.RealRunner, *composeDir); err != nil {
 			log.Fatalf("не удалось поднять docker compose стек (%s): %v", *composeDir, err)
 		}
+		pushURL := httpapi.PushURL(*relayDomain)
 		statusFn = func() httpapi.Status {
 			services, err := orchestrator.ComposeStatus(orchestrator.RealRunner, *composeDir)
 			if err != nil {
 				log.Printf("ошибка получения статуса docker compose: %v", err)
 				services = nil
 			}
-			return httpapi.Status{Version: version, UptimeSeconds: int64(time.Since(startTime).Seconds()), Services: services}
+			return httpapi.Status{
+				Version:       version,
+				UptimeSeconds: int64(time.Since(startTime).Seconds()),
+				Services:      services,
+				Relay:         relayURL,
+				Blossom:       blossomURL,
+				Push:          pushURL,
+			}
 		}
 
-		turnURIs := []string{
-			"turn:" + *turnExternalIP + ":3478",
-			"turns:" + *turnExternalIP + ":5349",
-		}
+		// Не turns:5349: сертификат coturn самоподписанный, браузер и Android его
+		// отклоняют. UDP и TCP 3478 работают без этого доверия.
+		turnURIs := turncreds.BrowserTurnURIs(*turnExternalIP)
 		turnCredsFn = func() (turncreds.Credentials, error) {
-			return turncreds.Mint(turnSecret, turnCredentialsTTL, time.Now(), turnURIs), nil
+			return mintSelfHostTurn(staticSecret, turnCredentialsTTL, time.Now(), turnURIs), nil
+		}
+	}
+
+	if firstRun {
+		fingerprint, err := pairingFingerprint(cert, *host, *port, advertisedPort, nil, publicCertWait)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := writePairingCode(*host, advertisedPort, auth.EncodeToken(token), fingerprint, relayURL, blossomURL, httpapi.PushURL(*relayDomain)); err != nil {
+			log.Fatalf("не удалось закодировать пейринг-код: %v", err)
 		}
 	}
 
@@ -166,6 +207,75 @@ func main() {
 
 	log.Printf("агент слушает :%d (host=%s)", *port, *host)
 	log.Fatal(server.ListenAndServeTLS("", ""))
+}
+
+// pairingFingerprint — отпечаток для пейринг-кода.
+// Порт в коде совпадает с портом прослушивания: клиент видит локальный
+// самоподписанный сертификат, его и кладём.
+// Порт другой (установщик передаёт 443): клиент проверяет сертификат
+// Caddy на этом порту. Локальный сертификат :8443 туда подставлять нельзя,
+// даже если публичный ещё не выпустился.
+func pairingFingerprint(local tls.Certificate, host string, listenPort, advertisedPort int, cfg *tls.Config, wait time.Duration) (string, error) {
+	if advertisedPort == listenPort {
+		return tlscert.Fingerprint(local)
+	}
+	log.Printf("жду сертификат %s на 127.0.0.1:%d. Самоподписанный сертификат :%d в пейринг-код не кладу", host, advertisedPort, listenPort)
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	fp, err := tlscert.WaitLeafFingerprint(ctx, net.JoinHostPort("127.0.0.1", strconv.Itoa(advertisedPort)), host, cfg, 3*time.Second)
+	if err != nil {
+		return "", fmt.Errorf("не дождался сертификата %s:%d, который проверяет клиент. Самоподписанный сертификат :%d в код не кладу: %w", host, advertisedPort, listenPort, err)
+	}
+	return fp, nil
+}
+
+func writePairingCode(host string, port int, tokenHex, fingerprint, relayURL, blossomURL, pushURL string) error {
+	code, err := pairing.Encode(pairing.Code{
+		Host:        host,
+		Port:        port,
+		Token:       tokenHex,
+		Fingerprint: fingerprint,
+		Relay:       relayURL,
+		Blossom:     blossomURL,
+		Push:        pushURL,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Println("=== Пейринг-код (вставьте в приложение Уголок при сопряжении, показывается только один раз) ===")
+	fmt.Println(code)
+	for _, line := range pairing.DescribeEndpoints(relayURL, blossomURL) {
+		fmt.Println(line)
+	}
+	fmt.Println("=================================================================================")
+	return nil
+}
+
+// selfHostTurnSecret — значение static-auth-secret. Тот же текст, что агент
+// пишет в turn-secret.hex и в отрендеренный coturn.conf.
+func selfHostTurnSecret(raw []byte) string {
+	return auth.EncodeToken(raw)
+}
+
+// mintSelfHostTurn подписывает креды ключом coturn, не сырым токеном.
+func mintSelfHostTurn(staticSecret string, ttl time.Duration, now time.Time, uris []string) turncreds.Credentials {
+	return turncreds.Mint([]byte(staticSecret), ttl, now, uris)
+}
+
+// runPushSetup создаёт секреты ntfy и моста до общего compose up.
+// Повторный запуск скрипта не вращает уже записанный токен.
+func runPushSetup(composeDir, relayDomain, blossomDomain string) error {
+	script := filepath.Join(composeDir, "setup-push.sh")
+	cmd := exec.Command("bash", script)
+	cmd.Dir = composeDir
+	cmd.Env = append(os.Environ(),
+		"COMPOSE_DIR="+composeDir,
+		"RELAY_DOMAIN="+relayDomain,
+		"BLOSSOM_DOMAIN="+blossomDomain,
+	)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
 }
 
 // ensureBlossomEnv создаёт env-файл Blossom с правами 600, если его ещё нет, и

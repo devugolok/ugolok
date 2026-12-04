@@ -103,6 +103,28 @@ test("ring timeout: caller -> ENDED(no_answer)", () => {
 	assert.deepEqual(names(r.commands), ["SEND_HANGUP", "CLOSE_PC", "EMIT"]);
 });
 
+test("SIGNAL_NOT_DELIVERED: caller из OUTGOING_RINGING -> ENDED(signal_failed)", () => {
+	let s = idle();
+	let r = reduce(s, { type: "USER_PLACE_CALL", peerPubkey: BOB, myPubkey: ALICE });
+	s = r.state;
+	r = reduce(s, { type: "SIGNAL_NOT_DELIVERED", sessionId: s.sessionId });
+	assert.equal(r.state.name, "ENDED");
+	assert.equal(r.state.reason, "signal_failed");
+	assert.deepEqual(names(r.commands), ["SEND_HANGUP", "CLOSE_PC", "CANCEL_TIMER", "CANCEL_TIMER", "EMIT"]);
+});
+
+test("SIGNAL_NOT_DELIVERED: callee из CONNECTING -> ENDED(signal_failed)", () => {
+	let s = idle();
+	let r = reduce(s, { type: "REMOTE_OFFER", sdp: "offer", sessionId: SID, fromPubkey: ALICE, myPubkey: BOB });
+	s = r.state;
+	r = reduce(s, { type: "USER_ACCEPT", sessionId: SID });
+	s = r.state;
+	r = reduce(s, { type: "SIGNAL_NOT_DELIVERED", sessionId: SID });
+	assert.equal(r.state.name, "ENDED");
+	assert.equal(r.state.reason, "signal_failed");
+	assert.deepEqual(names(r.commands), ["SEND_HANGUP", "CLOSE_PC", "CANCEL_TIMER", "CANCEL_TIMER", "EMIT"]);
+});
+
 test("ring timeout: callee -> ENDED(missed)", () => {
 	let s = idle();
 	let r = reduce(s, { type: "REMOTE_OFFER", sdp: "offer", sessionId: SID, fromPubkey: ALICE, myPubkey: BOB });

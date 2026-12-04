@@ -9,7 +9,7 @@
 import * as Comlink from "comlink";
 import CryptoWorker from "../../../workers/crypto.worker.js?worker&inline";
 import { BUILD_DEFAULT_RELAYS as DEFAULT_RELAYS, BUILD_BOOTSTRAP_RELAYS } from "../../../config.js";
-import { readBootstrapEndpoints } from "../../../domain/settings/bootstrap-endpoints.js";
+import { readBootstrapEndpoints, setSelfHostedTurnPairing } from "../../../domain/settings/bootstrap-endpoints.js";
 import { getRuntimeConfig } from "../../../domain/settings/runtime-config.js";
 import { installCandidateSource } from "../../../domain/settings/endpoint-source.js";
 import { endpointRegistry, connectWaitMs } from "../../../core/transport/endpoint-candidates.js";
@@ -24,7 +24,8 @@ import { runBootstrap, getSyncState } from "../../../core/sync/bootstrap.js";
 import { shouldSkipColdBootstrap } from "../warm-unlock.js";
 import { startIncrementalSync } from "../../../core/sync/incremental-sync.js";
 import { rebuildGroups, rebuildEffectivePermissions } from "../../../domain/events/handlers.js";
-import { startCallSignalSubscription } from "./routes/calls.js";
+import { refreshCallSignalSubscription, startCallSignalSubscription } from "./routes/calls.js";
+import { refreshSessionPresence, startSessionPresence } from "./routes/presence.js";
 import { syncMirroredHistory, refreshLiveMirrorSubscription } from "./routes/mirror.js";
 import { refreshFileShareGrantSubscription, refreshFileSubtreeOpSubscription } from "./routes/files.js";
 import { startDiscoveryMaintenance } from "./routes/discovery.js";
@@ -42,11 +43,11 @@ import { ensureOwnKeyPackagePublished, sweepPendingAcks } from "../../../domain/
 import { syncDeviceMembership } from "../../../domain/messaging/devices.js";
 import { deriveMasterSecret, deriveMirrorKey } from "../../../core/crypto/derivation.js";
 import { bumpMessagingActivity } from "../chats.js";
-import { outgoingRequests, configureContactRuntime, reconcileContactsFromEventLog, syncContactDecisionsFromRelay, hydrateProfilesFromCache, setOutgoingPeersListener, refreshGroups, resetProfileRetryState, trimWatchedProfiles, ownDiscoveryVisible } from "../contacts.js";
+import { contacts, outgoingRequests, configureContactRuntime, reconcileContactsFromEventLog, syncContactDecisionsFromRelay, hydrateProfilesFromCache, setOutgoingPeersListener, refreshGroups, resetProfileRetryState, trimWatchedProfiles, ownDiscoveryVisible } from "../contacts.js";
 import { configureCallRuntime } from "../call.js";
 import { backfillOwnChannelGrants, listOwnedChannels } from "../../../domain/content/channel.js";
 import { rebuildChannelVisibilityGroups } from "../../../domain/content/channel-visibility.js";
-import { loadUiSettings, saveUiSettings, hasLocalUiSettings, rebuildUiSettings, applyUiSettingsEvents, KIND_UI_SETTINGS } from "../../../domain/settings/ui-settings.js";
+import { loadUiSettings, saveUiSettings, hasLocalUiSettings, rebuildUiSettings, applyUiSettingsEvents, KIND_UI_SETTINGS, selfHostedServiceUrls } from "../../../domain/settings/ui-settings.js";
 import { buildRelayListEvent, parseRelayListEvent } from "../../../domain/identity/relay-list.js";
 import { buildDmRelayListEvent } from "../../../domain/identity/dm-relay-list.js";
 import { rebuildReadStatus } from "../../../domain/messaging/read-status.js";
@@ -68,13 +69,16 @@ import { createResilientVerify } from "../../../core/transport/resilient-verify.
 import { verify as verifySignature } from "../../../core/crypto/sign.js";
 
 import { synced, connectSession, live, waitForConnState } from "./session-state.js";
+import { pairedMemberState, pairedRelayUrl, relayMembers, setPairedRelayUrl } from "../paired-relay.js";
 import { attachRelayPool, relayPoolEvent, requestOutboxDrain } from "./supervisor.js";
 
 let lastSessionPubkey = null;
 let bufferRetryTimer = null; // Этап 3 (З3.3) — периодический ретрай буфера 445 (нет группы/decrypt fail)
 let ackSweepTimer = null; // Этап 5 (З5.5) — периодическая проверка "не пора ли явно подтвердить"
+let sessionPresenceStop = null;
 
-// Таймеры сценария входа (буфер 445, подтверждения) — сбрасывает teardown() сеанса.
+// Таймеры сценария входа (буфер 445, подтверждения, присутствие) — сбрасывает teardown() сеанса.
+// pairedRelayUrl не чистим: на время реконнекта баннер и так видит пустой состав членов.
 export function stopSweepTimers() {
 	if (bufferRetryTimer) {
 		clearInterval(bufferRetryTimer);
@@ -84,6 +88,11 @@ export function stopSweepTimers() {
 		clearInterval(ackSweepTimer);
 		ackSweepTimer = null;
 	}
+	if (sessionPresenceStop) {
+		sessionPresenceStop();
+		sessionPresenceStop = null;
+	}
+	relayMembers.value = [];
 }
 
 // Найдено на реальном использовании: невалидный pubkeyHex (напр. нечётной длины)
@@ -167,6 +176,7 @@ export async function connect(pubkeyHex, privKey, dbKey, hooks) {
 	// соединение (DESIGN.md, "ключевое архитектурное решение") — весь код ниже,
 	// обращающийся к `connection`, не меняется ни строкой.
 	const localSettings = await loadUiSettings(pubkeyHex, dbKey);
+	setSelfHostedTurnPairing(localSettings.selfHostedServer);
 	if (!connectSession.isLive(epoch)) return;
 	let relayEntries = localSettings.relayUrls;
 	// Этап 61 — ни разу не подключались с ЭТОГО устройства этим pubkey: прежде
@@ -199,8 +209,11 @@ export async function connect(pubkeyHex, privKey, dbKey, hooks) {
 		relayEntries = [{ url: boot.relayUrl || DEFAULT_RELAYS[0] || "ws://127.0.0.1:7777", read: true, write: true }];
 	}
 	setOwnRelayUrls(relayEntries.map((e) => e.url));
+	setPairedRelayUrl(selfHostedServiceUrls(localSettings.selfHostedServer, null).relay);
 	if (!connectSession.isLive(epoch)) return;
-	const pool = createRelayPool(relayEntries, {
+	let pool = null;
+	let instanceSubsReady = false;
+	pool = createRelayPool(relayEntries, {
 		privKey,
 		// TZ-diag-trace.md §2.5 — общий сокет аккаунта (звонок 1:1 сигналит
 		// через него же, см. configureCallRuntime ниже); record() сам решает,
@@ -209,8 +222,18 @@ export async function connect(pubkeyHex, privKey, dbKey, hooks) {
 		// Решения по состоянию пула (connState, отклонение висящих publish, очередь, повтор входа) —
 		// у надзирателя автоматов (supervisor.js). Событие пула, который уже не текущий (смена relay,
 		// выход, повторный вход), автомат связи игнорирует — см. machines/relay-link.js.
-		onStateChange: (s) => relayPoolEvent(pool, s),
+		onStateChange: (s) => {
+			if (pool) relayPoolEvent(pool, s);
+		},
+		onMembers: () => {
+			if (pool) relayMembers.value = pool.getMembers();
+			if (instanceSubsReady) {
+				refreshCallSignalSubscription();
+				refreshSessionPresence();
+			}
+		},
 	});
+	relayMembers.value = pool.getMembers();
 	if (!connectSession.isLive(epoch)) {
 		pool.close();
 		return;
@@ -268,7 +291,15 @@ export async function connect(pubkeyHex, privKey, dbKey, hooks) {
 
 	// Этап 48 — голосовая связь: один call-runtime на подключение (тот же принцип,
 	// что configureDefaultBackend в app.jsx, этап 47) — publisher.publish уже готов.
-	configureCallRuntime({ myPubkey: pubkeyHex, privKey, publish, dbKey, getRelayState: () => live.connection.getState() });
+	configureCallRuntime({
+		myPubkey: pubkeyHex,
+		privKey,
+		publish,
+		dbKey,
+		// Агрегат пула остаётся «connected», пока жив официальный релей.
+		// Звонок при сопряжении ждёт член острова, иначе 25 с пишем в пустоту.
+		getRelayState: () => (pairedRelayUrl.value ? pairedMemberState() : live.connection.getState()),
+	});
 	// Гудок звонящего — RING_TIMEOUT (60 с) и не ждёт, пока подтянется история. Подписка на
 	// kind 20075 сразу после реле, иначе холодный ответ с пальца опаздывает.
 	startCallSignalSubscription(pubkeyHex, verifyBatch);
@@ -280,6 +311,17 @@ export async function connect(pubkeyHex, privKey, dbKey, hooks) {
 	});
 	await configureContactRuntime({ ownerPubkey: pubkeyHex, privKey, dbKey, publish });
 	if (!connectSession.isLive(epoch)) return;
+	if (sessionPresenceStop) sessionPresenceStop();
+	sessionPresenceStop = startSessionPresence({
+		pubkeyHex,
+		privKey,
+		publish,
+		verifyBatch,
+		getAuthors: () => contacts.value,
+	});
+	instanceSubsReady = true;
+	refreshCallSignalSubscription();
+	refreshSessionPresence();
 	// Счётчик «Кто здесь» читает панель на любом экране. Снимок и подписка
 	// сессионные, не экранные. Ошибка снимка не обрывает connect(): иначе
 	// ensureConnected на уже живом пуле выйдет и не дойдёт до gift wrap.
@@ -364,6 +406,7 @@ export async function connect(pubkeyHex, privKey, dbKey, hooks) {
 		}
 		if (settingsConfirmed) {
 			const settingsAfterRebuild = await loadUiSettings(pubkeyHex, dbKey);
+			setSelfHostedTurnPairing(settingsAfterRebuild.selfHostedServer);
 			getPublisher().publish(buildRelayListEvent(privKey, settingsAfterRebuild.relayUrls)).catch(() => {});
 			// Этап 60 — тот же backfill-принцип, для kind:10050 (NIP-17, "куда мне
 			// присылайте") — только read-relay, см. ui-settings.js's publishRelayList.

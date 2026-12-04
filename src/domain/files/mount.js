@@ -6,6 +6,7 @@
 // не применяется к получателю доли — доказательство см. DESIGN.md, этап
 // 53 И6, п.3.
 import { decryptShareGrant, decryptSubtreeOp, peekSubtreeOpVersion, deriveShareFileKey } from "../../core/crypto/share-key.js";
+import { sanitizeServerHint } from "./servers.js";
 import { createFolder, purge } from "./ops.js";
 import { applyOp, createInitialState } from "./tree.js";
 import { validTime } from "./node-times.js";
@@ -84,7 +85,7 @@ export async function applyMountSubtreeEvent(recipientPubkey, dbKey, mountId, ev
 	for (const op of ops) {
 		S = applyOp(S, op);
 		if (op.type === "create" && op.kind === "file" && op.plaintextDigest) {
-			await saveMountFileMeta(recipientPubkey, mountId, op.id, op.plaintextDigest, matchedVersion);
+			await saveMountFileMeta(recipientPubkey, mountId, op.id, op.plaintextDigest, matchedVersion, sanitizeServerHint(op.servers));
 		}
 	}
 	await saveMountState(recipientPubkey, mountId, S);

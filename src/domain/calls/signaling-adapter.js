@@ -4,6 +4,7 @@
 
 import { encrypt as nip44Encrypt, decrypt as nip44Decrypt } from "../../core/crypto/nip44.js";
 import { sign } from "../../core/crypto/sign.js";
+import { relayNowSec } from "../transport/relay-clock.js";
 
 export const CALL_SIGNAL_KIND = 20075;
 
@@ -16,7 +17,7 @@ export const CALL_SIGNAL_KIND = 20075;
 // hTopic комнаты, событие получает ВТОРОЙ тег ["h", hTopic] — им ловит подписка
 // room-transport.js, шифрование НЕ меняется (по-прежнему NIP-44 попарно, §5.3
 // решение: не заводить симметричный режим на kSess — сигналинг паренный по природе).
-export function buildCallSignalEvent(privKey, peerPubkey, payload, createdAt = Math.floor(Date.now() / 1000), hTopic) {
+export function buildCallSignalEvent(privKey, peerPubkey, payload, createdAt = relayNowSec(), hTopic) {
 	const plaintext = JSON.stringify(payload);
 	const content = nip44Encrypt(plaintext, privKey, peerPubkey);
 	const tags = hTopic ? [["p", peerPubkey], ["h", hTopic]] : [["p", peerPubkey]];

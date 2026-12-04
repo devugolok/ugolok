@@ -142,7 +142,7 @@ git checkout main
 
 ## 10. Публичное зеркало
 
-Открытый код для всех — <https://github.com/devugolok/ugolok>. Это **зеркало без истории**: `scripts/publish-mirror.sh [ref]` берёт дерево `main` (без внутренних `PROCESS-DOCS/`, `FEATURE-SPECS/`, `FILES-DOCS/`, `ASSETS-SOURCE/`) и кладёт его в зеркало одним новым коммитом от `Ugolok <dev@ugolok.tech>` с датой в UTC. История рабочего репозитория наружу не уходит.
+Открытый код для всех — <https://github.com/devugolok/ugolok>. Это **зеркало без истории**: `scripts/publish-mirror.sh [ref] [ветка-зеркала]` берёт дерево указанной ветки (без внутренних `PROCESS-DOCS/`, `FEATURE-SPECS/`, `FILES-DOCS/`, `ASSETS-SOURCE/`) и кладёт его в зеркало одним новым коммитом от `Ugolok <dev@ugolok.tech>` с датой в UTC. История рабочего репозитория наружу не уходит. Без второго аргумента коммит уходит в `main` зеркала. Установщик своего сервера клонирует ветку `dev` зеркала, не `main`: `scripts/publish-mirror.sh dev dev`.
 
 Пушит скрипт отдельным SSH-ключом зеркала (`~/.ssh/ugolok_mirror_ed25519`, deploy key с правом записи только в этот репозиторий), не личным ключом. Без изменений в дереве новый коммит не создаётся. Пробный прогон: `MIRROR_DRY_RUN=1 scripts/publish-mirror.sh`.
 

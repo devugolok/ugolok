@@ -15,13 +15,38 @@
 # порты (3478/5349) напрямую, не через Caddy.
 
 {$RELAY_DOMAIN} {
-	reverse_proxy relay:7777
+	# Тот же порядок, что deploy/caddy/prod.caddy: /push/register — мост,
+	# /push/webhook* — тоже мост (без PUSH_WEBHOOK_ENABLED отвечает 404, не ntfy),
+	# остальные /push/* — топики ntfy со срезанным префиксом.
+	handle /push/register {
+		reverse_proxy push-bridge-server:8091
+	}
+	handle /push/webhook* {
+		reverse_proxy push-bridge-server:8091
+	}
+	handle_path /push/* {
+		reverse_proxy ntfy:80
+	}
+	handle {
+		reverse_proxy relay:7777
+	}
 }
 
 {$BLOSSOM_DOMAIN} {
 	request_body {
 		max_size 512MB
 	}
+	# GET/HEAD файла с диска отдаёт file_server ниже и до Blossom не доходит.
+	# OPTIONS у приложения уже с Access-Control-Allow-Origin, сам GET — нет,
+	# и браузер на ugolok.tech / test.ugolok.tech прячет тело («Failed to fetch»).
+	# «?» пишет заголовок только если его ещё нет и откладывает запись до ответа:
+	# reverse_proxy не стирает то, что поставил Caddy, и не затирает CORS,
+	# который приложение уже прислало (в том числе X-Quota-*).
+	header ?Access-Control-Allow-Origin "*"
+	header ?Access-Control-Allow-Methods "GET, HEAD, PUT, DELETE, OPTIONS"
+	header ?Access-Control-Allow-Headers "Authorization, Content-Type, X-SHA-256, X-Content-Type, X-Content-Length, Range"
+	header ?Access-Control-Expose-Headers "Content-Length, Content-Range, Accept-Ranges, X-Reason, X-SHA-256"
+	header ?Access-Control-Max-Age "600"
 	@blob {
 		method GET HEAD
 		path_regexp blobhash ^/([0-9a-f]{2})([0-9a-f]{62})$
@@ -46,6 +71,18 @@
 	handle {
 		reverse_proxy blossom:8000 {
 			flush_interval -1
+		}
+	}
+}
+
+# Агент снаружи — обычный сертификат Let's Encrypt на домене сервера.
+# Внутри он слушает свой самоподписанный :8443 только для этого прокси.
+# Корень домена не сайт: маршрута «/» у агента нет, браузер получает 404.
+{$AGENT_DOMAIN} {
+	reverse_proxy https://host.docker.internal:8443 {
+		transport http {
+			tls
+			tls_insecure_skip_verify
 		}
 	}
 }

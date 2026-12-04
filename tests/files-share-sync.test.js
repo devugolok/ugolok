@@ -122,6 +122,7 @@ test("новый файл в общей папке доходит до чита�
 	assert.equal(ops[0].parentId, ROOT_ID, "прямой ребёнок корня доли — под виртуальным ROOT_ID читателя");
 	assert.equal(JSON.stringify(ops[0]).includes("fileKey"), false, "ключ файла ВЛАДЕЛЬЦА в операцию для читателя не попадает");
 	assert.notEqual(ops[0].blob, manifestDigest, "читатель получает копию под ключом доли, не блоб владельца");
+	assert.deepEqual(ops[0].servers, ["https://blossom.test"], "живая синхронизация тоже называет blossom копии");
 	const manifest = await getManifest(ops[0].blob, netOpts(ctx.fetchImpl));
 	const roundtrip = await getRange(manifest, deriveShareFileKey(keyHex, ops[0].plaintextDigest), 0, manifest.size, netOpts(ctx.fetchImpl));
 	assert.deepEqual(roundtrip, bytes, "читатель реально расшифровывает файл своим производным ключом");

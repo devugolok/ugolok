@@ -316,12 +316,25 @@ export async function deleteMountState(ownerPubkey, mountId) {
 // СОБЫТИЕ с этим опом (peekSubtreeOpVersion, share-key.js) — НЕ обязательно
 // текущая версия mount'а (revoke ротирует ключ вперёд, старые файлы
 // остаются производными от СВОЕЙ эпохи).
-export async function saveMountFileMeta(ownerPubkey, mountId, nodeId, plaintextDigest, version) {
-	await db.table("files_mount_file_meta").put({ ownerPubkey, mountId, id: nodeId, plaintextDigest, version });
+// servers — blossom, куда владелец залил копию (подсказка чтения). Поля нет в индексе,
+// версию схемы не поднимаем. Повтор операции без адреса не затирает уже известный.
+export async function saveMountFileMeta(ownerPubkey, mountId, nodeId, plaintextDigest, version, servers) {
+	let kept = Array.isArray(servers) && servers.length ? servers : undefined;
+	if (!kept) {
+		const prev = await db.table("files_mount_file_meta").get([ownerPubkey, mountId, nodeId]);
+		if (Array.isArray(prev?.servers) && prev.servers.length) kept = prev.servers;
+	}
+	const row = { ownerPubkey, mountId, id: nodeId, plaintextDigest, version };
+	if (kept) row.servers = kept;
+	await db.table("files_mount_file_meta").put(row);
 }
 
 export async function getMountFileMeta(ownerPubkey, mountId, nodeId) {
 	return db.table("files_mount_file_meta").get([ownerPubkey, mountId, nodeId]);
+}
+
+export async function listMountFileMeta(ownerPubkey, mountId) {
+	return db.table("files_mount_file_meta").where("[ownerPubkey+mountId]").equals([ownerPubkey, mountId]).toArray();
 }
 
 export async function deleteMountFileMeta(ownerPubkey, mountId) {
