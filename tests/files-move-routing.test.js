@@ -139,6 +139,7 @@ test("routeMove: move ЧЕРЕЗ границу непересекающихся
 	assert.equal(byId[y].parentId, x, "потомок Y сохраняет реальный parentId (X), сам X не переродителен внутри снимка");
 	assert.equal(byId[y].name, "Y.txt");
 	assert.ok(byId[y].plaintextDigest, "файл честно перезалит — несёт plaintextDigest для деривации (6.6b)");
+	assert.deepEqual(byId[y].servers, ["https://blossom.test"], "файл, вошедший в долю, называет blossom копии");
 
 	const derivedKey = deriveShareFileKey(bobKey, byId[y].plaintextDigest);
 	const manifest = await getManifest(byId[y].blob, netOpts(fetchImpl));

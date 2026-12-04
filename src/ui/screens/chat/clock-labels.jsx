@@ -7,6 +7,7 @@ import { t, currentLocale } from "../../signals/i18n.js";
 import { useClock, wakeClockAt } from "../../signals/clock.js";
 import { formatLastSeen } from "../../format-last-seen.js";
 import { clampLastSeenAt } from "../../../domain/messaging/peer-presence.js";
+import { isPresenceFresh } from "../../../domain/messaging/session-presence.js";
 import { shouldOfferChatOpenResend, CHAT_OPEN_RESEND_AFTER_MS } from "../../../domain/messaging/chat-open-resend.js";
 import { shouldOfferChatRecover, CHAT_RECOVER_OFFER_AFTER_MS } from "../../../domain/messaging/chat-recover.js";
 
@@ -14,7 +15,9 @@ import { shouldOfferChatRecover, CHAT_RECOVER_OFFER_AFTER_MS } from "../../../do
 // (clampLastSeenAt(lastSeenAt) != null) — тогда подпись непустая.
 export function LastSeenLabel({ lastSeenAt }) {
 	const nowTick = useClock();
-	const clamped = clampLastSeenAt(lastSeenAt, Math.floor(nowTick / 1000));
+	const nowSec = Math.floor(nowTick / 1000);
+	const clamped = clampLastSeenAt(lastSeenAt, nowSec);
+	if (clamped != null && isPresenceFresh(clamped, nowSec)) return t("contacts.card.online");
 	return formatLastSeen(clamped == null ? null : clamped * 1000, nowTick, { locale: currentLocale.value });
 }
 

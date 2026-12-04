@@ -12,10 +12,17 @@ import {
 	setActiveBlossomUrl,
 	pairSelfHostedServer,
 	unpairSelfHostedServer,
+	selfHostedApplyNotice,
 	SelfHostedFingerprintMismatchError,
 } from "../../domain/settings/ui-settings.js";
 import { publish, reconnectWithNewSettings } from "../signals/transport.js";
+import { setPairedRelayUrl } from "../signals/paired-relay.js";
 import { decodePairingCode, fetchAgentStatus } from "../../domain/selfhost/pairing.js";
+import { getSelfHostedTurnSnapshot, resolveCallIceServers } from "../../domain/settings/bootstrap-endpoints.js";
+import { getPeerLastSeenAt } from "../../domain/messaging/peer-presence.js";
+import { isPresenceFresh } from "../../domain/messaging/session-presence.js";
+import { instancePushUrl } from "../../domain/push/selfhost-bridge.js";
+import { rebindPushToActiveBridge } from "../../domain/push/registration.js";
 import { requestNotificationPermission, NOTIFICATION_LEVELS } from "../../domain/notifications/notifier.js";
 import { contacts, refreshContacts } from "../signals/contacts.js";
 import { listOwnedChannels, listSubscribedChannels } from "../../domain/content/channel.js";
@@ -357,31 +364,125 @@ function RelayListEditor({ urls, onAdd, onRemove, onSetRole, busy }) {
 // host:port/ в отдельной вкладке и не принял самоподписанный сертификат,
 // см. CONTRACTS.md "Этап 63, И3": браузер не даёт JS проверить TLS-
 // сертификат напрямую, единственный реальный путь — штатный browser-flow).
-function SelfHostedSection({ ownerPubkey, privKey, dbKey }) {
-	const [settings, setSettings] = useState(null);
+function SelfHostedTurnPanel({ status, turnSnap, peerRows }) {
+	const coturn = (status?.services || []).find((s) => String(s?.Service || "").toLowerCase() === "coturn");
+	const coturnState = coturn ? String(coturn.State || "") : "";
+	const uris = (turnSnap?.uris || []).join(", ");
+	let clientLine = t("profile.selfHosted.turnClientUnchecked");
+	if (turnSnap?.active && turnSnap.status === "ok" && uris) clientLine = t("profile.selfHosted.turnClientOk", { uris });
+	else if (turnSnap?.active && turnSnap.status === "unavailable") clientLine = t("profile.selfHosted.turnClientUnavailable");
+	const onServer = peerRows.filter((row) => row.onInstance);
+	const offServer = peerRows.filter((row) => !row.onInstance);
+	return (
+		<div class="stack" style={{ "--gap": "var(--space-3xs)" }}>
+			<h4 class="t-title">{t("profile.selfHosted.turnHeading")}</h4>
+			{coturn ? (
+				<p>
+					{t("profile.selfHosted.turnService", { state: coturnState })}
+					{coturnState && coturnState !== "running" ? ` ${t("profile.selfHosted.turnServiceDown")}` : ""}
+				</p>
+			) : (
+				<p>{t("profile.selfHosted.turnServiceMissing")}</p>
+			)}
+			<p>{clientLine}</p>
+			<p style={{ color: "var(--muted)", fontSize: "0.85em" }}>{t("profile.selfHosted.turnMediaNote")}</p>
+			<p>{t("profile.selfHosted.turnPeerRule")}</p>
+			{peerRows.length === 0 ? (
+				<p style={{ color: "var(--muted)" }}>{t("profile.selfHosted.turnPeersNone")}</p>
+			) : (
+				<div class="stack" style={{ "--gap": "var(--space-3xs)" }}>
+					<p>{t("profile.selfHosted.turnPeersOn")}</p>
+					{onServer.length === 0 ? (
+						<p style={{ color: "var(--muted)" }}>{t("profile.selfHosted.turnPeersOnEmpty")}</p>
+					) : (
+						onServer.map((row) => <ContactIdentity key={row.pk} pubkey={row.pk} />)
+					)}
+					<p>{t("profile.selfHosted.turnPeersOff")}</p>
+					{offServer.length === 0 ? (
+						<p style={{ color: "var(--muted)" }}>{t("profile.selfHosted.turnPeersOffEmpty")}</p>
+					) : (
+						offServer.map((row) => <ContactIdentity key={row.pk} pubkey={row.pk} />)
+					)}
+				</div>
+			)}
+		</div>
+	);
+}
+
+function SelfHostedSection({ ownerPubkey, privKey, dbKey, settings, onChanged }) {
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
 	const [code, setCode] = useState("");
 	const [status, setStatus] = useState(null);
+	const [endpointNotice, setEndpointNotice] = useState(null);
+	const [turnSnap, setTurnSnap] = useState(null);
+	const [peerRows, setPeerRows] = useState([]);
+	const contactIds = contacts.value;
 
-	async function refresh() {
-		setSettings(await loadUiSettings(ownerPubkey, dbKey));
+	async function loadTurnAndPeers(isCancelled = () => false) {
+		if (!settings?.selfHostedServer) return;
+		if (settings.selfHostedServer.ownTurn === true) {
+			try {
+				await resolveCallIceServers();
+			} catch {
+				// ниже останется статус «креды не получены» или «ещё не спрашивали»
+			}
+		}
+		if (isCancelled()) return;
+		setTurnSnap(getSelfHostedTurnSnapshot());
+		const now = Math.floor(Date.now() / 1000);
+		const rows = [];
+		for (const pk of contactIds) {
+			const seen = await getPeerLastSeenAt(ownerPubkey, pk);
+			if (isCancelled()) return;
+			rows.push({ pk, onInstance: isPresenceFresh(seen, now) });
+		}
+		setPeerRows(rows);
 	}
 
 	useEffect(() => {
-		refresh().catch(() => {});
-	}, [ownerPubkey]);
+		if (!settings?.selfHostedServer) return undefined;
+		let cancel = false;
+		void loadTurnAndPeers(() => cancel);
+		return () => {
+			cancel = true;
+		};
+	}, [settings?.selfHostedServer?.host, settings?.selfHostedServer?.port, ownerPubkey, contactIds.join("|")]);
 
 	async function attemptPair(force) {
 		setError("");
+		setEndpointNotice(null);
 		setBusy(true);
 		try {
 			const pairing = decodePairingCode(code.trim());
 			const agentStatus = await fetchAgentStatus(pairing);
-			await pairSelfHostedServer(ownerPubkey, privKey, dbKey, pairing, publish, { force });
+			const push = instancePushUrl(agentStatus, pairing);
+			const applied = await pairSelfHostedServer(
+				ownerPubkey,
+				privKey,
+				dbKey,
+				push ? { ...pairing, push } : pairing,
+				publish,
+				{ force, status: agentStatus },
+			);
+			setEndpointNotice(selfHostedApplyNotice(applied));
+			if (applied.relay) setPairedRelayUrl(applied.relay);
+			try {
+				await rebindPushToActiveBridge(ownerPubkey, privKey, dbKey);
+			} catch {
+				// сопряжение уже сохранено; следующий вход повторит регистрацию
+			}
 			setStatus(agentStatus);
 			setCode("");
-			await refresh();
+			await onChanged();
+			if (applied.blossomChanged) resetQuotaForServerChange();
+			if (applied.relayChanged) {
+				try {
+					await reconnectWithNewSettings(ownerPubkey, privKey, dbKeySig.value);
+				} catch (err) {
+					setError(errorMessage(err));
+				}
+			}
 		} catch (err) {
 			if (err instanceof SelfHostedFingerprintMismatchError) {
 				const confirmed = window.confirm(t("profile.selfHosted.fingerprintMismatchConfirm"));
@@ -410,9 +511,24 @@ function SelfHostedSection({ ownerPubkey, privKey, dbKey }) {
 		setBusy(true);
 		setError("");
 		try {
-			await unpairSelfHostedServer(ownerPubkey, privKey, dbKey, publish);
+			const dropped = await unpairSelfHostedServer(ownerPubkey, privKey, dbKey, publish);
+			setPairedRelayUrl("");
+			try {
+				await rebindPushToActiveBridge(ownerPubkey, privKey, dbKey);
+			} catch {
+				// отсоединение уже сохранено; следующий вход вернёт официальный мост
+			}
 			setStatus(null);
-			await refresh();
+			setEndpointNotice(null);
+			await onChanged();
+			if (dropped?.blossomChanged) resetQuotaForServerChange();
+			if (dropped?.relayChanged) {
+				try {
+					await reconnectWithNewSettings(ownerPubkey, privKey, dbKeySig.value);
+				} catch (err) {
+					setError(errorMessage(err));
+				}
+			}
 		} catch (err) {
 			setError(errorMessage(err));
 		} finally {
@@ -426,6 +542,7 @@ function SelfHostedSection({ ownerPubkey, privKey, dbKey }) {
 		setError("");
 		try {
 			setStatus(await fetchAgentStatus(settings.selfHostedServer));
+			await loadTurnAndPeers();
 		} catch (err) {
 			setError(errorMessage(err));
 		} finally {
@@ -455,6 +572,25 @@ function SelfHostedSection({ ownerPubkey, privKey, dbKey }) {
 						</strong>
 					</p>
 					<p style={{ color: "var(--muted)", fontSize: "0.85em" }}>{t("profile.selfHosted.fingerprintLabel", { fingerprint: paired.fingerprint })}</p>
+					{endpointNotice?.kind === "applied" && (
+						<p role="status">
+							{t("profile.selfHosted.endpointsApplied", { relay: endpointNotice.relay, blossom: endpointNotice.blossom })}
+						</p>
+					)}
+					{endpointNotice?.kind === "missing" && (
+						<p role="alert" style={{ color: "var(--bad)" }}>
+							{t("profile.selfHosted.endpointsMissing")}
+						</p>
+					)}
+					{endpointNotice?.kind === "manual" && (
+						<div role="alert" class="stack" style={{ "--gap": "var(--space-3xs)", color: "var(--bad)" }}>
+							{(endpointNotice.relay || endpointNotice.blossom) && <p>{t("profile.selfHosted.endpointsManualIntro")}</p>}
+							{endpointNotice.relay && <p>{t("profile.selfHosted.relayWhere", { url: endpointNotice.relay })}</p>}
+							{endpointNotice.blossom && <p>{t("profile.selfHosted.blossomWhere", { url: endpointNotice.blossom })}</p>}
+							{endpointNotice.missingRelay && <p>{t("profile.selfHosted.relayMissing")}</p>}
+							{endpointNotice.missingBlossom && <p>{t("profile.selfHosted.blossomMissing")}</p>}
+						</div>
+					)}
 					{status && (
 						<ul role="list">
 							{(status.services || []).map((s) => (
@@ -464,6 +600,7 @@ function SelfHostedSection({ ownerPubkey, privKey, dbKey }) {
 							))}
 						</ul>
 					)}
+					<SelfHostedTurnPanel status={status} turnSnap={turnSnap} peerRows={peerRows} />
 					<div style={{ display: "flex", gap: "var(--space-2xs)" }}>
 						<button type="button" class="btn btn--secondary" disabled={busy} onClick={handleRefreshStatus}>
 							{t("profile.selfHosted.refreshStatusButton")}
@@ -497,29 +634,18 @@ function SelfHostedSection({ ownerPubkey, privKey, dbKey }) {
 	);
 }
 
-function RelayBlossomSection({ ownerPubkey, privKey, dbKey }) {
-	const [settings, setSettings] = useState(null);
+function RelayBlossomSection({ ownerPubkey, privKey, dbKey, settings, onChanged }) {
 	const [busy, setBusy] = useState(false);
-
-	async function refresh() {
-		setSettings(await loadUiSettings(ownerPubkey, dbKey));
-	}
-
-	useEffect(() => {
-		refresh().catch(() => {});
-	}, [ownerPubkey]);
 
 	async function withBusy(fn) {
 		setBusy(true);
 		try {
 			await fn();
-			await refresh();
+			await onChanged();
 		} finally {
 			setBusy(false);
 		}
 	}
-
-	if (!settings) return null;
 
 	return (
 		<div class="stack" style={{ "--gap": "var(--space-m)" }}>
@@ -546,6 +672,31 @@ function RelayBlossomSection({ ownerPubkey, privKey, dbKey }) {
 				onSetActive={(url) => withBusy(async () => { await setActiveBlossomUrl(ownerPubkey, privKey, dbKey, url, publish); resetQuotaForServerChange(); })}
 			/>
 		</div>
+	);
+}
+
+// Списки релея и Blossom и блок «Свой сервер» на одной вкладке. Раньше у
+// каждой секции была своя копия settings, и после сопряжения обновлялся
+// только нижний блок: списки оставались прежними, пока человек не уйдёт
+// с вкладки. Одна загрузка на родителя — обе секции видят ту же запись.
+function NetworkServers({ ownerPubkey, privKey, dbKey }) {
+	const [settings, setSettings] = useState(null);
+
+	async function refresh() {
+		setSettings(await loadUiSettings(ownerPubkey, dbKey));
+	}
+
+	useEffect(() => {
+		refresh().catch(() => {});
+	}, [ownerPubkey]);
+
+	if (!settings) return null;
+
+	return (
+		<>
+			<RelayBlossomSection ownerPubkey={ownerPubkey} privKey={privKey} dbKey={dbKey} settings={settings} onChanged={refresh} />
+			<SelfHostedSection ownerPubkey={ownerPubkey} privKey={privKey} dbKey={dbKey} settings={settings} onChanged={refresh} />
+		</>
 	);
 }
 
@@ -1257,8 +1408,7 @@ export default function Settings() {
 					{/* Переехало из "Профиля": через что вы работаете — это
 					    настройка приложения, а не то, кем вы представляетесь. */}
 					<Panel title={t("settings.networkTitle")} hint={t("settings.networkHint")} icon={IconServer}>
-						<RelayBlossomSection ownerPubkey={ownerPubkey} privKey={privKey} dbKey={dbKey} />
-						<SelfHostedSection ownerPubkey={ownerPubkey} privKey={privKey} dbKey={dbKey} />
+						<NetworkServers ownerPubkey={ownerPubkey} privKey={privKey} dbKey={dbKey} />
 					</Panel>
 					<Panel flat>
 						<div class="set-list">

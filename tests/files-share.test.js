@@ -151,6 +151,8 @@ test("share: снимок содержит ВСЕ живые узлы подде
 	assert.notEqual(byId[fileA].blob, digestA, "новый digest владельца — читатель НИКОГДА не видит блоб владельца напрямую (6.6b)");
 	assert.notEqual(byId[fileB].blob, digestB);
 	assert.ok(byId[fileA].plaintextDigest, "plaintextDigest — транзитное поле, нужно получателю для деривации ключа");
+	assert.deepEqual(byId[fileA].servers, ["https://blossom.test"], "снимок называет blossom, куда залита копия");
+	assert.deepEqual(byId[fileB].servers, ["https://blossom.test"]);
 
 	// Читатель независимо пересчитывает fileKey и реально расшифровывает.
 	const { deriveShareFileKey } = await import("../src/core/crypto/share-key.js");

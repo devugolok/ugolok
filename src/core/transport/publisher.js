@@ -1,3 +1,5 @@
+import { normalizeRelayUrl } from "./relay-activity.js";
+
 const DEFAULT_BATCH_SIZE = 100;
 const DEFAULT_BATCH_WINDOW_MS = 200;
 // Этап 2 (MESSAGE-DELIVERY-TZ.md, З2.2) — H2 (MESSAGE-DELIVERY-AUDIT-BRIEFING.md,
@@ -52,8 +54,10 @@ export function createPublisher(connection, options = {}) {
     const batch = queue;
     queue = [];
     for (const event of batch) {
+      const meta = pending.get(event.id);
       try {
-        connection.send(["EVENT", event]);
+        if (meta?.requiredWriteUrl) connection.send(["EVENT", event], { url: meta.requiredWriteUrl });
+        else connection.send(["EVENT", event]);
       } catch (err) {
         const p = clearPending(event.id);
         if (p) p.reject(publisherError("disconnected", String(err?.message ?? err)));
@@ -66,7 +70,8 @@ export function createPublisher(connection, options = {}) {
     timer = setTimeout(flush, batchWindowMs);
   }
 
-  function publish(event) {
+  function publish(event, publishOptions = {}) {
+    const requiredWriteUrl = publishOptions.requiredWriteUrl || null;
     return new Promise((resolve, reject) => {
       // Этап 2 (З2.2) — срок на КАЖДЫЙ publish(), независимо от состояния
       // соединения в момент вызова: "connected" по мнению relay-pool.js не
@@ -87,7 +92,7 @@ export function createPublisher(connection, options = {}) {
         }
       }, timeoutMs);
       if (typeof deadline?.unref === "function") deadline.unref();
-      pending.set(event.id, { resolve, reject, deadline });
+      pending.set(event.id, { resolve, reject, deadline, requiredWriteUrl });
       queue.push(event);
       if (queue.length >= batchSize) {
         flush();
@@ -97,11 +102,16 @@ export function createPublisher(connection, options = {}) {
     });
   }
 
-  function handleMessage(msg) {
+  // sourceUrl — от пула: OK чужого релея не закрывает публикацию, которая
+  // ждёт конкретный write-адрес (остров). Одно соединение sourceUrl не
+  // передаёт — тогда OK принимается, как раньше.
+  function handleMessage(msg, sourceUrl) {
     const [type, eventId, ok, reason] = msg;
     if (type !== "OK" || !pending.has(eventId)) return false;
-    const p = clearPending(eventId);
-    p.resolve({ ok, reason });
+    const p = pending.get(eventId);
+    if (p.requiredWriteUrl && sourceUrl && normalizeRelayUrl(sourceUrl) !== normalizeRelayUrl(p.requiredWriteUrl)) return false;
+    const cleared = clearPending(eventId);
+    cleared.resolve({ ok, reason });
     return true;
   }
 

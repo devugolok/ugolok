@@ -1,5 +1,7 @@
 import { useEffect } from "preact/hooks";
 import { connState, synced } from "../signals/transport.js";
+import { pairedRelayUrl, relayMembers } from "../signals/paired-relay.js";
+import { relayStateForBanner } from "../relay-banner-state.js";
 import { blossomStatus, refreshBlossomStatus } from "../signals/connectivity.js";
 import { t } from "../signals/i18n.js";
 import { uploadTarget } from "../../domain/files/servers.js";
@@ -38,7 +40,7 @@ export default function ConnectionStatusPanel() {
 		return () => clearInterval(id);
 	}, []);
 
-	const relay = relayStatusInfo(connState.value, synced.value);
+	const relay = relayStatusInfo(relayStateForBanner(connState.value, relayMembers.value, pairedRelayUrl.value), synced.value);
 	const blossom = BLOSSOM_LABEL_KEYS[blossomStatus.value];
 	const isQuiet = relay.tone === "ok" && blossomStatus.value === "reachable";
 

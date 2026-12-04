@@ -1,13 +1,14 @@
 import { useState, useEffect } from "preact/hooks";
 import { currentUser, privKeySig, dbKeySig } from "../signals/auth.js";
 import { publish } from "../signals/transport.js";
-import { messagingActivity } from "../signals/chats.js";
+import { messagingActivity, bumpMessagingActivity } from "../signals/chats.js";
 import { listSubscribedChannels, unsubscribeFromChannelAction, countSubscribersForChannels } from "../../domain/content/channel.js";
 import { openChannel, goTo, getSavedHome, setSessionHome } from "../signals/place.js";
 import ChannelAvatarThumb from "../components/channel-avatar-thumb.jsx";
 import FavStar, { pinnedIds } from "../components/fav-star.jsx";
 import { sortPinnedFirst } from "../pinned-order.js";
 import Screen from "../components/screen.jsx";
+import { mobileSectionReel } from "../components/shell-nav.jsx";
 import { t, errorMessage } from "../signals/i18n.js";
 import { pushToast } from "../signals/toasts.js";
 
@@ -65,6 +66,7 @@ export default function Subscriptions() {
 		try {
 			await unsubscribeFromChannelAction(ownerPubkey, privKey, channelId, publish);
 			pushToast({ title: t("channels.list.unsubscribedToast") });
+			bumpMessagingActivity();
 			await refresh();
 		} catch (err) {
 			setError(errorMessage(err));
@@ -74,7 +76,7 @@ export default function Subscriptions() {
 	}
 
 	return (
-		<Screen title={t("shell.subscriptionsGroupHeading")}>
+		<Screen title={t("shell.subscriptionsGroupHeading")} slices={mobileSectionReel()}>
 			{error && (
 				<p role="alert" style={{ color: "var(--bad)" }}>
 					{error}

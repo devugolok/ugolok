@@ -16,6 +16,7 @@ import { listOwnedChannels, countChannelReaders } from "../../domain/content/cha
 import { BUILD_ADMIN_PUBKEY } from "../../config.js";
 import UserCard from "../components/user-card.jsx";
 import Screen from "../components/screen.jsx";
+import { mobileSectionReel } from "../components/shell-nav.jsx";
 import ActionsMenu from "../components/actions-menu.jsx";
 import IconCircle from "../icons/circle.jsx";
 import IconCheckCircleFill from "../icons/check-circle-fill.jsx";
@@ -534,7 +535,7 @@ export default function Discovery() {
 	}
 
 	return (
-		<Screen title={t("shell.discoverHeading")}>
+		<Screen title={t("shell.discoverHeading")} slices={mobileSectionReel()}>
 			{/* Живой фидбек пользователя — секции экрана (панель видимости,
 			    лента "Хотят познакомиться") прилипали друг к другу без
 			    зазора: children Screen льются прямо в .content-wrapper

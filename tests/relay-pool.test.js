@@ -718,6 +718,137 @@ test("createRelayPool: send() пропускает неготовое соеди
 	assert.equal(WS.instances[1].sent.length, 1);
 });
 
+test("NAY-136: REQ, ушедший пока остров ещё закрыт, догоняет его при открытии и без since чужого релея", () => {
+	const WS = freshWS();
+	const pool = createRelayPool(
+		[
+			{ url: "wss://official.example", read: true, write: true },
+			{ url: "wss://isle.example", read: true, write: true },
+		],
+		{ WebSocketImpl: WS, autoReconnect: false },
+	);
+	pool.connect();
+	WS.instances[0]._open();
+	const filter = { "#h": ["topic"], kinds: [30062, 30063], limit: 500 };
+	pool.send(["REQ", "channel-content", filter]);
+	pool.send(["REQ", "incoming-giftwrap", { "#p": ["aa"], kinds: [1059] }]);
+	assert.equal(WS.instances[1].sent.length, 0, "остров ещё не открыт — REQ ему не ушёл");
+
+	pool.noteVerified("channel-content", 5_000);
+	pool.reportProcessed("channel-content", 5_000);
+	const officialBefore = WS.instances[0].sent.length;
+	WS.instances[1]._open();
+
+	const isleReqs = WS.instances[1].sent.map((frame) => JSON.parse(frame)).filter((frame) => frame[0] === "REQ");
+	assert.equal(isleReqs.length, 2);
+	const content = isleReqs.find((frame) => frame[1] === "channel-content");
+	const gift = isleReqs.find((frame) => frame[1] === "incoming-giftwrap");
+	assert.equal(content[2].since, undefined, "since официального релея не должен отрезать события только с острова");
+	assert.deepEqual(content[2], filter);
+	assert.equal(gift[2].since, undefined);
+	assert.equal(WS.instances[0].sent.length, officialBefore, "догон острова не переотправляет REQ официальному");
+
+	const got = [];
+	pool.addMessageHandler((msg) => {
+		if (msg[0] === "EVENT") got.push(msg[2].id);
+		return true;
+	});
+	WS.instances[0].onmessage({ data: JSON.stringify(["EOSE", "channel-content"]) });
+	WS.instances[1].onmessage({ data: JSON.stringify(["EVENT", "channel-content", { id: "comment-1", created_at: 1_700_000_000 }]) });
+	assert.deepEqual(got, ["comment-1"]);
+});
+
+test("NAY-136: CLOSE, пока остров закрыт, не воскрешает подписку при его открытии", () => {
+	const WS = freshWS();
+	const pool = createRelayPool(
+		[
+			{ url: "wss://official.example", read: true, write: true },
+			{ url: "wss://isle.example", read: true, write: true },
+		],
+		{ WebSocketImpl: WS, autoReconnect: false },
+	);
+	pool.connect();
+	WS.instances[0]._open();
+	pool.send(["REQ", "channel-content", { kinds: [30062] }]);
+	pool.send(["CLOSE", "channel-content"]);
+	WS.instances[1]._open();
+	const isleReqs = WS.instances[1].sent.map((frame) => JSON.parse(frame)).filter((frame) => frame[0] === "REQ");
+	assert.deepEqual(isleReqs, []);
+});
+
+test("createRelayPool: send({url}) пишет только в указанный write-член", () => {
+	const WS = freshWS();
+	const pool = createRelayPool(
+		[
+			{ url: "wss://official.example", read: true, write: true },
+			{ url: "wss://isle.example", read: true, write: true },
+		],
+		{ WebSocketImpl: WS, autoReconnect: false },
+	);
+	pool.connect();
+	WS.instances[0]._open();
+	WS.instances[1]._open();
+	pool.send(["EVENT", { id: "e1" }], { url: "wss://isle.example/" });
+	assert.equal(WS.instances[0].sent.some((frame) => String(frame).includes("e1")), false);
+	assert.equal(WS.instances[1].sent.some((frame) => String(frame).includes("e1")), true);
+});
+
+test("createRelayPool: send({url}) бросает, если целевой член не готов, и не пишет в другой", () => {
+	const WS = freshWS();
+	const pool = createRelayPool(
+		[
+			{ url: "wss://official.example", read: true, write: true },
+			{ url: "wss://isle.example", read: true, write: true },
+		],
+		{ WebSocketImpl: WS, autoReconnect: false },
+	);
+	pool.connect();
+	WS.instances[0]._open();
+	const before = WS.instances[0].sent.length;
+	assert.throws(() => pool.send(["EVENT", { id: "e2" }], { url: "wss://isle.example" }), /isle\.example/);
+	assert.equal(WS.instances[0].sent.length, before);
+});
+
+test("createRelayPool: OK приходит обработчику вместе с url члена", () => {
+	const WS = freshWS();
+	const pool = createRelayPool(
+		[
+			{ url: "wss://official.example", read: true, write: true },
+			{ url: "wss://isle.example", read: true, write: true },
+		],
+		{ WebSocketImpl: WS, autoReconnect: false },
+	);
+	pool.connect();
+	WS.instances[0]._open();
+	WS.instances[1]._open();
+	const seen = [];
+	pool.addMessageHandler((msg, sourceUrl) => {
+		seen.push([msg[0], sourceUrl]);
+		return true;
+	});
+	WS.instances[1].onmessage({ data: JSON.stringify(["OK", "e1", true, ""]) });
+	assert.deepEqual(seen, [["OK", "wss://isle.example"]]);
+});
+
+test("createRelayPool: onMembers вызывается и когда агрегат не меняется", () => {
+	const WS = freshWS();
+	let calls = 0;
+	const pool = createRelayPool(
+		[
+			{ url: "wss://official.example", read: true, write: true },
+			{ url: "wss://isle.example", read: true, write: true },
+		],
+		{ WebSocketImpl: WS, autoReconnect: false, onMembers: () => { calls += 1; } },
+	);
+	pool.connect();
+	const afterConnect = calls;
+	WS.instances[0]._open();
+	const afterFirst = calls;
+	WS.instances[1]._open();
+	assert.ok(afterFirst > afterConnect);
+	assert.ok(calls > afterFirst);
+});
+
 test("createRelayPool: send() бросает, если НИ ОДНО соединение подходящей роли не готово (П2)", () => {
 	const WS = freshWS();
 	const pool = createRelayPool([{ url: "wss://a", read: true, write: true }], { WebSocketImpl: WS });

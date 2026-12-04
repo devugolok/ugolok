@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { useClock } from "../signals/clock.js";
 import { createPortal } from "preact/compat";
 import { npubEncode } from "nostr-tools/nip19";
 import { shortPubkey } from "../format.js";
@@ -7,6 +8,7 @@ import { pushToast } from "../signals/toasts.js";
 import { currentUser, privKeySig } from "../signals/auth.js";
 import { formatLastSeen } from "../format-last-seen.js";
 import { getPeerLastSeenAt, clampLastSeenAt } from "../../domain/messaging/peer-presence.js";
+import { isPresenceFresh } from "../../domain/messaging/session-presence.js";
 import { getContactSince } from "../signals/contacts.js";
 import PermissionEditor from "./permission-editor.jsx";
 import IconPhoneCall from "../icons/phone-call.jsx";
@@ -34,6 +36,7 @@ export default function ContactModal({ pubkey, profile, displayName, busy, onClo
 	const dialogRef = useRef(null);
 	const [lastSeenAt, setLastSeenAt] = useState(null);
 	const [showPermissions, setShowPermissions] = useState(false);
+	const nowTick = useClock();
 	const contactSince = getContactSince(pubkey);
 	const npub = npubEncode(pubkey);
 
@@ -88,8 +91,10 @@ export default function ContactModal({ pubkey, profile, displayName, busy, onClo
 		}
 	}
 
-	const clamped = clampLastSeenAt(lastSeenAt, Math.floor(Date.now() / 1000));
-	const lastSeen = clamped == null ? "" : formatLastSeen(clamped * 1000, Date.now(), { locale: currentLocale.value });
+	const nowSec = Math.floor(nowTick / 1000);
+	const clamped = clampLastSeenAt(lastSeenAt, nowSec);
+	const online = clamped != null && isPresenceFresh(clamped, nowSec);
+	const lastSeen = clamped == null ? "" : formatLastSeen(clamped * 1000, nowTick, { locale: currentLocale.value });
 	const initial = (displayName || "?").trim().charAt(0).toUpperCase();
 
 	return createPortal(
@@ -117,7 +122,7 @@ export default function ContactModal({ pubkey, profile, displayName, busy, onClo
 							</div>
 						)}
 						<h2 class={"contact-modal__name" + (profile?.name ? "" : " contact-modal__name--npub")}>{displayName}</h2>
-						{lastSeen && <p class="contact-modal__status">{t("contacts.card.lastSeen", { when: lastSeen })}</p>}
+						{online ? <p class="contact-modal__status">{t("contacts.card.online")}</p> : lastSeen && <p class="contact-modal__status">{t("contacts.card.lastSeen", { when: lastSeen })}</p>}
 					</header>
 
 					<div class="contact-modal__primary">

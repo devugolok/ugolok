@@ -169,7 +169,7 @@ async function rebindMount(ownerPubkey, dbKey, fromId, toId) {
 	}
 	await saveMountState(ownerPubkey, toId, state.nodes.size === 0 ? createInitialState() : state);
 	for (const meta of metas) {
-		await saveMountFileMeta(ownerPubkey, toId, meta.id, meta.plaintextDigest, meta.version);
+		await saveMountFileMeta(ownerPubkey, toId, meta.id, meta.plaintextDigest, meta.version, meta.servers);
 	}
 	await deleteMount(ownerPubkey, fromId);
 	await deleteAllMountKeys(ownerPubkey, fromId);

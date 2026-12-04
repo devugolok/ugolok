@@ -1,7 +1,7 @@
 import { createMachine } from "../fsm/fsm.js";
 import { createPublisher } from "./publisher.js";
 import { createAuthHandler } from "./relay-auth.js";
-import { noteRelayFrame } from "./relay-activity.js";
+import { noteRelayFrame, normalizeRelayUrl } from "./relay-activity.js";
 import { getEndpointSelector, DEFAULT_CONNECT_TIMEOUT_MS, FIRST_FRAME_PROBE_MS, QUICK_NEXT_CANDIDATE_MS } from "./endpoint-candidates.js";
 import { RELAY_CONNECTION_MACHINE, EXTERNAL_STATE, OPEN_PHASES } from "./relay-connection-machine.js";
 
@@ -410,6 +410,16 @@ export function createRelayConnection(url, options = {}) {
       // (onStateChange -> send(REQ)), и он уже кладёт новый REQ в activeReqs.
       // Реплеим только то, что было активно ДО этого коннекта (переподключение
       // после обрыва/AUTH), иначе только что отправленный REQ уходит дважды.
+      // Пул подсказывает REQ, которые этот член пропустил, пока сокет был закрыт
+      // (остров открылся позже официального). Без этого комментарий канала и
+      // сигнал подписки лежат на острове, а автор их не видит.
+      if (typeof options.collectMissedReqs === "function") {
+        try {
+          adoptLiveReqs(options.collectMissedReqs());
+        } catch {
+          // список живых REQ — подсказка, не причина оборвать открытие
+        }
+      }
       const reqsBeforeOpen = new Map(activeReqs);
       apply("OPEN");
       replayActiveReqs(reqsBeforeOpen);
@@ -523,12 +533,44 @@ export function createRelayConnection(url, options = {}) {
   // processedGroupEvents — не "прочитал из сокета"). Монотонно: меньший/
   // равный уже известному watermark'у не откатывает его назад (defensive —
   // redelivery/переупорядоченный батч не должен двигать знак в прошлое).
+  // Метку двигаем только у подписки, которая на этом сокете уже есть.
+  // Иначе чужое реле (официальное) ставит since члену, который REQ ещё не
+  // видел: когда остров наконец откроется, события только с острова и старше
+  // этой метки (комментарий, общий чат) он уже не отдаст.
   function noteVerified(subId, createdAt) {
+    if (!activeReqs.has(subId)) return;
     advanceWatermark(lastEventCreatedAtBySubId, subId, createdAt);
   }
 
   function reportProcessed(subId, createdAt) {
+    if (!activeReqs.has(subId)) return;
     advanceWatermark(processedWatermarkBySubId, subId, createdAt);
+  }
+
+  function dropSub(subId) {
+    activeReqs.delete(subId);
+    lastEventCreatedAtBySubId.delete(subId);
+    processedWatermarkBySubId.delete(subId);
+    cursorHoldsBySubId.delete(subId);
+  }
+
+  // Живые REQ пула. Подписка, которую этот член так и не получал, сюда не
+  // попадает, пока сокет закрыт: CLOSE в него не ушёл, а старый REQ иначе
+  // воскрес бы при открытии.
+  function adoptLiveReqs(reqs) {
+    const live = new Map();
+    for (const req of reqs ?? []) {
+      if (!Array.isArray(req) || req[0] !== "REQ" || typeof req[1] !== "string") continue;
+      live.set(req[1], req);
+    }
+    for (const subId of [...activeReqs.keys()]) {
+      if (!live.has(subId)) dropSub(subId);
+    }
+    for (const [subId, req] of live) activeReqs.set(subId, req);
+  }
+
+  function forgetReq(subId) {
+    if (typeof subId === "string") dropSub(subId);
   }
 
   function oldestCursorHold(subId) {
@@ -638,6 +680,7 @@ export function createRelayConnection(url, options = {}) {
     reportProcessed,
     holdCursor,
     releaseCursor,
+    forgetReq,
     reportAuthChallenge: () => apply("AUTH_CHALLENGE"),
     // Поздний AUTH_OK/AUTH_FAIL (сокет уже сменился или закрыт) — без повтора REQ в мёртвый сокет.
     reportAuthOk: () => {
@@ -705,12 +748,19 @@ export function createRelayPool(entries, options = {}) {
 
   let lastReportedState = "disconnected";
   function handleMemberStateChange() {
+    // Агрегат может не измениться (один член упал, другой ещё subscribed).
+    // Баннер сопряжённого релея читает состав, поэтому колбэк — каждый раз.
+    options.onMembers?.();
     const next = aggregateState();
     if (next !== lastReportedState) {
       const prev = lastReportedState;
       lastReportedState = next;
       onStateChange?.(next, prev);
     }
+  }
+
+  function collectMissedReqs() {
+    return [...liveReqs.values()];
   }
 
   const connections = entries.map((entry) =>
@@ -725,6 +775,8 @@ export function createRelayPool(entries, options = {}) {
       heartbeatTimeoutMs: options.heartbeatTimeoutMs,
       connectTimeoutMs: options.connectTimeoutMs,
       endpointSelector: options.endpointSelector,
+      // write-only член REQ не читает. Опоздавший read-член забирает живые подписки.
+      collectMissedReqs: entry.read ? collectMissedReqs : undefined,
     }),
   );
 
@@ -734,6 +786,10 @@ export function createRelayPool(entries, options = {}) {
   // бы событие как "уже поглощённое" первой, ломая first-match-wins).
   const seenEventIds = new Map(); // subId -> Set<eventId>
   const seenEose = new Set(); // subId, для которых EOSE уже проброшен наверх
+  // REQ, которые пул уже разослал. Член, открывшийся позже, забирает их
+  // на onopen (collectMissedReqs). CLOSE снимает запись, даже если сокет
+  // члена ещё не принял кадр.
+  const liveReqs = new Map();
 
   const poolHandlers = [];
   function addMessageHandler(handler) {
@@ -748,13 +804,13 @@ export function createRelayPool(entries, options = {}) {
     if (idx !== -1) poolHandlers.splice(idx, 1);
   }
 
-  function dispatchToPoolHandlers(msg) {
+  function dispatchToPoolHandlers(msg, sourceUrl) {
     for (const handler of poolHandlers) {
-      if (handler(msg)) break;
+      if (handler(msg, sourceUrl)) break;
     }
   }
 
-  function onMemberMessage(msg) {
+  function onMemberMessage(msg, sourceUrl) {
     const type = msg[0];
     // Живой баг (найден live-тестом, 2026-10-03): heartbeat (relay-pool.js
     // createRelayConnection, sendHeartbeat) регистрирует СВОЙ heartbeatHandler
@@ -782,38 +838,46 @@ export function createRelayPool(entries, options = {}) {
       }
       if (seen.has(event.id)) return true; // поглощено — не давать остальным обработчикам ЭТОГО соединения увидеть тоже
       rememberSeen(seen, event.id);
-      dispatchToPoolHandlers(msg);
+      dispatchToPoolHandlers(msg, sourceUrl);
       return true;
     }
     if (type === "EOSE") {
       const subId = msg[1];
       if (seenEose.has(subId)) return true;
       seenEose.add(subId);
-      dispatchToPoolHandlers(msg);
+      dispatchToPoolHandlers(msg, sourceUrl);
       return true;
     }
-    dispatchToPoolHandlers(msg);
+    dispatchToPoolHandlers(msg, sourceUrl);
     return true;
   }
 
-  for (const connection of connections) {
-    connection.addMessageHandler(onMemberMessage);
+  for (let i = 0; i < connections.length; i++) {
+    const url = entries[i].url;
+    connections[i].addMessageHandler((msg) => onMemberMessage(msg, url));
   }
 
-  function send(msgArray) {
+  function send(msgArray, sendOptions) {
+    const onlyUrl = sendOptions?.url ? normalizeRelayUrl(sendOptions.url) : "";
     const role = msgArray[0] === "REQ" || msgArray[0] === "CLOSE" ? "read" : "write";
+    // Точечный кадр (только один url) не является живой подпиской пула.
+    if (!onlyUrl && msgArray[0] === "REQ") liveReqs.set(msgArray[1], msgArray);
+    if (!onlyUrl && msgArray[0] === "CLOSE") liveReqs.delete(msgArray[1]);
     let sentToAny = false;
     for (let i = 0; i < entries.length; i++) {
       if (!entries[i][role]) continue;
+      if (onlyUrl && normalizeRelayUrl(entries[i].url) !== onlyUrl) continue;
       try {
         connections[i].send(msgArray);
         sentToAny = true;
       } catch {
-        // это конкретное соединение не готово — не наша забота, пробуем остальные (DESIGN.md П2)
+        // Сокет ещё закрыт. CLOSE всё равно забываем: иначе при открытии
+        // член реплеит подписку, которую пул уже снял.
+        if (!onlyUrl && msgArray[0] === "CLOSE") connections[i].forgetReq?.(msgArray[1]);
       }
     }
     if (!sentToAny) {
-      throw new Error(`relay-pool: нет готового ${role}-соединения`);
+      throw new Error(onlyUrl ? `relay-pool: нет готового ${role}-соединения ${onlyUrl}` : `relay-pool: нет готового ${role}-соединения`);
     }
     // Повторный REQ того же subId — новая подписка. Реплей после обрыва
     // идёт через connection.send, не сюда, и второй EOSE бэклога не будит.
@@ -832,13 +896,13 @@ export function createRelayPool(entries, options = {}) {
   function close() {
     seenEventIds.clear();
     seenEose.clear();
+    liveReqs.clear();
     for (const connection of connections) connection.close();
   }
 
-  // Этап 3 (З3.5) — водяной знак ОБРАБОТКИ per-subId, разослать всем членам
-  // пула: событие этого subId могло прийти через ЛЮБОЕ read-соединение, каждое
-  // ведёт свой независимый lastEventCreatedAtBySubId/processedWatermarkBySubId
-  // (per-connection, как и раньше — П-инварианты relay-pool.js не про это).
+  // Этап 3 (З3.5) — водяной знак ОБРАБОТКИ per-subId. Соединение само
+  // игнорирует метку, если этой подписки на нём ещё нет: опоздавший член
+  // не должен получить since от релея, который событие уже видел.
   function noteVerified(subId, createdAt) {
     for (const connection of connections) connection.noteVerified(subId, createdAt);
   }

@@ -5,6 +5,7 @@ import { BUILD_DEFAULT_RELAYS, getBuildBlossomServers, BUILD_DEFAULT_ICE_SERVERS
 import { getRuntimeConfig, ensureRuntimeConfig } from './runtime-config.js';
 import { logWarn } from '../../core/diag/boot-log.js';
 import { sign } from '../../core/crypto/sign.js';
+import { fetchTurnCredentials as fetchAgentTurnCredentials } from '../selfhost/pairing.js';
 
 export const BOOTSTRAP_ENDPOINTS_KEY = 'ugolok.bootstrapEndpoints.v1';
 
@@ -314,9 +315,49 @@ export function getLastTurnStatus() {
 	return lastTurnStatus;
 }
 
+// Без пароля и username. Для экрана «Свой сервер»: какие URI этот клиент
+// реально положит в RTCPeerConnection. Пустой uris — креды ещё не брали или сбой.
+export function getSelfHostedTurnSnapshot() {
+	const uris = [];
+	for (const server of cachedTurnCreds?.iceServers ?? []) {
+		const urls = Array.isArray(server?.urls) ? server.urls : [server?.urls];
+		for (const url of urls) {
+			if (typeof url === "string" && /^turns?:/i.test(url) && !uris.includes(url)) uris.push(url);
+		}
+	}
+	return { active: selfHostedTurnActive(), status: lastTurnStatus, uris };
+}
+
 export function resetTurnCredentialsCache() {
 	cachedTurnCreds = null;
 	turnFailedUntilMs = 0;
+}
+
+// Сопряжение «Свой сервер» этой сборки. Старая запись без ownTurn сюда не
+// попадает: клиент до этой задачи креды агента не спрашивал, и уже сопряжённый
+// человек переключается, только когда вставит пейринг-код ещё раз.
+let selfHostedTurnPairing = null;
+
+function selfHostedTurnKey(pairing) {
+	if (!pairing || pairing.ownTurn !== true) return "";
+	if (typeof pairing.host !== "string" || !pairing.host) return "";
+	if (typeof pairing.port !== "number" || !Number.isFinite(pairing.port)) return "";
+	if (typeof pairing.token !== "string" || !pairing.token) return "";
+	return pairing.host + "\n" + pairing.port + "\n" + pairing.token;
+}
+
+export function setSelfHostedTurnPairing(pairing) {
+	const key = selfHostedTurnKey(pairing);
+	const next = key
+		? { host: pairing.host, port: pairing.port, token: pairing.token, ownTurn: true }
+		: null;
+	const prevKey = selfHostedTurnKey(selfHostedTurnPairing);
+	selfHostedTurnPairing = next;
+	if (prevKey !== key) resetTurnCredentialsCache();
+}
+
+export function selfHostedTurnActive() {
+	return selfHostedTurnPairing !== null;
 }
 
 // TZ-diag-trace.md §2.1 — чистый геттер поверх уже существующего кэша, НЕ
@@ -464,10 +505,75 @@ function stripIceCredentials(list) {
 		.map((s) => ({ urls: s.urls }));
 }
 
+// turns: на голый IP — самоподписанный сертификат coturn. Браузер и Android
+// его не принимают. turn: (UDP/TCP) и turns: с именем хоста оставляем.
+function iceUriHost(uri) {
+	const rest = uri.replace(/^turns?:/i, "");
+	const noQuery = rest.split("?")[0];
+	if (noQuery.startsWith("[")) {
+		const end = noQuery.indexOf("]");
+		return end > 1 ? noQuery.slice(1, end) : "";
+	}
+	return noQuery.split(":")[0];
+}
+
+function isRawIpHost(host) {
+	if (!host) return false;
+	if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return true;
+	return host.includes(":");
+}
+
+function iceServersFromAgentBody(data) {
+	if (!data || typeof data.username !== "string" || !data.username) return null;
+	const credential = typeof data.credential === "string" ? data.credential : data.password;
+	if (typeof credential !== "string" || !credential || !Array.isArray(data.uris)) return null;
+	const iceServers = data.uris
+		.filter((u) => typeof u === "string" && u)
+		.filter((u) => {
+			if (/^turn:/i.test(u)) return true;
+			if (!/^turns:/i.test(u)) return false;
+			return !isRawIpHost(iceUriHost(u));
+		})
+		.map((urls) => ({ urls, username: data.username, credential }));
+	return iceServers.length ? iceServers : null;
+}
+
+async function fetchAgentTurnIce(pairing, options) {
+	const now = options.now ?? Date.now();
+	if (cachedTurnCreds && now < cachedTurnCreds.expiryMs) return cachedTurnCreds.iceServers;
+	if (now < turnFailedUntilMs) return null;
+	const timeoutMs = options.timeoutMs ?? TURN_FETCH_TIMEOUT_MS;
+	let timer;
+	try {
+		const data = await Promise.race([
+			fetchAgentTurnCredentials(pairing, { fetchImpl: options.fetchImpl }),
+			new Promise((_, reject) => {
+				timer = setTimeout(() => reject(new Error("fetchAgentTurnIce: таймаут")), timeoutMs);
+			}),
+		]);
+		const iceServers = iceServersFromAgentBody(data);
+		if (!iceServers) {
+			turnFailedUntilMs = now + TURN_NEGATIVE_CACHE_MS;
+			return null;
+		}
+		turnFailedUntilMs = 0;
+		const ttlSeconds = typeof data.ttl === "number" && data.ttl > 60 ? data.ttl : 3600;
+		cachedTurnCreds = { iceServers, expiryMs: now + (ttlSeconds - 60) * 1000, issuedAtMs: now };
+		return iceServers;
+	} catch {
+		turnFailedUntilMs = now + TURN_NEGATIVE_CACHE_MS;
+		return null;
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 // Общая точка для call.js и quick.jsx (Rooms/mesh) — единственное место,
 // где собирается iceServers для НОВОГО RTCPeerConnection (не кэшируется на
 // уровне сессии/звонка выше media-controller.js — там уже дожидается свежих
 // кредов перед КАЖДЫМ pc, см. media-controller.js/resolveIceServers).
+// Пока есть сопряжение этой сборки, официальный turnCredentialsUrl не
+// используется: креды берёт агент по Bearer-токену пейринга.
 // turnCredentialsUrl отсутствует (self-host/LAN, config.json без него) —
 // прежнее поведение: iceServers из bootstrap/build-time дефолта как есть.
 export function iceServersFromResolved(resolved) {
@@ -476,9 +582,31 @@ export function iceServersFromResolved(resolved) {
 	return [];
 }
 
+async function resolveSelfHostedCallIce(pairing, options, took) {
+	const boot = readBootstrapEndpoints();
+	const baseIce = boot.iceServers.length ? boot.iceServers : BUILD_DEFAULT_ICE_SERVERS;
+	if (options.forceRefresh) {
+		cachedTurnCreds = null;
+		turnFailedUntilMs = 0;
+	} else if (options.refreshIfStale && isTurnCredsStale(options.now)) {
+		resetTurnCredentialsCache();
+	}
+	const turnServers = await fetchAgentTurnIce(pairing, options);
+	if (!turnServers) {
+		lastTurnStatus = "unavailable";
+		logWarn("TURN: креды своего сервера недоступны, только STUN", { key: "bootLog.turnNoCreds" });
+		const iceServers = stripIceCredentials(baseIce);
+		return { iceServers, turn: "unavailable", urlCount: iceServers.length, tookMs: took() };
+	}
+	lastTurnStatus = "ok";
+	const iceServers = [...stripIceCredentials(baseIce), ...turnServers];
+	return { iceServers, turn: "ok", urlCount: iceServers.length, tookMs: took() };
+}
+
 export async function resolveCallIceServers(options = {}) {
 	const started = typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
 	const took = () => Math.round((typeof performance !== "undefined" && performance.now ? performance.now() : Date.now()) - started);
+	if (selfHostedTurnPairing) return resolveSelfHostedCallIce(selfHostedTurnPairing, options, took);
 	// Звонок/комната может начаться раньше, чем кто-то загрузил config.json
 	// (гость по ссылке-приглашению — мимо главной) — без него не узнать
 	// turnCredentialsUrl, и TURN ушёл бы без кредов. Один раз, дальше из кэша.

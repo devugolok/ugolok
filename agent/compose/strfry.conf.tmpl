@@ -16,7 +16,11 @@ dbParams {
 }
 
 events {
-    maxEventSize = 65536
+    # Как у официального острова (deploy/island/strfry.conf). 65536 режет
+    # крупный kind 20075 (SDP + NIP-44) ответом "invalid: event too large",
+    # хотя текст при этом проходит. Уже запущенный инстанс подхватит это
+    # только при следующей выкладке образа.
+    maxEventSize = 262144
     rejectEventsNewerThanSeconds = 900
     rejectEventsOlderThanSeconds = 94608000
     rejectEphemeralEventsOlderThanSeconds = 60
@@ -49,7 +53,9 @@ relay {
         nips = ""
     }
 
-    maxWebsocketPayloadSize = 131072
+    # 512K, как server/strfry/strfry.conf и deploy/island/strfry.conf.
+    # 131072 меньше maxEventSize и режет кадр EVENT до проверки события.
+    maxWebsocketPayloadSize = 524288
     maxReqFilterSize = 200
     autoPingSeconds = 55
     enableTcpKeepalive = false
@@ -61,7 +67,7 @@ relay {
     maxPendingOutboundBytes = 33554432
 
     writePolicy {
-        plugin = ""
+        plugin = "POLICY_CONF_DIR=/app/policy-conf node /app/policy/server/strfry/whitelist-plugin.mjs"
         timeoutSeconds = 10
     }
 

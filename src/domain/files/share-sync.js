@@ -14,7 +14,7 @@
 //  purge/setMime — читателям не нужны (удаление уже дошло как purge при уходе из доли; mime у них свой).
 import { coveringShares } from "./permissions.js";
 import { applyOp, ROOT_ID } from "./tree.js";
-import { publishSubtreeOps, reuploadUnderShareKey } from "./share.js";
+import { publishSubtreeOps, reuploadUnderShareKey, shareBlobServers } from "./share.js";
 import { loadShareMeta, getShareKey, loadGrantsIndex } from "./store.js";
 import { routeMove } from "./move-routing.js";
 import { carriedTimes } from "./node-times.js";
@@ -45,7 +45,7 @@ async function routeCreate(ctx, state, op) {
 			onFileProgress?.(0);
 			const { blob, plaintextDigest } = await reuploadUnderShareKey(ctx.ownerPubkey, ctx.dbKey, node, keyInfo.subtreeKeyHex, { ...netOpts, journalTarget: op.parentId, onFileProgress });
 			// Поля перечислены явно: у create-операции владельца есть fileKey — он читателю НЕ уходит.
-			out = { type: "create", id: op.id, kind: "file", blob, parentId, name: op.name, origin: op.origin ?? null, label: op.label, plaintextDigest, ...carriedTimes(op) };
+			out = { type: "create", id: op.id, kind: "file", blob, parentId, name: op.name, origin: op.origin ?? null, label: op.label, plaintextDigest, ...carriedTimes(op), ...shareBlobServers(netOpts.serverUrl) };
 		} else {
 			out = { type: "create", id: op.id, kind: op.kind, blob: null, parentId, name: op.name, origin: op.origin ?? null, label: op.label, ...carriedTimes(op) };
 		}

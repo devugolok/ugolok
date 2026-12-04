@@ -24,7 +24,7 @@ Ugolok is gebouwd op **Nostr** — een open protocol voor gedecentraliseerde ber
 
 - **Relay** (berichtenserver) — gebruikt **strfry**, een volwassen en breed geteste Nostr-relay-implementatie.
 - **Blossom** — een apart protocol en server voor bestandsopslag, gekoppeld aan dezelfde sleutels als de rest van Nostr.
-- Beide onderdelen kan iedereen zelf hosten — zie de sectie over een eigen server in de profielinstellingen.
+- Beide onderdelen kan iedereen zelf hosten — zie het onderwerp «Eigen server» in deze help.
 
 ## Open source
 

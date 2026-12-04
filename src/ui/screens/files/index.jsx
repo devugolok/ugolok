@@ -82,14 +82,14 @@ import { fileExtLabel } from "../../../domain/files/file-meta.js";
 import IconRestore from "../../icons/restore.jsx";
 import IconScissors from "../../icons/scissors.jsx";
 
-import { getCachedManifest, putCachedManifest } from "../../../domain/files/store.js";
+import { getCachedManifest, getMountFileMeta, putCachedManifest } from "../../../domain/files/store.js";
 import IconMagnifyingGlass from "../../icons/magnifying-glass.jsx";
 import IconPeople from "../../icons/people.jsx";
 import { useVirtualWindow } from "../../hooks/use-virtual-window.js";
 import { openMedia } from "../../signals/media.js";
 import { setMediaOrigin } from "../../signals/media-origin.js";
 import { t, tPlural, errorMessage as translateErrorMessage, isBlobGone } from "../../signals/i18n.js";
-import { uploadTarget } from "../../../domain/files/servers.js";
+import { resolveReadServers, uploadTarget } from "../../../domain/files/servers.js";
 import { FileSizeCell, fileDateLabel, FileMetaLabel, ShareCaption } from "./file-labels.jsx";
 import { useShareFlow } from "./use-share-flow.js";
 import ShareFlowDialogs from "./share-flow-dialogs.jsx";
@@ -198,6 +198,7 @@ export default function Files() {
 			await saveMountedItemToOwn(ownerPubkey, dbKeySig.value, mountId, nodeId, currentFolderId.value, {
 				serverUrl: uploadTarget(),
 				privateKey: privKeySig.value,
+				readServersFor: async (id) => resolveReadServers((await getMountFileMeta(ownerPubkey, mountId, id))?.servers, uploadTarget()),
 				onProgress: (p) => setSaveProgress(p),
 			});
 		} finally {

@@ -28,9 +28,10 @@ export function createSubscriber(connection, options) {
   function getQueue(subId) {
     let q = queues.get(subId);
     if (!q) {
-      q = { events: [], timer: null };
+      q = { events: [], sources: [], timer: null };
       queues.set(subId, q);
     }
+    if (!q.sources) q.sources = [];
     return q;
   }
 
@@ -118,13 +119,21 @@ export function createSubscriber(connection, options) {
       q.timer = null;
     }
     const batch = q.events;
+    const sources = q.sources ?? [];
     q.events = [];
+    q.sources = [];
 
     await serializedPerSubId(subId, async () => {
       const verified = await verifyBatch(batch);
-      const validEvents = batch.filter((_, i) => verified[i]);
+      const validEvents = [];
+      const validSources = [];
+      for (let i = 0; i < batch.length; i++) {
+        if (!verified[i]) continue;
+        validEvents.push(batch[i]);
+        validSources.push(sources[i] || "");
+      }
       if (validEvents.length > 0) {
-        await onBatch(validEvents, subId);
+        await onBatch(validEvents, subId, validSources);
       }
       // Курсор since — только после проверки подписи и вернувшегося onBatch.
       // Сырой кадр и событие с битой подписью метку не двигают.
@@ -139,7 +148,7 @@ export function createSubscriber(connection, options) {
     if (typeof q.timer?.unref === "function") q.timer.unref();
   }
 
-  function subscribe(subId, filters) {
+  function subscribe(subId, filters, options) {
     const prevQueue = queues.get(subId);
     if (prevQueue?.timer) clearTimeout(prevQueue.timer);
     // Хвост прежней подписки того же subId висит дольше stuckChainMs — не ставим
@@ -155,9 +164,12 @@ export function createSubscriber(connection, options) {
     // Welcome как раз переподписывает group-messages, пока первое сообщение
     // новой группы ещё сидит в окне батча. До этого переподписка его стирала.
     const carried = prevQueue?.events ?? [];
-    queues.set(subId, { events: carried, timer: null });
+    const carriedSources = prevQueue?.sources ?? [];
+    queues.set(subId, { events: carried, sources: carriedSources, timer: null });
     try {
-      connection.send(["REQ", subId, ...filters]);
+      const only = options?.url ? { url: options.url } : undefined;
+      if (only) connection.send(["REQ", subId, ...filters], only);
+      else connection.send(["REQ", subId, ...filters]);
     } finally {
       // Даже если REQ не ушёл: события уже приняты пулом, выбросить их нельзя.
       if (carried.length > 0) flush(subId);
@@ -180,13 +192,14 @@ export function createSubscriber(connection, options) {
     connection.send(["CLOSE", subId]);
   }
 
-  function handleMessage(msg) {
+  function handleMessage(msg, sourceUrl) {
     const [type, subId] = msg;
 
     if (type === "EVENT" && queues.has(subId)) {
       const [, , event] = msg;
       const q = getQueue(subId);
       q.events.push(event);
+      q.sources.push(sourceUrl || "");
       if (q.events.length >= batchSize) {
         flush(subId);
       } else {

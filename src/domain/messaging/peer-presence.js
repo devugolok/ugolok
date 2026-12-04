@@ -1,13 +1,25 @@
 // Часть B (READ-STATUS-AND-LAST-SEEN-TZ.md) — производная «последняя активность».
-// Никакого маячка: lastSeenAt = max(created_at) по событиям, авторство которых
-// доказано контактом. chatActivity — свежесть переписки для сортировки сайдбара,
-// сюда не смешиваем (профиль/443 не должны поднимать диалог в списке).
+// lastSeenAt = max(created_at) по событиям, авторство которых доказано контактом.
+// Отдельного флага «онлайн» нет. Kind 20078 — такое же доказанное событие:
+// его публикуют, только пока сессия на нужном реле, и оно кормит ту же запись.
+// chatActivity — свежесть переписки для сортировки сайдбара, сюда не смешиваем
+// (профиль/443 не должны поднимать диалог в списке).
 
 import { db } from "../../core/store/database.js";
 
 export const LAST_SEEN_CLOCK_SKEW_SEC = 900;
 
-export async function notePeerActivity(ownerPubkey, contactPubkey, createdAtSec, nowSec = Math.floor(Date.now() / 1000)) {
+// Сопряжение: «в сети» и last seen кормит только сессия на реле инстанса
+// (kind 20078 с этого релея). Текст с официального релея иначе выглядит
+// как живая сессия, хотя звонок туда не доходит (NAY-134).
+let requireSessionPresence = false;
+
+export function setRequireSessionPresence(on) {
+	requireSessionPresence = !!on;
+}
+
+export async function notePeerActivity(ownerPubkey, contactPubkey, createdAtSec, nowSec = Math.floor(Date.now() / 1000), options = {}) {
+	if (requireSessionPresence && options?.session !== true) return;
 	if (!ownerPubkey || !contactPubkey || ownerPubkey === contactPubkey) return;
 	if (typeof createdAtSec !== "number" || !Number.isFinite(createdAtSec)) return;
 	if (createdAtSec > nowSec + LAST_SEEN_CLOCK_SKEW_SEC) return;

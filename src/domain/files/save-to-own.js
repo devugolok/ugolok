@@ -22,7 +22,10 @@ export async function saveToOwn(recipientPubkey, dbKey, mountState, sourceNodeId
 	// (chunksDone/chunksTotal, content.js) — оба поля называются
 	// одинаково, но означают разное; сетевые опции (serverUrl/fetchImpl/
 	// privateKey) переиспользуются буквально, onProgress — НЕ пробрасывается.
-	const { onProgress, ...netOpts } = opts;
+	// readServersFor(nodeId) — откуда читать копию доли (подсказка владельца, затем свой
+	// blossom и запасные). serverUrl в netOpts остаётся строкой: туда putStream заливает
+	// уже свою копию.
+	const { onProgress, readServersFor, ...netOpts } = opts;
 	const sourceRoot = mountState.nodes.get(sourceNodeId);
 
 	let rootName = sourceRoot.name.value;
@@ -53,9 +56,10 @@ export async function saveToOwn(recipientPubkey, dbKey, mountState, sourceNodeId
 			continue;
 		}
 
-		const manifest = await getManifest(node.blob, netOpts);
+		const readUrl = typeof readServersFor === "function" ? await readServersFor(id) : netOpts.serverUrl;
+		const manifest = await getManifest(node.blob, { ...netOpts, serverUrl: readUrl });
 		const readKey = await resolveFileKey(node, manifest);
-		const plaintext = await getRange(manifest, readKey, 0, manifest.size, netOpts);
+		const plaintext = await getRange(manifest, readKey, 0, manifest.size, { ...netOpts, serverUrl: readUrl });
 		const { manifestDigest, fileKey: newFileKey, blobs } = await putStream(plaintext, { ...netOpts, name, mime: manifest.mime });
 		// ТЗ-03: копия — свой блоб на своей квоте; sourceDigest = что копировали.
 		await recordBlobs(blobs, { purpose: "files", target: newId, name, server: netOpts.serverUrl, sourceDigest: node.blob });

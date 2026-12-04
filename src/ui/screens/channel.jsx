@@ -5,7 +5,7 @@ import { fromEncryptedRow } from "../../core/store/encrypted-table.js";
 import { publish } from "../signals/transport.js";
 import { markChannelAsRead, getChannelChatUnreadCount } from "../../domain/content/channel-read-status.js";
 import { refreshUnreadChannelsCount } from "../signals/notifications.js";
-import { messagingActivity } from "../signals/chats.js";
+import { messagingActivity, bumpMessagingActivity } from "../signals/chats.js";
 import { groups, refreshGroups } from "../signals/contacts.js";
 import { place, goTo, openChannel } from "../signals/place.js";
 import { editChannel, deleteChannel, subscribeToChannelAction, unsubscribeFromChannelAction, countChannelSubscribers } from "../../domain/content/channel.js";
@@ -498,6 +498,7 @@ export default function ChannelDetail({ ownerPubkey, privKey, dbKey, channelId }
 			if (subscribe) await subscribeToChannelAction(ownerPubkey, privKey, channelId, publish);
 			else await unsubscribeFromChannelAction(ownerPubkey, privKey, channelId, publish);
 			pushToast({ title: t(subscribe ? "channels.list.subscribedToast" : "channels.list.unsubscribedToast") });
+			bumpMessagingActivity();
 			await refresh();
 		} catch (err) {
 			setError(errorMessage(err));

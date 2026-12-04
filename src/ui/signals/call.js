@@ -20,6 +20,8 @@ import { getPlatform } from "../../platform/index.js";
 // onStateChange (EMIT), который call-runtime.js вызывает СРАЗУ после того, как сам
 // применил переход — runtime.getState() в этот момент уже возвращает НОВОЕ состояние.
 export const callState = signal({ name: "IDLE", role: null, sessionId: null, peerPubkey: null, polite: null, restartCount: 0, reason: null });
+// Текст OK:false острова (blocked / event too large). Пусто — общая фраза «сигнал не дошёл».
+export const callSignalFailureDetail = signal("");
 export const localMediaStream = signal(null);
 export const remoteMediaStream = signal(null);
 // Микрофон не открылся в текущем звонке: тост пропадает через ~5 с, а звонок идёт
@@ -147,10 +149,16 @@ export function configureCallRuntime({ myPubkey, privKey, publish, dbKey, getRel
 		traceEnabled: isTraceEnabled,
 		getRelayState,
 		getIceCredsExpiryMs: getCachedTurnCredsExpiry,
+		onSignalRejected: (reason) => {
+			callSignalFailureDetail.value = String(reason || "").slice(0, 180);
+		},
 		onStateChange: (stateName) => {
 			const snapshot = runtime.getState();
 			callState.value = snapshot;
 			resetCallStreamsOnEnd(stateName);
+			if (stateName === "OUTGOING_RINGING" || stateName === "INCOMING_RINGING" || stateName === "IDLE") {
+				callSignalFailureDetail.value = "";
+			}
 			if (stateName === "IDLE" || (micProblem.value && !micProblemFor(snapshot, micProblem.value) && stateName !== "ENDED")) micProblem.value = null;
 			if (stateName === "INCOMING_RINGING" && consumeAutoAnswer(Date.now())) {
 				notifyCallScreen("connecting", snapshot.peerPubkey);

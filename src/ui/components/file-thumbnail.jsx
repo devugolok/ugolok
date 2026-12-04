@@ -41,10 +41,10 @@ const THUMB_CACHE_PREFIX = "thumb:";
 // Кадр видео для плитки «Файлов». Файл целиком не скачивается: кадр берётся через тот же мост
 // /files-content/…, что и плеер — браузер читает только нужные диапазоны. Без service worker
 // (нет моста) и при любой неудаче остаётся иконка.
-async function videoFrameThumbnail(digest, manifest, fileKey) {
+async function videoFrameThumbnail(digest, manifest, fileKey, serverUrl) {
 	if (typeof navigator === "undefined" || !navigator.serviceWorker?.controller) return null;
 	const alreadyRegistered = isPlayerFileRegistered(digest); // плеер открыт на этом файле — не трогаем его регистрацию
-	if (!alreadyRegistered) registerPlayerFile(digest, { manifest, fileKey, serverUrl: uploadTarget() });
+	if (!alreadyRegistered) registerPlayerFile(digest, { manifest, fileKey, serverUrl });
 	try {
 		return await extractVideoFrameFromSrc(filesContentSrc(digest), manifest.mime);
 	} finally {
@@ -59,13 +59,22 @@ async function videoFrameThumbnail(digest, manifest, fileKey) {
 const RETRIES = 3;
 const RETRY_DELAY_MS = 4000;
 
-export default function FileThumbnail({ entry, ownerPubkey, imgClass = "file-row-thumb", resolveKey, onManifest, maxDimension }) {
+export default function FileThumbnail({ entry, ownerPubkey, imgClass = "file-row-thumb", resolveKey, onManifest, maxDimension, serverUrl }) {
 	// Крупная миниатюра (плитка) — свой ключ кэша: мелкая и крупная версии не делят слот.
 	const cachePrefix = maxDimension ? `${THUMB_CACHE_PREFIX}${maxDimension}:` : THUMB_CACHE_PREFIX;
 	const diskKey = thumbCacheKey(maxDimension || "s", entry.blob);
 	const [url, setUrl] = useState(() => getMemoryCachedUrl(cachePrefix + entry.blob) ?? null);
 	const [failed, setFailed] = useState(false);
 	const elRef = useRef(null);
+	const readUrl = serverUrl ?? uploadTarget();
+	const serverKey = Array.isArray(readUrl) ? readUrl.join("\n") : readUrl || "";
+	const serverKeyRef = useRef(serverKey);
+
+	useEffect(() => {
+		if (serverKeyRef.current === serverKey) return;
+		serverKeyRef.current = serverKey;
+		setFailed(false);
+	}, [serverKey]);
 
 	useEffect(() => {
 		if (url || failed || !entry.blob) return;
@@ -86,7 +95,7 @@ export default function FileThumbnail({ entry, ownerPubkey, imgClass = "file-row
 		async function build() {
 			let manifest = await getCachedManifest(ownerPubkey, entry.blob);
 			if (!manifest) {
-				manifest = await getManifest(entry.blob, { serverUrl: uploadTarget() });
+				manifest = await getManifest(entry.blob, { serverUrl: readUrl });
 				await putCachedManifest(ownerPubkey, entry.blob, manifest);
 			}
 			// Этап E, E1-доп (DESIGN.md) — дозаливка mime старому узлу (⊥),
@@ -102,14 +111,14 @@ export default function FileThumbnail({ entry, ownerPubkey, imgClass = "file-row
 			const fileKey = await (resolveKey ? resolveKey() : getFileKeyFor(entry.blob));
 			if (!fileKey) return null; // ключ ещё не персистирован/не наш файл
 			let thumb;
-			if (isVideo) thumb = await videoFrameThumbnail(entry.blob, manifest, fileKey);
+			if (isVideo) thumb = await videoFrameThumbnail(entry.blob, manifest, fileKey, readUrl);
 			else if (isAudio) {
 				// Обложка из тега mp3: читается только начало файла.
-				const tags = await getAudioTags({ digest: entry.blob, key: fileKey, mime });
+				const tags = await getAudioTags({ digest: entry.blob, key: fileKey, mime, servers: manifest.servers }, { serverUrl: readUrl });
 				if (!tags?.cover) return null;
 				thumb = await (maxDimension ? createThumbnailBlob(tags.cover.bytes, tags.cover.mime, maxDimension) : createThumbnailBlob(tags.cover.bytes, tags.cover.mime));
 			} else {
-				const bytes = await getRange(manifest, fileKey, 0, manifest.size, { serverUrl: uploadTarget() });
+				const bytes = await getRange(manifest, fileKey, 0, manifest.size, { serverUrl: readUrl });
 				thumb = await (maxDimension ? createThumbnailBlob(bytes, mime, maxDimension) : createThumbnailBlob(bytes, mime));
 			}
 			if (thumb) putCachedThumb(ownerPubkey, dbKey, diskKey, thumb);
@@ -155,7 +164,7 @@ export default function FileThumbnail({ entry, ownerPubkey, imgClass = "file-row
 			observer.disconnect();
 			handle?.cancel();
 		};
-	}, [entry.blob, url, failed]);
+	}, [entry.blob, url, failed, serverKey]);
 
 	if (url) return <img src={url} alt="" class={imgClass} />;
 	// ref — на обычный <span>, не напрямую на иконку: Icon* без forwardRef,

@@ -3,9 +3,10 @@
 // media-controller.js/signaling-adapter.js, сам держит таймеры и EMIT-колбэк для UI).
 // Написан Claude напрямую (оркестрация, интеграция, порядок эффектов — §5 VOICE.md).
 
-import { reduce, RESTART_JITTER_RATIO, DEFAULT_RECOVERY_SAFETY_CAP_MS, RING_TIMEOUT } from "./call-fsm.js";
+import { reduce, RESTART_JITTER_RATIO, DEFAULT_RECOVERY_SAFETY_CAP_MS, RING_TIMEOUT, callEndStaysVisible } from "./call-fsm.js";
 import { createMediaController as defaultCreateMediaController } from "./media-controller.js";
 import * as defaultSignalingAdapter from "./signaling-adapter.js";
+import { noteRelayReject } from "../transport/relay-clock.js";
 
 const TIMER_EVENT_BY_NAME = {
 	ring: "RING_TIMEOUT",
@@ -56,6 +57,8 @@ const HANGUP_RETRY_INTERVAL_MS = 3000;
 // следующий исходящий, ни входящий звонок не обрабатывался бы вовсе (плюс
 // UI-плашка "Звонок завершён" висела бы бесконечно — второй найденный баг,
 // закрыт тем же fix'ом). Короткая пауза даёт пользователю увидеть причину.
+// no_answer / connect_failed / signal_failed паузу не ставят: 3 с человек
+// не успевает прочитать, а оверлей сам исчезает (NAY-129).
 const ENDED_AUTO_RESET_MS = 3000;
 
 const ABORT_TRANSITION = Symbol("abort-transition");
@@ -91,6 +94,9 @@ export function createCallRuntime(options = {}) {
 		// (relay-pool.js's getState()) в момент исполнения SEND_*-команды.
 		onTrace,
 		getRelayState,
+		// OK false с острова: постоянный отказ (whitelist, event too large) не
+		// крутим 25 с. Часы — noteRelayReject, следующая подпись уже со сдвигом.
+		onSignalRejected = () => {},
 		// TZ-recovery-policy.md §2.4 — предохранитель, настраиваемый: значение
 		// по умолчанию соответствует call-fsm.js's DEFAULT_RECOVERY_SAFETY_CAP_MS,
 		// но вызывающая сторона (UI-настройка) может передать null/Infinity —
@@ -429,13 +435,26 @@ export function createCallRuntime(options = {}) {
 		const nameAtStart = state.name;
 		const peerAtStart = state.peerPubkey;
 		const deadline = Date.now() + SIGNAL_RETRY_BUDGET_MS;
+		let lastReason = "";
+		let clockTries = 0;
 		while (Date.now() < deadline) {
 			if (state.sessionId !== sessionIdAtStart || state.name !== nameAtStart) return;
 			if (transportAlive()) {
 				try {
 					const result = await publishSignal(command, { peerPubkey: peerAtStart, sessionId: sessionIdAtStart });
 					if (result?.ok !== false) return;
-				} catch {
+					lastReason = String(result?.reason || "");
+					const kind = noteRelayReject(lastReason);
+					if (kind === "permanent") break;
+					// Часы сдвинуты. Следующая подпись берёт relayNowSec() сразу,
+					// без паузы: 25 с одних и тех же created_at остров не примет.
+					if (kind === "clock-behind" || kind === "clock-ahead") {
+						clockTries += 1;
+						if (clockTries <= 8) continue;
+						break;
+					}
+				} catch (err) {
+					lastReason = String(err?.message ?? err);
 					// повторим, пока жив транспорт и не истёк бюджет
 				}
 			}
@@ -445,6 +464,19 @@ export function createCallRuntime(options = {}) {
 			await sleep(Math.min(SIGNAL_RETRY_POLL_MS, remaining));
 		}
 		console.warn(`call-runtime: сигнальная команда ${command.type} не доставлена за ${SIGNAL_RETRY_BUDGET_MS}мс`);
+		if (state.sessionId !== sessionIdAtStart || state.name !== nameAtStart) return;
+		if (lastReason && (command.type === "SEND_OFFER" || command.type === "SEND_ANSWER")) {
+			try {
+				onSignalRejected(lastReason.slice(0, 180));
+			} catch {
+				// текст отказа не должен прятать сам конец звонка
+			}
+		}
+		// ICE-кандидат можно потерять: разговор ещё может собраться. Оффер и
+		// ответ без доставки до нужного релея — это не «не ответили».
+		if (command.type === "SEND_OFFER" || command.type === "SEND_ANSWER") {
+			void dispatch({ type: "SIGNAL_NOT_DELIVERED", sessionId: sessionIdAtStart });
+		}
 	}
 
 	function transportAlive() {
@@ -493,7 +525,7 @@ export function createCallRuntime(options = {}) {
 		}
 		if (command.type === "EMIT") {
 			onStateChange(command.stateName, command.reason);
-			if (command.stateName === "ENDED") {
+			if (command.stateName === "ENDED" && !callEndStaysVisible(command.reason)) {
 				endedResetTimerId = setTimeoutImpl(resetToIdle, ENDED_AUTO_RESET_MS);
 			}
 		}
