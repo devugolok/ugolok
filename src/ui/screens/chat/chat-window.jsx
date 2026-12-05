@@ -289,6 +289,26 @@ export default function ChatWindow({ ownerPubkey, privKey, dbKey, contactPubkey 
 			setUploadingAttachment(false);
 
 			const lamportTs = await nextLamportTick(ownerPubkey);
+			const replyTo = replyDraft ?? undefined;
+			let released = false;
+			const releaseComposer = () => {
+				if (released) return;
+				released = true;
+				setUploadingAttachment(false);
+				setUploadFraction(0);
+				setUploadInfo(null);
+				draftSave.cancel();
+				setText("");
+				setReplyDraft(null);
+				tray.reset();
+				voice.reset();
+				saveChatDraftAction(ownerPubkey, privKey, dbKey, contactPubkey, "", publish).catch(() => {});
+				// Своё сообщение возвращает к низу, даже если до этого читали историю.
+				// Чужое входящее этот флаг не ставит.
+				requestStick();
+				// busy не снимаем: publish ещё идёт, второй send в ту же группу
+				// разошёлся бы с finally этого вызова.
+			};
 			await sendChatMessageAction(
 				ownerPubkey,
 				privKey,
@@ -300,17 +320,9 @@ export default function ChatWindow({ ownerPubkey, privKey, dbKey, contactPubkey 
 				fetchDeviceKeyPackages,
 				refreshGroupMessageSubscription,
 				attachments,
-				{ replyTo: replyDraft ?? undefined },
+				{ replyTo, onQueued: releaseComposer },
 			);
-			draftSave.cancel();
-			setText("");
-			setReplyDraft(null);
-			tray.reset();
-			voice.reset();
-			await saveChatDraftAction(ownerPubkey, privKey, dbKey, contactPubkey, "", publish).catch(() => {});
-			// Своё сообщение возвращает к низу, даже если до этого читали историю.
-			// Чужое входящее этот флаг не ставит.
-			requestStick();
+			releaseComposer();
 			await reloadWindow({ collapse: true });
 		} catch (err) {
 			setComposeError(errorMessage(err));

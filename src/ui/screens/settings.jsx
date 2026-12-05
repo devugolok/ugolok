@@ -18,7 +18,8 @@ import {
 import { publish, reconnectWithNewSettings } from "../signals/transport.js";
 import { setPairedRelayUrl } from "../signals/paired-relay.js";
 import { decodePairingCode, fetchAgentStatus } from "../../domain/selfhost/pairing.js";
-import { getSelfHostedTurnSnapshot, resolveCallIceServers } from "../../domain/settings/bootstrap-endpoints.js";
+import { getSelfHostedTurnSnapshot, resolveCallIceServers, selfHostedTurnHost } from "../../domain/settings/bootstrap-endpoints.js";
+import { getConnectedMediaPath, onConnectedMediaPath, connectedMediaPathView, hostFromIceUrl } from "../../domain/calls/call-media-path.js";
 import { getPeerLastSeenAt } from "../../domain/messaging/peer-presence.js";
 import { isPresenceFresh } from "../../domain/messaging/session-presence.js";
 import { instancePushUrl } from "../../domain/push/selfhost-bridge.js";
@@ -364,7 +365,18 @@ function RelayListEditor({ urls, onAdd, onRemove, onSetRole, busy }) {
 // host:port/ в отдельной вкладке и не принял самоподписанный сертификат,
 // см. CONTRACTS.md "Этап 63, И3": браузер не даёт JS проверить TLS-
 // сертификат напрямую, единственный реальный путь — штатный browser-flow).
-function SelfHostedTurnPanel({ status, turnSnap, peerRows }) {
+function ownTurnHosts(turnSnap) {
+	const hosts = [];
+	const paired = selfHostedTurnHost();
+	if (paired) hosts.push(paired);
+	for (const uri of turnSnap?.uris ?? []) {
+		const host = hostFromIceUrl(uri);
+		if (host) hosts.push(host);
+	}
+	return hosts;
+}
+
+function SelfHostedTurnPanel({ status, turnSnap, peerRows, mediaPath }) {
 	const coturn = (status?.services || []).find((s) => String(s?.Service || "").toLowerCase() === "coturn");
 	const coturnState = coturn ? String(coturn.State || "") : "";
 	const uris = (turnSnap?.uris || []).join(", ");
@@ -373,6 +385,8 @@ function SelfHostedTurnPanel({ status, turnSnap, peerRows }) {
 	else if (turnSnap?.active && turnSnap.status === "unavailable") clientLine = t("profile.selfHosted.turnClientUnavailable");
 	const onServer = peerRows.filter((row) => row.onInstance);
 	const offServer = peerRows.filter((row) => !row.onInstance);
+	const mediaView = connectedMediaPathView(mediaPath, ownTurnHosts(turnSnap));
+	const mediaBeforeCall = mediaView.key === "profile.selfHosted.turnMediaNote";
 	return (
 		<div class="stack" style={{ "--gap": "var(--space-3xs)" }}>
 			<h4 class="t-title">{t("profile.selfHosted.turnHeading")}</h4>
@@ -385,7 +399,7 @@ function SelfHostedTurnPanel({ status, turnSnap, peerRows }) {
 				<p>{t("profile.selfHosted.turnServiceMissing")}</p>
 			)}
 			<p>{clientLine}</p>
-			<p style={{ color: "var(--muted)", fontSize: "0.85em" }}>{t("profile.selfHosted.turnMediaNote")}</p>
+			<p style={mediaBeforeCall ? { color: "var(--muted)", fontSize: "0.85em" } : undefined}>{t(mediaView.key, mediaView.vars)}</p>
 			<p>{t("profile.selfHosted.turnPeerRule")}</p>
 			{peerRows.length === 0 ? (
 				<p style={{ color: "var(--muted)" }}>{t("profile.selfHosted.turnPeersNone")}</p>
@@ -397,11 +411,13 @@ function SelfHostedTurnPanel({ status, turnSnap, peerRows }) {
 					) : (
 						onServer.map((row) => <ContactIdentity key={row.pk} pubkey={row.pk} />)
 					)}
-					<p>{t("profile.selfHosted.turnPeersOff")}</p>
 					{offServer.length === 0 ? (
 						<p style={{ color: "var(--muted)" }}>{t("profile.selfHosted.turnPeersOffEmpty")}</p>
 					) : (
-						offServer.map((row) => <ContactIdentity key={row.pk} pubkey={row.pk} />)
+						<>
+							<p>{t("profile.selfHosted.turnPeersOff")}</p>
+							{offServer.map((row) => <ContactIdentity key={row.pk} pubkey={row.pk} />)}
+						</>
 					)}
 				</div>
 			)}
@@ -417,6 +433,12 @@ function SelfHostedSection({ ownerPubkey, privKey, dbKey, settings, onChanged })
 	const [endpointNotice, setEndpointNotice] = useState(null);
 	const [turnSnap, setTurnSnap] = useState(null);
 	const [peerRows, setPeerRows] = useState([]);
+	const [mediaPath, setMediaPath] = useState(getConnectedMediaPath);
+
+	useEffect(() => {
+		setMediaPath(getConnectedMediaPath());
+		return onConnectedMediaPath(setMediaPath);
+	}, []);
 	const contactIds = contacts.value;
 
 	async function loadTurnAndPeers(isCancelled = () => false) {
@@ -600,7 +622,7 @@ function SelfHostedSection({ ownerPubkey, privKey, dbKey, settings, onChanged })
 							))}
 						</ul>
 					)}
-					<SelfHostedTurnPanel status={status} turnSnap={turnSnap} peerRows={peerRows} />
+					<SelfHostedTurnPanel status={status} turnSnap={turnSnap} peerRows={peerRows} mediaPath={mediaPath} />
 					<div style={{ display: "flex", gap: "var(--space-2xs)" }}>
 						<button type="button" class="btn btn--secondary" disabled={busy} onClick={handleRefreshStatus}>
 							{t("profile.selfHosted.refreshStatusButton")}

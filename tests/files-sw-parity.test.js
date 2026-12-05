@@ -19,6 +19,7 @@ import {
 	WINDOW_TARGET_SECONDS,
 	SPEED_SMOOTHING_ALPHA,
 	STALL_TIMEOUT_MS,
+	FILES_CONTENT_ARM_WAIT_MS,
 } from "../src/domain/files/sw-timeout.js";
 import { PLAYER_FIRST_WINDOW_BYTES as BRIDGE_PLAYER_FIRST_WINDOW_BYTES } from "../src/domain/files/player-bridge.js";
 
@@ -88,6 +89,12 @@ test("service-worker.js::updateObservedSpeed (текст функции) при�
 // MEDIA-PERF-TZ-4.md §5 — детектор простоя.
 test("service-worker.js::STALL_TIMEOUT_MS совпадает с sw-timeout.js", () => {
 	assert.equal(extractConst("STALL_TIMEOUT_MS"), STALL_TIMEOUT_MS);
+});
+
+test("service-worker.js::FILES_CONTENT_ARM_WAIT_MS совпадает с sw-timeout.js и 403 ждёт арм", () => {
+	assert.equal(extractConst("FILES_CONTENT_ARM_WAIT_MS"), FILES_CONTENT_ARM_WAIT_MS);
+	assert.match(swSource, /function waitForArmedContentToken\(token\)/);
+	assert.match(swSource, /if \(!\(await waitForArmedContentToken\(token\)\)\)/);
 });
 
 // MEDIA-PERF-TZ-5.md §4 — отдельный "range-progress"-пинг убран: потоковый

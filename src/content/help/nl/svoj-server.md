@@ -8,7 +8,7 @@ Er volgen twee teksten. De korte is voor wie alleen wil weten wat dit is. Die me
 
 Ugolok kun je gebruiken via de officiële servers, of je zet er zelf een neer. De site en de app blijven dezelfde. Op jouw machine draaien de diensten waar berichten, bestanden, gesprekken en meldingen doorheen gaan.
 
-De koppelcode drukt het installatieprogramma op jouw server af. Je plakt hem in een versie waarin deze «eigen server» er al in zit. De gewone app op ugolok.tech is daar al geschikt voor: de officiële release 0.0.48 bevat dit pakket. De interface blijft dezelfde. In deze versie gaan berichten, bestanden, gesprekken en meldingen na het koppelen via jouw server. De app vult de adressen voor relay en bestanden zelf in. Een koppeling van een oudere versie verhuist niet vanzelf: plak de code opnieuw wanneer zowel de app als de server deze versie zijn.
+De koppelcode drukt het installatieprogramma op jouw server af. Je plakt hem in een versie waarin deze «eigen server» er al in zit. Open de gewone app op ugolok.tech daar niet voor, tot dit pakket in een release zit: de officiële release is nog 0.0.47 en bevat dit pakket niet. De interface blijft dezelfde. In deze versie gaan berichten, bestanden, gesprekken en meldingen na het koppelen via jouw server. De app vult de adressen voor relay en bestanden zelf in. Een koppeling van een oudere versie verhuist niet vanzelf: plak de code opnieuw wanneer zowel de app als de server deze versie zijn.
 
 Bestanden die je uploadt na het koppelen, liggen op de schijf van jouw server. De officiële bestandsopslag van Ugolok blijft: de officiële Ugolok gebruikt die nog.
 
@@ -34,6 +34,10 @@ Eén opdracht. Je zet je domein en het publieke IP erin. Het script opent niet h
 - Drie namen op dat IP: het domein zelf, `relay.<domein>` en `files.<domein>`.
 
 Een kaal IP is geen vervanging voor een domein. Het certificaat voor een beveiligde verbinding wordt op een naam uitgegeven. Een kaal adres krijgt een zelfondertekend certificaat, en de app, vooral op Android, antwoordt vaak met «Failed to fetch».
+
+Een server met alleen een IP is niet gemaakt. Je hebt een eigen domein nodig, niet in de zone `ugolok.tech`.
+
+Vóór de pakketten en vóór de images kijkt het installatiescript naar de machine. Als MemTotal niet boven 512 MiB uitkomt of als er minder dan 1859795 KiB vrij is, stopt het in het Russisch en installeert het niets. 512 MiB is het plafond van één Blossom in de acceptatietest met een bestand van 300 MiB, geen productnorm en niet de grootte van het eiland. 1859795 KiB is de som van 05.12.2026: unieke lagen van de officiële images, Go 1.26.5, Docker-pakketten en een kopie van de repository. Dat is de grootte van de bestanden, geen belofte over hoeveel gesprek erin past. Het script controleert het aantal kernen niet.
 
 ### 1. Zet DNS
 
@@ -81,7 +85,7 @@ Staat de firewall op de VPS aan, open dan voor gesprekken `3478/tcp`, `3478/udp`
 
 ### 3. Koppel de app
 
-Open de gewone app op ugolok.tech: release 0.0.48 heeft deze «eigen server» al. Het adres van je eigen server niet als site openen.
+Open de gewone app op ugolok.tech niet tot dit pakket in een release zit: daar staat nog versie 0.0.47. Je hebt een versie nodig waarin deze «eigen server» er al in zit. Het adres van je eigen server niet als site openen.
 
 Instellingen → Netwerk → «Eigen server». Plak de koppelcode en druk op verbinden.
 

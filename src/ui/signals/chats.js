@@ -133,6 +133,23 @@ export async function sendChatMessageAction(
 	// прямо сейчас (тот же принцип, что в chat.js doSendMessage при failed).
 	await touchChatActivity(ownerPubkey, dbKey, contactPubkey, ownerPubkey, sentAt);
 
+	// Строка уже в ленте. Композер снимает лоток и «Загрузка вложения…»
+	// здесь, не дожидаясь publish: иначе пачка медиа ещё 2–4 с висела
+	// в блоке отправки, хотя пузыри в чате уже были.
+	const queuedNotice = extra?.onQueued;
+	let sendExtra = extra;
+	if (extra && Object.prototype.hasOwnProperty.call(extra, "onQueued")) {
+		sendExtra = { ...extra };
+		delete sendExtra.onQueued;
+	}
+	if (typeof queuedNotice === "function") {
+		try {
+			await queuedNotice();
+		} catch (e) {
+			console.warn("sendChatMessageAction: onQueued", e);
+		}
+	}
+
 	// Этап 73.3 — И3/И4: ensureChatEstablished бросает DomainError с
 	// key="errors.awaitingSiblingSync" (И4 — другое моё устройство уже
 	// разговаривало с этим контактом) или "errors.awaitingCommitter" (И3 —
@@ -187,7 +204,7 @@ export async function sendChatMessageAction(
 	} catch (e) {
 		console.warn("sendChatMessageAction: отложенное добавление устройства не удалось", e);
 	}
-	return sendMessage(ownerPubkey, privKey, dbKey, contactPubkey, text, lamportTs, publish, attachments, msgId, sentAt, extra);
+	return sendMessage(ownerPubkey, privKey, dbKey, contactPubkey, text, lamportTs, publish, attachments, msgId, sentAt, sendExtra);
 }
 
 // Этап 4 (MESSAGE-DELIVERY-TZ.md, вариант C) — "ручная кнопка отправить

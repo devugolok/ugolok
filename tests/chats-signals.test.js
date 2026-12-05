@@ -144,6 +144,40 @@ test("sendChatMessageAction: устанавливает чат при перво
 	assert.equal(refreshCalls, 2, "refresh всё равно вызывается на каждую отправку (безусловно, идемпотентно)");
 });
 
+test("sendChatMessageAction: onQueued после строки в ленте и до любого publish", async () => {
+	const bobKeyPackage = await createOwnKeyPackage(BOB_PUB, "bob-device");
+	let publishCalls = 0;
+	let seenStatus = null;
+	const attachments = [{ type: "image", manifestDigest: "a".repeat(64), fileKey: "aa", mime: "image/jpeg", size: 10, name: "a.jpg" }];
+	await sendChatMessageAction(
+		ALICE_PUB,
+		ALICE_PRIV,
+		DB_KEY,
+		BOB_PUB,
+		"пачка",
+		1,
+		async () => {
+			publishCalls++;
+			return { ok: true };
+		},
+		async () => new Map([["bob-device", { wireBytes: bobKeyPackage.wireBytes, createdAt: 1000 }]]),
+		async () => {},
+		attachments,
+		{
+			onQueued: async () => {
+				assert.equal(publishCalls, 0, "лоток снимается до сети");
+				const raw = await db.table("messages").where("ownerPubkey").equals(ALICE_PUB).first();
+				const row = fromEncryptedRow(raw, DB_KEY);
+				seenStatus = row.status;
+				assert.equal(row.text, "пачка");
+				assert.equal(row.attachments.length, 1);
+			},
+		},
+	);
+	assert.equal(seenStatus, "queued");
+	assert.ok(publishCalls >= 1);
+});
+
 test("этап 29/этап B: sendChatMessageAction — attachments (массив) пробрасывается в sendMessage как есть", async () => {
 	const bobKeyPackage = await createOwnKeyPackage(BOB_PUB, "bob-device");
 	const attachments = [{ type: "file", sha256: "b".repeat(64), blossomUrl: "http://127.0.0.1:8080", encryptionKey: "key==", mime: "application/pdf", size: 999, name: "doc.pdf" }];

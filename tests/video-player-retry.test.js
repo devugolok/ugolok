@@ -22,6 +22,11 @@ test("плашка ошибки с кнопкой «Повторить»; тап
 	assert.match(src, /needsReload\(videoRef\.current\) \? retryLoad\(\) : onToggle\(\)/);
 });
 
+test("pause до первого кадра не считается паузой человека", () => {
+	assert.match(src, /if \(!startedRef\.current\) return;/);
+	assert.match(src, /startedRef\.current = true;/);
+});
+
 test("повтор без src перезапускает acquireMediaUrl", () => {
 	assert.match(src, /setRetryNonce\(\(n\) => n \+ 1\)/);
 	assert.match(src, /\}, \[mediaRef\.digest, retryNonce\]\);/);

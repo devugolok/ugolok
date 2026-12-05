@@ -8,7 +8,7 @@ import { mountProjections } from "../signals/mounts.js";
 import { entryAddedAt } from "../file-dates.js";
 import { formatFileDate } from "../format-until.js";
 import { currentUser, dbKeySig } from "../signals/auth.js";
-import { openMedia } from "../signals/media.js";
+import { extendMediaPlaylist, openMedia } from "../signals/media.js";
 import { setMediaOrigin } from "../signals/media-origin.js";
 import { getManifest } from "../../domain/files/content.js";
 import { getCachedManifest, listMountFileMeta, putCachedManifest } from "../../domain/files/store.js";
@@ -131,26 +131,30 @@ function MountFolder({ openMountId, mountFolderId, setMountFolderId, closeMountV
 			const cls = mime ? classOf(mime) : "other";
 			if (cls === "audio" || cls === "video" || cls === "image") {
 				const known = entries.map((item) => (item.id === entry.id ? { ...item, mime } : item));
-				const { items, position } = buildVisibleMediaPlaylist(known, entry.id);
+				const { items } = buildVisibleMediaPlaylist(known, entry.id);
 				if (items.length === 0) {
 					setDocInfo({ entry, mediaRef });
 					return;
 				}
-				const refs = [];
-				for (const node of items) {
-					if (node.id === entry.id) {
-						refs.push(mediaRef);
-						continue;
-					}
-					const ref = await resolveRef(node);
-					if (!ref) {
-						setError(t("chat.window.fileKeyNotFoundError"));
-						return;
-					}
-					refs.push(ref);
-				}
+				// Сначала сам файл. Ждать ключ и манифест каждого соседа
+				// в папке — это и было «видео в модалке долго грузится и
+				// играет только со второго открытия»: жест успевал протухнуть,
+				// а первый play() срывался.
 				if (event?.currentTarget) setMediaOrigin(event.currentTarget.getBoundingClientRect());
-				openMedia({ refs, position: position < 0 ? 0 : position });
+				openMedia({ refs: [mediaRef], position: 0 });
+				// Текущий файл остаётся первым: смена индекса перемонтировала бы
+				// картинку (key = position) и роняла бы уже пошедшую загрузку.
+				const refs = [mediaRef];
+				for (const node of items) {
+					if (node.id === entry.id) continue;
+					try {
+						const ref = await resolveRef(node);
+						if (ref) refs.push(ref);
+					} catch {
+						// Сосед без манифеста не закрывает уже открытый файл.
+					}
+				}
+				extendMediaPlaylist(refs);
 				return;
 			}
 			setDocInfo({ entry, mediaRef });

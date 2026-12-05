@@ -7,6 +7,7 @@
 // DI-паттерн — тот же, что src/domain/attachments/voice.js (getUserMediaImpl
 // инъецируется, а не жёстко привязан к navigator.mediaDevices) — тестируется без
 // реального микрофона/RTCPeerConnection.
+import { mediaPathFromStats, recordConnectedMediaPath } from "./call-media-path.js";
 
 // Причина, по которой микрофон не достался: разные советы пользователю.
 // "denied" — запрет в браузере/ОС; "no_device" — микрофона нет вовсе;
@@ -119,6 +120,54 @@ export function createMediaController(options = {}) {
 	let pcPromise = null;
 	let localStream = null;
 	let statsIntervalId = null;
+	let mediaPathTimer = null;
+	let mediaPathSeq = 0;
+	const mediaPathRetryMs = options.mediaPathRetryMs ?? 1000;
+
+	function clearMediaPathTimer() {
+		if (mediaPathTimer !== null) {
+			clearTimeout(mediaPathTimer);
+			mediaPathTimer = null;
+		}
+	}
+
+	// Один getStats на connected/completed, без опроса. Повтор — только если пары
+	// ещё нет. Успешный путь пишется и после close: человек смотрит карточку,
+	// когда звонок уже завершён. Более старое чтение новое не затирает.
+	function captureConnectedMediaPath(peerConnection) {
+		if (!peerConnection || typeof peerConnection.getStats !== "function") return;
+		const seq = ++mediaPathSeq;
+		clearMediaPathTimer();
+		const read = async (isRetry) => {
+			let path = null;
+			try {
+				path = mediaPathFromStats(await peerConnection.getStats());
+			} catch {
+				path = null;
+			}
+			if (path) {
+				clearMediaPathTimer();
+				recordConnectedMediaPath({ ...path, seq });
+				return;
+			}
+			// close() уже обнулил pc, но звонок был connected: пустая статистика
+			// тоже факт, плейсхолдер «до соединения» оставлять нельзя.
+			if (peerConnection !== pc || peerConnection.closed || peerConnection.connectionState === "closed") {
+				recordConnectedMediaPath({ kind: "unread", seq });
+				return;
+			}
+			if (!isRetry) {
+				clearMediaPathTimer();
+				mediaPathTimer = setTimeout(() => {
+					mediaPathTimer = null;
+					void read(true);
+				}, mediaPathRetryMs);
+				return;
+			}
+			recordConnectedMediaPath({ kind: "unread", seq });
+		};
+		void read(false);
+	}
 	// Буфер ICE-кандидатов, пришедших ДО setRemoteDescription (§1.4 VOICE.md:
 	// "ADD_ICE безопасен всегда: буферизацию инкапсулирует MediaController").
 	let pendingRemoteIce = [];
@@ -164,7 +213,10 @@ export function createMediaController(options = {}) {
 				pc.oniceconnectionstatechange = () => {
 					const iceState = pc.iceConnectionState;
 					trace("statechange", { iceConnectionState: iceState, connectionState: pc.connectionState, signalingState: pc.signalingState, iceGatheringState: pc.iceGatheringState });
-					if (iceState === "connected" || iceState === "completed") onEvent({ type: "ICE_CONNECTED" });
+					if (iceState === "connected" || iceState === "completed") {
+						onEvent({ type: "ICE_CONNECTED" });
+						captureConnectedMediaPath(pc);
+					}
 					else if (iceState === "disconnected") onEvent({ type: "ICE_DISCONNECTED" });
 					else if (iceState === "failed") onEvent({ type: "ICE_FAILED" });
 				};
@@ -313,6 +365,7 @@ export function createMediaController(options = {}) {
 			clearIntervalImpl(statsIntervalId);
 			statsIntervalId = null;
 		}
+		clearMediaPathTimer();
 		if (pc) {
 			// Старый обработчик держит тот же счётчик. Иначе поздний кандидат
 			// мёртвого pc прибавит его уже новому соединению.
@@ -390,6 +443,7 @@ export function createMediaController(options = {}) {
 			clearIntervalImpl(statsIntervalId);
 			statsIntervalId = null;
 		}
+		clearMediaPathTimer();
 		pc = null;
 		pcPromise = null;
 		pendingRemoteIce = [];
@@ -444,6 +498,7 @@ export function createMediaController(options = {}) {
 			clearIntervalImpl(statsIntervalId);
 			statsIntervalId = null;
 		}
+		clearMediaPathTimer();
 		if (localStream) {
 			if (ownsLocalStream) {
 				for (const track of localStream.getTracks()) track.stop();

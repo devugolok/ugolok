@@ -41,15 +41,6 @@ ALLOWED_HOSTS=(
   relay.example.com
   # плейсхолдер поля адреса вебхука (notify-webhook, webhook-panel.jsx)
   example.org
-  # справка «Свой сервер»: учебные адреса, не запросы клиента
-  example.com
-  files.example.com
-  # «не открывай https://IP:8443» в той же справке
-  IP
-  # ссылка на сырой установщик в справке: её открывает человек, клиент не ходит
-  raw.githubusercontent.com
-  # многоточие в текстах «возьмите wss://… из вывода install.sh»
-  …
   # ссылки в сообщениях об ошибках библиотек (Dexie: MissingAPI,
   # PrematureCommit) и ProseMirror — литералы в тексте, не запросы
   tinyurl.com

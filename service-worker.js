@@ -200,6 +200,27 @@ function updateObservedSpeed(prevBytesPerSec, bytesTransferred, elapsedMs) {
 // createStallGuard в src/domain/files/sw-timeout.js — синхронно править оба
 // места; parity-тест (tests/files-sw-parity.test.js) сверяет константу.
 const STALL_TIMEOUT_MS = 12000;
+// Дубль src/domain/files/sw-timeout.js::FILES_CONTENT_ARM_WAIT_MS.
+// Первый Range обгоняет files-content:arm — без короткого ожидания <video>
+// получает 403 и не играет до повторного открытия.
+const FILES_CONTENT_ARM_WAIT_MS = 500;
+
+function waitForArmedContentToken(token) {
+	if (typeof token !== "string" || !/^[0-9a-f]{32}$/.test(token)) return Promise.resolve(false);
+	if (armedContentTokens.has(token)) return Promise.resolve(true);
+	return new Promise((resolve) => {
+		const started = Date.now();
+		const timer = setInterval(() => {
+			if (armedContentTokens.has(token)) {
+				clearInterval(timer);
+				resolve(true);
+			} else if (Date.now() - started >= FILES_CONTENT_ARM_WAIT_MS) {
+				clearInterval(timer);
+				resolve(false);
+			}
+		}, 20);
+	});
+}
 function createStallGuard(ceilingMs, stallMs, onTimeout) {
 	let settled = false;
 	// До первого чанка застойный таймер не тикает — иначе мобильный TTFB
@@ -385,7 +406,7 @@ async function handleFilesContentFetch(e) {
 	const url = new URL(e.request.url);
 	const manifestDigest = url.pathname.slice(FILES_CONTENT_PREFIX.length);
 	const token = url.searchParams.get("t");
-	if (!token || !armedContentTokens.has(token)) {
+	if (!(await waitForArmedContentToken(token))) {
 		return new Response(null, { status: 403 });
 	}
 

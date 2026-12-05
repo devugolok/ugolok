@@ -294,9 +294,9 @@ export function MobileChrome({ unreadJournalCount, chromeHidden, searchOpen, set
 	}
 
 	const tuck = chromeHidden ? " shell-chrome--tuck" : "";
-	// Профиль (аватар, ник, журнал, поиск) — шапка контактов.
-	// На чатах, файлах и остальных списках его нет.
-	const showProfile = searchOpen || place.value.kind === "people";
+	// Профиль (аватар, ник, био, журнал, поиск) — шапка контактов и списка каналов.
+	// Открытый канал, чаты и файлы эту шапку не показывают.
+	const showProfile = searchOpen || place.value.kind === "people" || place.value.kind === "channels";
 	if (!showProfile) return null;
 
 	return (

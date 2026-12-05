@@ -52,6 +52,11 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 	// pause от смены src / буфера / перемотки — не пауза пользователя.
 	// Иначе листание слайдов и открытие ролика сами жали «пауза».
 	const suppressPauseToggleRef = useRef(false);
+	// play() до первых кадров (403 моста, пустой буфер) шлёт pause.
+	// Пока ролик ни разу не играл, это не пауза человека: иначе сессия
+	// становилась paused и canplay уже не запускал воспроизведение.
+	// Повторное открытие играло, потому что байты уже были в кэше.
+	const startedRef = useRef(false);
 	// Живой тест 2026-10-21: после «network error — failed to fetch data» «Play»
 	// не отзывался — play() на элементе с el.error молча отклоняется, а заново
 	// <video> ничего не грузил. retryNonce перезапускает acquireMediaUrl, если
@@ -81,6 +86,7 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 	useEffect(() => {
 		let cancelled = false;
 		suppressPauseToggleRef.current = true;
+		startedRef.current = false;
 		setSrc(null);
 		setError("");
 		setProgress(null);
@@ -117,8 +123,10 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 					suppressPauseToggleRef.current = false;
 				})
 				.catch(() => {
-					// буфер/автоплей — не пауза пользователя; canplay попробует снова
-					suppressPauseToggleRef.current = false;
+					// буфер/автоплей — не пауза пользователя; canplay попробует снова.
+					// До первого кадра подавление не снимаем: поздний pause не
+					// должен переключить сессию в paused.
+					if (startedRef.current) suppressPauseToggleRef.current = false;
 				});
 		} else {
 			el.pause();
@@ -192,6 +200,7 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 					onPlaying={() => {
 						clearNetworkErrorTimer();
 						setError("");
+						startedRef.current = true;
 						suppressPauseToggleRef.current = false;
 					}}
 					onWaiting={() => {
@@ -214,6 +223,7 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 					}}
 					onPause={() => {
 						const el = videoRef.current;
+						if (!startedRef.current) return;
 						if (suppressPauseToggleRef.current) return;
 						if (!playing || !el || el.ended) return;
 						if (el.seeking) return;

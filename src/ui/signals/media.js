@@ -91,6 +91,24 @@ export function openMedia({ refs, position, dedupe }) {
 	dispatch("open", { cls: classOf(playlistRef.items[position].mime), position, repeat: mediaPrefs.repeat, autoplay: mediaPrefs.autoplay, shuffle: mediaPrefs.shuffle });
 }
 
+// Соседи плейлиста доезжают после открытия текущего кадра. Повторный open
+// сбросил бы play и src — ролик, который уже начал грузиться, стартовал бы
+// заново. Текущий digest остаётся на экране, меняется только его индекс.
+export function extendMediaPlaylist(refs) {
+	const session = mediaSession.value;
+	if (!session || !playlistRef || !refs?.length) return false;
+	const current = playlistRef.items[session.position];
+	if (!current) return false;
+	const built = buildPlaylist(refs);
+	const position = built.items.findIndex((item) => item.digest === current.digest);
+	if (position < 0) return false;
+	playlistRef = built;
+	const next = { ...session, playlist: playlistRef, position };
+	mediaSession.value = next;
+	resourceOwner.sync(allocWindow(next, playlistRef, MEDIA_WINDOW_BUDGET_BYTES), playlistRef);
+	return true;
+}
+
 // MEDIA-OVERLAY-UI.md, этап 4 — прыжок на произвольную позицию плёнкой
 // миниатюр. Сессия уже открыта — НЕ openMedia (та пересобрала бы
 // playlistRef заново через buildPlaylist, лишняя работа и семантически

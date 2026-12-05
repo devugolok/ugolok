@@ -1,6 +1,10 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, waitFor } from "@testing-library/preact";
 import * as channels from "../../src/domain/content/channel.js";
+
+vi.mock("../../src/core/crypto/keystore.js", () => ({
+	getProfile: vi.fn(async () => ({ login: "naysy", bio: "про себя", avatar: "" })),
+}));
 import { BottomNav, DesktopNav, MobileChrome, ShellReel } from "../../src/ui/components/shell-nav.jsx";
 import { setLocale, t } from "../../src/ui/signals/i18n.js";
 import { place } from "../../src/ui/signals/place.js";
@@ -113,6 +117,21 @@ describe("shell nav", () => {
 		);
 		expect(container.querySelector(".shell-head")).toBeTruthy();
 		expect(container.querySelector(".shell-reel")).toBeNull();
+	});
+
+	test("на списке каналов есть плашка профиля с ником и био, внутри канала её нет", async () => {
+		currentUser.value = { id: "u1", login: "me" };
+		const props = { unreadJournalCount: 0, chromeHidden: false, searchOpen: false, setSearchOpen: () => {}, onOpenMenu: () => {} };
+		place.value = { kind: "channels" };
+		const list = render(<MobileChrome {...props} />);
+		await waitFor(() => {
+			expect(list.container.querySelector(".shell-head__name").textContent).toBe("naysy");
+			expect(list.container.querySelector(".shell-head__bio").textContent).toBe("про себя");
+		});
+		list.unmount();
+		place.value = { kind: "channel", id: "ch1" };
+		const detail = render(<MobileChrome {...props} />);
+		expect(detail.container.querySelector(".shell-head")).toBeNull();
 	});
 
 	test("полоса контактов: живые числа у подписок и «Кто здесь», у «Ещё» числа нет", async () => {
