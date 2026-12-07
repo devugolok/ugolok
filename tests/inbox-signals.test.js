@@ -28,6 +28,9 @@ beforeEach(async () => {
 	await db.table("mlsGroups").clear();
 	await db.table("ownKeyPackage").clear();
 	await db.table("knownContactDevices").clear();
+	await db.table("chatTombstones").clear();
+	await db.table("chatGeneration").clear();
+	await db.table("messages").clear();
 	place.value = DEFAULT_PLACE;
 });
 

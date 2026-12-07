@@ -1,4 +1,5 @@
-import { acceptInboxRequest, rejectInboxRequest, inboxDedupKey, pruneInboxForExistingConversations } from "../../domain/messaging/inbox-requests.js";
+import { acceptInboxRequest, declineInboxInvite, inboxDedupKey, pruneInboxForExistingConversations } from "../../domain/messaging/inbox-requests.js";
+import { publishChatTombstones } from "../../domain/messaging/chat-tombstone-sync.js";
 import { markJournalDedupRead } from "../../domain/notifications/journal.js";
 import { markJournalReadDedup } from "../../domain/notifications/journal-read.js";
 import { openChat } from "./place.js";
@@ -30,7 +31,13 @@ export async function acceptInboxRequestAction(ownerPubkey, privKey, dbKey, send
 	if (navigate) openChat(senderPubkey);
 }
 
-export async function rejectInboxRequestAction(ownerPubkey, senderPubkey) {
-	await rejectInboxRequest(ownerPubkey, senderPubkey);
-	await rememberInboxDismissed(ownerPubkey, null, senderPubkey);
+// extra — ключи экрана. Сигналы сеанса запасные: без них надгробие остаётся
+// только в этой базе и после переустановки заявка вернулась бы с релея.
+export async function rejectInboxRequestAction(ownerPubkey, senderPubkey, extra = {}) {
+	const dbKey = extra.dbKey ?? dbKeySig.value ?? null;
+	const privKey = extra.privKey ?? privKeySig.value ?? null;
+	const publishFn = extra.publish ?? publish;
+	await declineInboxInvite(ownerPubkey, dbKey, senderPubkey);
+	if (privKey && dbKey) await publishChatTombstones(ownerPubkey, privKey, dbKey, publishFn).catch(() => {});
+	await rememberInboxDismissed(ownerPubkey, dbKey, senderPubkey);
 }

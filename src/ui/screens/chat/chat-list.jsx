@@ -161,7 +161,7 @@ export default function ChatList({ ownerPubkey, privKey, dbKey, onCompose }) {
 
 	function handleReject(senderPubkey) {
 		return runAction(async () => {
-			await rejectInboxRequestAction(ownerPubkey, senderPubkey);
+			await rejectInboxRequestAction(ownerPubkey, senderPubkey, { dbKey, privKey, publish });
 			setInboxList((prev) => prev.filter((r) => r.senderPubkey !== senderPubkey));
 		});
 	}

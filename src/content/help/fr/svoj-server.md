@@ -8,7 +8,7 @@ Deux textes. Le court dit ce que c’est. Le long dit comment installer le serve
 
 On peut utiliser Ugolok par les serveurs officiels, ou poser le sien. Le site et l’application restent les mêmes. Ta machine fait tourner les services des messages, des fichiers, des appels et des notifications.
 
-Le code d’appairage s’affiche sur l’installateur de ton serveur. Tu le colles dans une version qui a déjà ce « serveur à toi ». L’application habituelle sur ugolok.tech convient déjà pour t’appairer : la version officielle 0.0.49 contient ce paquet. L’interface reste la même. Dans cette version, après l’appairage, les messages, les fichiers, les appels et les notifications passent par ton serveur. L’application remplit elle-même les adresses du relais et des fichiers. Un appairage fait avec une ancienne version ne se déplace pas tout seul : colle le code encore une fois quand l’application et le serveur sont cette version.
+Le code d’appairage s’affiche sur l’installateur de ton serveur. Tu le colles dans une version qui a déjà ce « serveur à toi ». L’application habituelle sur ugolok.tech convient déjà pour t’appairer : la version officielle 0.0.50 contient ce paquet. L’interface reste la même. Dans cette version, après l’appairage, les messages, les fichiers, les appels et les notifications passent par ton serveur. L’application remplit elle-même les adresses du relais et des fichiers. Un appairage fait avec une ancienne version ne se déplace pas tout seul : colle le code encore une fois quand l’application et le serveur sont cette version.
 
 Les fichiers que tu envoies après l’appairage sont sur le disque de ton serveur. Le stockage officiel d’Ugolok reste : l’Ugolok officiel s’en sert encore.
 
@@ -85,7 +85,7 @@ Si le pare-feu du VPS est actif, ouvre pour les appels `3478/tcp`, `3478/udp` et
 
 ### 3. Relie l’application
 
-Ouvre l’application habituelle sur ugolok.tech : la version 0.0.49 a déjà ce « serveur à toi ». N’ouvre pas l’adresse de ton serveur comme un site.
+Ouvre l’application habituelle sur ugolok.tech : la version 0.0.50 a déjà ce « serveur à toi ». N’ouvre pas l’adresse de ton serveur comme un site.
 
 Réglages → Réseau → « Ton serveur ». Colle le code d’appairage et connecte.
 

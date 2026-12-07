@@ -234,7 +234,9 @@ export async function recoverChatConversationAction(ownerPubkey, privKey, dbKey,
 // Входящая заявка, которую нельзя принять (Welcome на старый ключ): своя
 // группа с текущим KeyPackage собеседника и новое приглашение ему. Мёртвая
 // заявка снимается только после успеха — иначе провал сети оставил бы
-// человека и без заявки, и без разговора.
+// человека и без заявки, и без разговора. Здесь rejectInboxRequest, не
+// declineInboxInvite: надгробие отклонения похоронило бы группу, которую
+// только что создали.
 export async function restartInboxConversationAction(ownerPubkey, privKey, dbKey, senderPubkey, publish, fetchDeviceKeyPackages, refreshGroupMessageSubscription) {
 	await recreateChatConversation(ownerPubkey, privKey, senderPubkey, dbKey, publish, fetchDeviceKeyPackages, refreshGroupMessageSubscription);
 	await rejectInboxRequest(ownerPubkey, senderPubkey);
