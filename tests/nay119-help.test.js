@@ -9,7 +9,7 @@ const readTopic = (locale) => readFileSync(new URL(`../src/content/help/${locale
 test("NAY-119: на каждом языке есть честные якоря текущей установки", () => {
 	for (const locale of HELP_LOCALES) {
 		const text = readTopic(locale);
-		for (const needle of ["install.sh", "8443", "404", "wss://", "ugolok.tech", "github.com/devugolok/ugolok", "journalctl -u ugolok-agent", "0.0.49", "DNS-only"]) {
+		for (const needle of ["install.sh", "8443", "404", "wss://", "ugolok.tech", "github.com/devugolok/ugolok", "journalctl -u ugolok-agent", "0.0.50", "DNS-only"]) {
 			assert.ok(text.includes(needle), `${locale}: нет «${needle}»`);
 		}
 		assert.ok(text.length > 2000, `${locale}: текст слишком короткий`);
@@ -25,7 +25,7 @@ test("NAY-123: русская справка описывает сошедший
 	assert.doesNotMatch(text, /адреса сам не подставляет/);
 	assert.match(text, /Эта установка федерацию сама не включает/);
 	assert.match(text, /Настройки → Сеть → «Свой сервер»/);
-	assert.match(text, /официальный релиз 0\.0\.49 включает этот пакет/);
+	assert.match(text, /официальный релиз 0\.0\.50 включает этот пакет/);
 	assert.match(text, /серое облако/);
 	assert.match(text, /просто резолвится/);
 	assert.doesNotMatch(text, /Открой обычный Уголок/);

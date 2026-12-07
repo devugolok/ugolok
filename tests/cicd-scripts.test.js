@@ -878,5 +878,5 @@ test("package.json — engines node>=22, allowScripts зафиксирован, 
 	assert.equal(pkg.engines?.node, ">=22");
 	assert.equal(typeof pkg.allowScripts, "object");
 	assert.equal(pkg.allowScripts.fsevents, false);
-	assert.equal(pkg.version, "0.0.49");
+	assert.equal(pkg.version, "0.0.50");
 });

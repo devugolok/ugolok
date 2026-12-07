@@ -8,7 +8,7 @@ Er volgen twee teksten. De korte is voor wie alleen wil weten wat dit is. Die me
 
 Ugolok kun je gebruiken via de officiële servers, of je zet er zelf een neer. De site en de app blijven dezelfde. Op jouw machine draaien de diensten waar berichten, bestanden, gesprekken en meldingen doorheen gaan.
 
-De koppelcode drukt het installatieprogramma op jouw server af. Je plakt hem in een versie waarin deze «eigen server» er al in zit. De gewone app op ugolok.tech is daar al geschikt voor: de officiële release 0.0.49 bevat dit pakket. De interface blijft dezelfde. In deze versie gaan berichten, bestanden, gesprekken en meldingen na het koppelen via jouw server. De app vult de adressen voor relay en bestanden zelf in. Een koppeling van een oudere versie verhuist niet vanzelf: plak de code opnieuw wanneer zowel de app als de server deze versie zijn.
+De koppelcode drukt het installatieprogramma op jouw server af. Je plakt hem in een versie waarin deze «eigen server» er al in zit. De gewone app op ugolok.tech is daar al geschikt voor: de officiële release 0.0.50 bevat dit pakket. De interface blijft dezelfde. In deze versie gaan berichten, bestanden, gesprekken en meldingen na het koppelen via jouw server. De app vult de adressen voor relay en bestanden zelf in. Een koppeling van een oudere versie verhuist niet vanzelf: plak de code opnieuw wanneer zowel de app als de server deze versie zijn.
 
 Bestanden die je uploadt na het koppelen, liggen op de schijf van jouw server. De officiële bestandsopslag van Ugolok blijft: de officiële Ugolok gebruikt die nog.
 
@@ -85,7 +85,7 @@ Staat de firewall op de VPS aan, open dan voor gesprekken `3478/tcp`, `3478/udp`
 
 ### 3. Koppel de app
 
-Open de gewone app op ugolok.tech: release 0.0.49 heeft deze «eigen server» al. Het adres van je eigen server niet als site openen.
+Open de gewone app op ugolok.tech: release 0.0.50 heeft deze «eigen server» al. Het adres van je eigen server niet als site openen.
 
 Instellingen → Netwerk → «Eigen server». Plak de koppelcode en druk op verbinden.
 

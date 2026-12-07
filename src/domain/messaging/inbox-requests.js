@@ -1,5 +1,7 @@
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { db } from "../../core/store/database.js";
-import { acceptWelcome } from "./chat.js";
+import { acceptWelcome, bumpChatGeneration, computeGroupId } from "./chat.js";
+import { putChatTombstone } from "./chat-tombstone.js";
 import { toEncryptedRow, fromEncryptedRow } from "../../core/store/encrypted-table.js";
 import { INBOX_REQUESTS_PLAINTEXT_FIELDS } from "../../core/store/table-fields.js";
 import { DomainError } from "../errors.js";
@@ -79,8 +81,43 @@ export async function acceptInboxRequest(ownerPubkey, dbKey, senderPubkey) {
 	await db.table("inboxRequests").delete([ownerPubkey, senderPubkey]);
 }
 
+// Только локальная строка. «Начать заново» зовёт именно это: новая группа уже
+// создана, надгробие здесь похоронило бы её. Кнопка «Отклонить» идёт через
+// declineInboxInvite — иначе после переустановки тот же Welcome с релея
+// снова рисует карточку.
 export async function rejectInboxRequest(ownerPubkey, senderPubkey) {
 	await db.table("inboxRequests").delete([ownerPubkey, senderPubkey]);
+}
+
+// «Отклонить» на заявке, которой нет живой переписки. Надгробие и пол
+// поколения уходят своим устройствам (kind 30080), как при удалении чата:
+// чистая установка поднимает их до конвертов, и старый Welcome не возвращается.
+// Поколение не ниже уже лежащего в заявке, поэтому повтор с новым created_at
+// и тем же поколением тоже не проходит. Более новое поколение (разговор
+// начали заново) надгробие не прячет. Живой чат не трогаем: иначе следующий
+// вход стёр бы его сообщения.
+export async function declineInboxInvite(ownerPubkey, dbKey, senderPubkey, nowSec = Math.floor(Date.now() / 1000)) {
+	const raw = await db.table("inboxRequests").get([ownerPubkey, senderPubkey]);
+	const createdAt = Number(raw?.createdAt) || 0;
+	const welcomeGeneration = Number(raw?.generation) || 0;
+	const messages = await db.table("messages").where("[ownerPubkey+chatId]").equals([ownerPubkey, senderPubkey]).count();
+	const live = messages > 0 || (dbKey ? await hasExistingConversation(ownerPubkey, dbKey, senderPubkey) : false);
+	if (!live) {
+		const bumped = await bumpChatGeneration(ownerPubkey, senderPubkey);
+		const generation = Math.max(bumped, welcomeGeneration);
+		if (generation > bumped) {
+			await db.table("chatGeneration").put({ ownerPubkey, contactPubkey: senderPubkey, generation });
+		}
+		await putChatTombstone({
+			ownerPubkey,
+			contactPubkey: senderPubkey,
+			groupId: bytesToHex(computeGroupId(ownerPubkey, senderPubkey)),
+			deletedAt: Math.max(nowSec, createdAt),
+			generation,
+		});
+	}
+	await db.table("inboxRequests").delete([ownerPubkey, senderPubkey]);
+	return { tombstone: !live };
 }
 
 // Переписка уже есть: зеркало истории или своя MLS-группа. Старый Welcome
