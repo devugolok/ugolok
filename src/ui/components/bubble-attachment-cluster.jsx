@@ -1,15 +1,17 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { feedTileRatio } from "../feed-tile-ratio.js";
 import { t } from "../signals/i18n.js";
 import FileKindIcon from "./file-kind-icon.jsx";
 import IconPlayerPlay from "../icons/player-play.jsx";
-import { ImageAttachment, formatFileSize, AUDIO_WAVE_HEIGHTS, openWithOrigin } from "./attachment-view.jsx";
-import { truncateFileName } from "./bubble-attachment-plan.js";
+import { ImageAttachment, ForeignFileNote, formatFileSize, AUDIO_WAVE_HEIGHTS, openWithOrigin } from "./attachment-view.jsx";
+import { inferLayout, truncateFileName } from "./bubble-attachment-plan.js";
 import { videoPosterStyle, videoPosterUrl } from "./video-poster-style.js";
 import { getMemoryCachedUrl } from "../attachment-memory-cache.js";
 import { extractVideoPoster, isDarkImageUrl } from "../media/extract-video-poster.js";
 import { resolveAttachmentPreviewUrl } from "../../domain/media/attachment-preview-resolver.js";
 import { uploadTarget } from "../../domain/files/servers.js";
+import { isRememberedForeignDigest, knownForeignAttachment } from "../../domain/files/foreign-blob.js";
+import { activeManifestIsForeign } from "../../domain/files/active-manifest-probe.js";
 
 
 // M:SS — attachment.duration (секунды, MEDIA-PERF-TZ-5.md §3) снят с
@@ -43,7 +45,8 @@ function mediaRatioProps(attachment) {
 	return { style: { "--media-ar": String(Math.round(ratio * 1000) / 1000) }, "data-fit": fit };
 }
 
-function VideoTile({ attachment, onOpen, moreCount = 0 }) {
+function VideoTile({ attachment, onOpen, moreCount = 0, onForeign }) {
+	const [foreign, setForeign] = useState(() => isRememberedForeignDigest(attachment.manifestDigest));
 	const [previewUrl, setPreviewUrl] = useState(null);
 	const [cachedPoster, setCachedPoster] = useState(null);
 	// Превью от отправителя оказалось почти чёрным (старые Android-отправки до фикса постера) —
@@ -56,6 +59,22 @@ function VideoTile({ attachment, onOpen, moreCount = 0 }) {
 	const poster = videoPosterUrl(attachment.poster) || previewUrl || cachedPoster;
 
 	useEffect(() => {
+		if (foreign) return;
+		let cancelled = false;
+		activeManifestIsForeign(attachment.manifestDigest, attachment.servers).then((yes) => {
+			if (!cancelled && yes) setForeign(true);
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [attachment.manifestDigest, attachment.servers, foreign]);
+
+	useEffect(() => {
+		if (foreign) onForeign?.(attachment);
+	}, [foreign]);
+
+	useEffect(() => {
+		if (foreign) return;
 		if (!attachment.previewDigest || videoPosterUrl(attachment.poster)) return;
 		let cancelled = false;
 		resolveAttachmentPreviewUrl(attachment, { serverUrl: uploadTarget() })
@@ -71,9 +90,10 @@ function VideoTile({ attachment, onOpen, moreCount = 0 }) {
 		return () => {
 			cancelled = true;
 		};
-	}, [attachment.previewDigest, attachment.previewKey, attachment.poster]);
+	}, [attachment.previewDigest, attachment.previewKey, attachment.poster, foreign]);
 
 	useEffect(() => {
+		if (foreign) return;
 		if ((attachment.previewDigest && !previewDark) || videoPosterUrl(attachment.poster) || previewUrl || cachedPoster) return;
 		const memUrl = attachment.manifestDigest ? getMemoryCachedUrl(attachment.manifestDigest) : null;
 		if (!memUrl) return;
@@ -88,7 +108,9 @@ function VideoTile({ attachment, onOpen, moreCount = 0 }) {
 		return () => {
 			cancelled = true;
 		};
-	}, [attachment.manifestDigest, attachment.previewDigest, attachment.poster, attachment.mime, attachment.name, previewUrl, cachedPoster, previewDark]);
+	}, [attachment.manifestDigest, attachment.previewDigest, attachment.poster, attachment.mime, attachment.name, previewUrl, cachedPoster, previewDark, foreign]);
+	// Замечание рисует кластер снаружи сетки. Пустая плитка здесь не остаётся.
+	if (foreign) return null;
 	const meta = attachment.duration ? formatDuration(attachment.duration) : formatFileSize(attachment.size);
 	return (
 		<button
@@ -114,10 +136,15 @@ function VideoTile({ attachment, onOpen, moreCount = 0 }) {
 	);
 }
 
-function ImageTile({ attachment, onOpen, moreCount = 0 }) {
+function ImageTile({ attachment, onOpen, moreCount = 0, onForeign }) {
+	const [foreign, setForeign] = useState(false);
+	useEffect(() => {
+		if (foreign) onForeign?.(attachment);
+	}, [foreign]);
+	if (foreign) return null;
 	return (
 		<div class="bubble-tile bubble-tile--image">
-			<ImageAttachment attachment={attachment} onOpen={onOpen} reserve={false} />
+			<ImageAttachment attachment={attachment} onOpen={onOpen} reserve={false} onForeign={() => setForeign(true)} />
 			{moreCount > 0 && (
 				<span class="bubble-tile-more" aria-hidden="true">
 					{t("attachment.moreCount", { count: moreCount })}
@@ -127,12 +154,12 @@ function ImageTile({ attachment, onOpen, moreCount = 0 }) {
 	);
 }
 
-function Tile({ attachment, onOpen, moreCount = 0 }) {
-	if (attachment.type === "video") return <VideoTile attachment={attachment} onOpen={onOpen} moreCount={moreCount} />;
-	return <ImageTile attachment={attachment} onOpen={onOpen} moreCount={moreCount} />;
+function Tile({ attachment, onOpen, moreCount = 0, onForeign }) {
+	if (attachment.type === "video") return <VideoTile attachment={attachment} onOpen={onOpen} moreCount={moreCount} onForeign={onForeign} />;
+	return <ImageTile attachment={attachment} onOpen={onOpen} moreCount={moreCount} onForeign={onForeign} />;
 }
 
-function MediaCluster({ layout, visual, onOpen }) {
+function MediaCluster({ layout, visual, onOpen, onForeign }) {
 	if (!visual.length) return null;
 	const usedLayout = layout || "single";
 
@@ -141,11 +168,11 @@ function MediaCluster({ layout, visual, onOpen }) {
 		const overflow = Math.max(0, visual.length - 1 - rest.length);
 		return (
 			<div class="bubble-media bubble-media--hero">
-				<Tile attachment={visual[0]} onOpen={onOpen} />
+				<Tile attachment={visual[0]} onOpen={onOpen} onForeign={onForeign} />
 				{rest.length > 0 && (
 					<div class="bubble-media-strip">
 						{rest.map((a, i) => (
-							<Tile key={i} attachment={a} onOpen={onOpen} moreCount={i === rest.length - 1 ? overflow : 0} />
+							<Tile key={i} attachment={a} onOpen={onOpen} onForeign={onForeign} moreCount={i === rest.length - 1 ? overflow : 0} />
 						))}
 					</div>
 				)}
@@ -157,7 +184,7 @@ function MediaCluster({ layout, visual, onOpen }) {
 		return (
 			<div class="bubble-media bubble-media--stack">
 				{visual.map((a, i) => (
-					<Tile key={i} attachment={a} onOpen={onOpen} />
+					<Tile key={i} attachment={a} onOpen={onOpen} onForeign={onForeign} />
 				))}
 			</div>
 		);
@@ -169,7 +196,7 @@ function MediaCluster({ layout, visual, onOpen }) {
 	return (
 		<div class={`bubble-media bubble-media--${usedLayout}`} {...(usedLayout === "single" ? mediaRatioProps(shown[0]) : {})}>
 			{shown.map((a, i) => (
-				<Tile key={i} attachment={a} onOpen={onOpen} moreCount={i === shown.length - 1 ? overflow : 0} />
+				<Tile key={i} attachment={a} onOpen={onOpen} onForeign={onForeign} moreCount={i === shown.length - 1 ? overflow : 0} />
 			))}
 		</div>
 	);
@@ -229,7 +256,75 @@ export function BubbleFileChips({ plan, onOpen }) {
 	);
 }
 
-export default function BubbleAttachmentCluster({ plan, onOpen }) {
-	if (!plan || plan.visual.length === 0) return null;
-	return <MediaCluster layout={plan.layout} visual={plan.visual} onOpen={onOpen} />;
+function noteKind(attachment) {
+	return attachment?.type === "video" ? "video" : "image";
+}
+
+export function ForeignNoteStack({ attachments }) {
+	if (!attachments?.length) return null;
+	return (
+		<div class="message-bubble-note">
+			{attachments.map((attachment, i) => (
+				<ForeignFileNote key={attachment.manifestDigest || i} kind={noteKind(attachment)} />
+			))}
+		</div>
+	);
+}
+
+// NAY-160. Чужой файл не занимает клетку альбома: столбик замечаний отдельно,
+// доступные плитки остаются в сетке. Раскладка пересчитывается только когда
+// часть группы уже вынесена, чтобы пустая колонка не держала duo/trio.
+// NAY-164. Если плитки ещё есть, замечания не рисуются здесь: пузырь сообщения
+// ставит их отдельным информационным пузырём, чтобы строка не читалась как подпись альбома.
+export default function BubbleAttachmentCluster({ plan, onOpen, onNoteOnly, besideNotes = false, onBeside }) {
+	const visual = plan?.visual ?? [];
+	const visualKey = visual.map((a) => a.manifestDigest || "").join("|");
+	const [extra, setExtra] = useState({ key: "", digests: new Set() });
+	const discovered = extra.key === visualKey ? extra.digests : new Set();
+
+	function markForeign(attachment) {
+		const digest = attachment?.manifestDigest;
+		if (!digest) return;
+		setExtra((prev) => {
+			const base = prev.key === visualKey ? prev.digests : new Set();
+			if (base.has(digest)) return prev.key === visualKey ? prev : { key: visualKey, digests: base };
+			const next = new Set(base);
+			next.add(digest);
+			return { key: visualKey, digests: next };
+		});
+	}
+
+	const foreign = [];
+	const available = [];
+	visual.forEach((attachment) => {
+		if (knownForeignAttachment(attachment) || (attachment.manifestDigest && discovered.has(attachment.manifestDigest))) foreign.push(attachment);
+		else available.push(attachment);
+	});
+	const noteOnly = visual.length > 0 && available.length === 0;
+	const onNoteOnlyRef = useRef(onNoteOnly);
+	onNoteOnlyRef.current = onNoteOnly;
+	const onBesideRef = useRef(onBeside);
+	onBesideRef.current = onBeside;
+	// Рядом, а не внутри альбома, только пока в пузыре остаются открывающиеся плитки.
+	const placeBeside = besideNotes && foreign.length > 0 && available.length > 0;
+	const besideKey = placeBeside ? foreign.map((attachment) => attachment.manifestDigest || "").join("|") : "";
+	const besideListRef = useRef(foreign);
+	besideListRef.current = placeBeside ? foreign : [];
+
+	useEffect(() => {
+		onNoteOnlyRef.current?.(noteOnly);
+	}, [noteOnly, visualKey]);
+
+	useLayoutEffect(() => {
+		onBesideRef.current?.(besideKey ? besideListRef.current : []);
+	}, [besideKey]);
+
+	if (!visual.length) return null;
+	const layout = foreign.length === 0 ? plan.layout || inferLayout(available.length) : inferLayout(available.length);
+	return (
+		<>
+			{available.length > 0 && <MediaCluster layout={layout} visual={available} onOpen={onOpen} onForeign={markForeign} />}
+			{foreign.length > 0 && !placeBeside && <ForeignNoteStack attachments={foreign} />}
+		</>
+	);
 }

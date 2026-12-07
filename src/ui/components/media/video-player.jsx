@@ -3,6 +3,7 @@ import { acquireMediaUrl, mediaElementSrc } from "../../../domain/media/adapters
 import { mediaErrorReasonKey, isTransientMediaError } from "../../../domain/media/media-error.js";
 import { t, errorMessage } from "../../signals/i18n.js";
 import { uploadTarget } from "../../../domain/files/servers.js";
+import { isFileOnAnotherServer } from "../../../domain/files/foreign-blob.js";
 import MediaProgress from "./media-progress.jsx";
 
 
@@ -44,6 +45,7 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 	const videoRef = useRef(null);
 	const [src, setSrc] = useState(null);
 	const [error, setError] = useState("");
+	const [foreign, setForeign] = useState(false);
 	// MEDIA-PERF-TZ.md §6.3 — фолбэк без SW-controller качает файл целиком;
 	// percent !== null ТОЛЬКО в этой ветке (bridge-путь onProgress не зовёт
 	// вовсе — там src готов почти сразу, качает уже сам <video> по Range).
@@ -89,6 +91,7 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 		startedRef.current = false;
 		setSrc(null);
 		setError("");
+		setForeign(false);
 		setProgress(null);
 		acquireMediaUrl(mediaRef, {
 			serverUrl: uploadTarget(),
@@ -100,7 +103,10 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 				if (!cancelled) setSrc(mediaElementSrc(handle));
 			})
 			.catch((err) => {
-				if (!cancelled) setError(errorMessage(err));
+				if (!cancelled) {
+					setForeign(isFileOnAnotherServer(err));
+					setError(errorMessage(err));
+				}
 			});
 		return () => {
 			cancelled = true;
@@ -139,9 +145,11 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 			{error && !compact && (
 				<p role="alert" style={{ color: "#fff" }}>
 					{t("attachment.videoLoadError", { error })}{" "}
-					<button type="button" class="btn btn--secondary" onClick={retryLoad}>
-						{t("attachment.retry")}
-					</button>
+					{!foreign && (
+						<button type="button" class="btn btn--secondary" onClick={retryLoad}>
+							{t("attachment.retry")}
+						</button>
+					)}
 				</p>
 			)}
 			{!error && !src && !compact && (

@@ -43,7 +43,6 @@
 	background-color: var(--head-bg);
 }
 
-.shell-head,
 .search-sheet,
 .shell-desk-top {
 	display: flex;
@@ -107,13 +106,9 @@
 	font-size: var(--step--2);
 	color: var(--muted);
 }
-.shell-head .icon-btn,
 .shell-desk-top .icon-btn,
 .bottom-nav__item {
 	position: relative;
-}
-.shell-head > .icon-btn {
-	flex: none;
 }
 .shell-head__badge,
 .bottom-nav__badge {
@@ -154,8 +149,10 @@
 	flex: none;
 	display: flex;
 	justify-content: space-around;
-	gap: var(--space-3xs);
+	/* Шесть пунктов (NAY-156). Горизонтальный зазор съедал подписи. */
+	gap: 0;
 	padding-block-start: var(--space-3xs);
+	padding-inline: var(--space-3xs);
 	/* Android кладёт зону в --safe-area-inset-bottom (MainActivity).
 	   В обычной вкладке Chrome переменной нет, отступ 0: env() там
 	   вторым слоем оставлял пустоту. PWA и iOS — правила ниже. */
@@ -177,14 +174,16 @@
 .bottom-nav__item {
 	position: relative;
 	flex: 1 1 0;
+	container-type: inline-size;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
 	justify-content: center;
-	gap: var(--space-3xs);
+	gap: 1px;
 	min-inline-size: 0;
 	min-block-size: var(--tap);
-	padding: var(--space-3xs);
+	padding-block: var(--space-3xs);
+	padding-inline: 0;
 	border: 0;
 	border-radius: var(--radius-control);
 	background: none;
@@ -195,10 +194,16 @@
 .bottom-nav__label {
 	max-inline-size: 100%;
 	overflow: hidden;
-	text-overflow: ellipsis;
+	text-overflow: clip;
 	white-space: nowrap;
+	/* cqi — ширина кнопки, не экрана. 14cqi и плотный трекинг держат
+	   целиком и «Настройки», и длинные переводы вроде Configurações.
+	   Без cqi остаётся --step--2. */
+	font-size: min(1em, 14cqi);
+	letter-spacing: -0.03em;
 }
 .bottom-nav__item .icon {
+	flex: none;
 	inline-size: 1.5rem;
 	block-size: 1.5rem;
 }
@@ -244,6 +249,9 @@
 .account-sheet {
 	position: relative;
 	max-inline-size: 22rem;
+}
+.account-sheet--page {
+	margin-inline: auto;
 }
 /* modal.css подключается позже и с тем же весом возвращает поля и зазор.
    Два класса перебивают .modal-card: аватар должен встать в край карточки. */

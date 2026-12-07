@@ -492,6 +492,48 @@ summary.bubble-tool::-webkit-details-marker {
 	inline-size: 100%;
 	border-radius: var(--radius-md);
 }
+/* NAY-160: файл с другого сервера — столбик замечаний, не клетка альбома.
+   Текст как у удалённого сообщения. */
+.foreign-file-note {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.4rem;
+	margin: 0;
+	max-width: 100%;
+	color: var(--muted);
+	font-size: var(--step--1);
+	font-style: italic;
+	line-height: 1.35;
+}
+.foreign-file-note .icon {
+	flex: none;
+	width: 1.15em;
+	height: 1.15em;
+	margin-top: 0.15em;
+}
+.message-bubble-note {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--space-3xs);
+	max-width: 100%;
+}
+.message-bubble-note ~ .bubble-caption {
+	margin-top: var(--space-2xs);
+	color: var(--fg);
+	font-size: var(--step--1);
+	font-style: normal;
+	font-weight: var(--weight-semibold);
+}
+.message-bubble--note {
+	background-color: var(--surface-raised);
+	background-image: none;
+	border: var(--border-width) solid var(--border);
+	color: var(--fg);
+}
+.message-bubble--note .message-bubble-meta {
+	color: var(--muted);
+}
 .bubble-media--single {
 	--media-max-h: 22rem;
 	inline-size: min(100%, calc(var(--media-max-h) * var(--media-ar, 1.6)));
@@ -549,8 +591,20 @@ summary.bubble-tool::-webkit-details-marker {
 .chat-msg .bubble-media {
 	inline-size: min(100%, 20.5rem);
 }
-.message-bubble.is-jump-target {
+.message-bubble.is-jump-target,
+.is-jump-target > .message-bubble {
 	animation: reply-jump-flash 1.6s ease-out;
+}
+/* NAY-164. Смешанная группа: альбом и замечание — два пузыря одной реплики.
+   Ширина группы та же, что у одного пузыря; замечание не растягивается вторым «85%». */
+.message-split {
+	inline-size: min(85%, 26rem);
+	max-inline-size: min(85%, 26rem);
+	min-inline-size: 0;
+}
+.message-split > .message-bubble {
+	max-inline-size: 100%;
+	max-width: 100%;
 }
 /* Реакции стоят в строке со временем отправки: компактнее и по центру строки. */
 .message-bubble-meta .reaction-row {
@@ -587,10 +641,18 @@ summary.bubble-tool::-webkit-details-marker {
 	max-inline-size: min(100%, 32rem);
 	min-inline-size: 0;
 }
+.chat-msg > .message-split {
+	align-self: start;
+	justify-self: start;
+	inline-size: min(100%, 32rem);
+	max-inline-size: min(100%, 32rem);
+	min-inline-size: 0;
+}
 /* Сообщение общего чата канала всегда стоит справа от
    аватара автора — «хвостик» к нему, снизу слева, и у своих тоже (в личном
    чате свои справа — там хвостик справа, см. .message-bubble-own). */
-.chat-msg > .message-bubble {
+.chat-msg > .message-bubble,
+.chat-msg .message-bubble--in-split {
 	border-radius: var(--bubble-radius);
 	border-end-start-radius: 0;
 }
@@ -598,6 +660,15 @@ summary.bubble-tool::-webkit-details-marker {
 .chat-msg--own > .message-bubble {
 	justify-self: end;
 	max-inline-size: min(85%, 32rem);
+	border-end-start-radius: var(--bubble-radius);
+	border-end-end-radius: 0;
+}
+.chat-msg--own > .message-split {
+	justify-self: end;
+	inline-size: min(85%, 32rem);
+	max-inline-size: min(85%, 32rem);
+}
+.chat-msg--own .message-bubble--in-split {
 	border-end-start-radius: var(--bubble-radius);
 	border-end-end-radius: 0;
 }

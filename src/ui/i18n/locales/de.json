@@ -1263,6 +1263,8 @@
 			"turnHeading": "Eigenes TURN",
 			"turnService": "coturn: {{state}}",
 			"turnServiceMissing": "Im Status fehlt coturn. Ob der Dienst läuft, ist unbekannt.",
+			"turnServiceFromCreds": "Im Status fehlt coturn, der Dienst antwortet aber: Zugangsdaten wurden ausgestellt.",
+			"turnServiceFromCall": "Im Status fehlt coturn, aber die Stimme lief bereits über dieses TURN.",
 			"turnServiceDown": "coturn läuft nicht — ein Anruf geht über dieses TURN nicht.",
 			"turnClientOk": "Dieser Client fordert das eigene TURN an: {{uris}}. Zugangsdaten liegen vor.",
 			"turnClientUnavailable": "Dieser Client hat keine eigenen TURN-Zugangsdaten bekommen. Der Anruf nutzt dieses TURN nicht.",
@@ -1279,7 +1281,8 @@
 			"turnPeersOnEmpty": "Niemand. Ohne Sitzung hier kommt der Anruf nicht an.",
 			"turnPeersOff": "Keine Sitzung auf diesem Server — der Anruf kommt nicht an",
 			"turnPeersOffEmpty": "Alle oben haben eine Sitzung auf diesem Server.",
-			"turnPeersNone": "Noch keine Kontakte zum Vergleichen."
+			"turnPeersNone": "Noch keine Kontakte zum Vergleichen.",
+			"turnStatusReread": "Status neu gelesen."
 		},
 		"blossomServersTitle": "Blossom-Server (Dateien/Anhänge)",
 		"copiedStatus": "Kopiert",
@@ -1641,6 +1644,7 @@
 		"welcomeForRetiredKey": "Diese Einladung wurde mit einem alten Geräteschlüssel erstellt. Auf diesem Gerät lässt sie sich nicht öffnen — beginnen Sie das Gespräch neu.",
 		"noKeyPackage": "Diese Person hat keinen Schlüssel für Nachrichten veröffentlicht. Bitten Sie sie, die App zu öffnen, und versuchen Sie es erneut.",
 		"blobGone": "Die Datei ist auf dem Server nicht mehr verfügbar (möglicherweise wurde sie vom Server freigegeben).",
+		"fileOnAnotherServer": "Die Datei liegt auf einem anderen Server und ist deshalb nicht verfügbar.",
 		"fileTooLargeForServer": "„{{name}}“ ist {{size}} groß, der Server nimmt aber nur Dateien bis {{max}} an.",
 		"quotaExceeded": "Nicht genug Platz für „{{name}}“: {{need}} nötig, {{free}} frei.",
 		"storageReadonly": "Der Speicher ist gerade schreibgeschützt: neue Dateien lassen sich nicht hochladen. Alles bereits Hochgeladene öffnet sich weiter.",

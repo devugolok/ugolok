@@ -1263,6 +1263,8 @@
 			"turnHeading": "TURN proprio",
 			"turnService": "coturn: {{state}}",
 			"turnServiceMissing": "Lo stato non elenca coturn. Non si sa se il servizio è avviato.",
+			"turnServiceFromCreds": "Lo stato non elenca coturn, ma il servizio risponde: le credenziali sono state emesse.",
+			"turnServiceFromCall": "Lo stato non elenca coturn, ma la voce è già passata da questo TURN.",
 			"turnServiceDown": "coturn non è avviato — la chiamata non passerà da questo TURN.",
 			"turnClientOk": "Questo client chiederà il proprio TURN: {{uris}}. Le credenziali ci sono.",
 			"turnClientUnavailable": "Questo client non ha ricevuto le credenziali del proprio TURN. La chiamata non lo userà.",
@@ -1279,7 +1281,8 @@
 			"turnPeersOnEmpty": "Nessuno. Senza una sessione qui la chiamata non arriva.",
 			"turnPeersOff": "Nessuna sessione su questo server — la chiamata non funziona",
 			"turnPeersOffEmpty": "Tutti quelli sopra hanno una sessione su questo server.",
-			"turnPeersNone": "Non ci sono ancora contatti da confrontare."
+			"turnPeersNone": "Non ci sono ancora contatti da confrontare.",
+			"turnStatusReread": "Stato riletto."
 		},
 		"blossomServersTitle": "Server Blossom (file/allegati)",
 		"copiedStatus": "Copiato",
@@ -1641,6 +1644,7 @@
 		"welcomeForRetiredKey": "Questo invito è stato creato con una vecchia chiave del dispositivo. Qui non si può aprire — ricomincia la conversazione.",
 		"noKeyPackage": "Questa persona non ha pubblicato una chiave per i messaggi. Chiedile di aprire l'app e riprova.",
 		"blobGone": "Il file non è più disponibile sul server (potrebbe essere stato liberato dal server).",
+		"fileOnAnotherServer": "Il file si trova su un altro server e quindi non è disponibile.",
 		"fileTooLargeForServer": "«{{name}}» pesa {{size}}, ma il server accetta file fino a {{max}}.",
 		"quotaExceeded": "Spazio insufficiente per «{{name}}»: servono {{need}}, liberi {{free}}.",
 		"storageReadonly": "L’archiviazione è ora in sola lettura: non si possono caricare nuovi file. Ciò che è già caricato si apre normalmente.",

@@ -361,11 +361,11 @@ test("неизвестная команда — execute не бросает, п�
 // стартовать: подменяем глобальный setInterval и убеждаемся, что его не
 // вызвали ни разу за весь жизненный цикл ACQUIRE_MIC (единственное место,
 // где startStatsPolling() мог бы сработать).
-test("без onTrace: не появляются НОВЫЕ подписки (onconnectionstatechange/onsignalingstatechange/onicegatheringstatechange/onnegotiationneeded) — их не было в коде до TZ-diag-trace.md", async () => {
+test("без onTrace: диагностические подписки не появляются, connectionState пишет путь медиа", async () => {
 	const { controller } = makeOptions(); // без onTrace
 	await controller.execute({ type: "ACQUIRE_MIC" });
 	const pc = FakeRTCPeerConnection.instances[0];
-	assert.equal(pc.onconnectionstatechange, undefined);
+	assert.equal(typeof pc.onconnectionstatechange, "function");
 	assert.equal(pc.onsignalingstatechange, undefined);
 	assert.equal(pc.onicegatheringstatechange, undefined);
 	assert.equal(pc.onnegotiationneeded, undefined);
@@ -386,7 +386,8 @@ test("onTrace есть, но traceEnabled() === false: опрос getStats и л
 		});
 		await controller.execute({ type: "ACQUIRE_MIC" });
 		const pc = FakeRTCPeerConnection.instances[0];
-		assert.equal(pc.onconnectionstatechange, undefined);
+		assert.equal(typeof pc.onconnectionstatechange, "function");
+		assert.equal(pc.onsignalingstatechange, undefined);
 		assert.equal(calls, 0);
 		assert.equal(traced.length, 0);
 	} finally {

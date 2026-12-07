@@ -11,6 +11,10 @@
 	inline-size: fit-content;
 	max-inline-size: 100%;
 }
+/* :where держит специфичность на 0,2,0: три голых класса выше порога stylelint. */
+.att-save:where(:has(.foreign-file-note)) .att-save__btn {
+	display: none;
+}
 
 /* button[type="button"] — тот же запас специфичности, что у .media-overlay-btn
    (глобальная группа кнопок даёт padding-inline); итог 0,2,1 → через :where 0,1,0. */

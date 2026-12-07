@@ -19,8 +19,19 @@ import { publish, reconnectWithNewSettings } from "../signals/transport.js";
 import { setPairedRelayUrl } from "../signals/paired-relay.js";
 import { decodePairingCode, fetchAgentStatus } from "../../domain/selfhost/pairing.js";
 import { getSelfHostedTurnSnapshot, resolveCallIceServers, selfHostedTurnHost } from "../../domain/settings/bootstrap-endpoints.js";
-import { getConnectedMediaPath, onConnectedMediaPath, connectedMediaPathView, hostFromIceUrl } from "../../domain/calls/call-media-path.js";
-import { getPeerLastSeenAt } from "../../domain/messaging/peer-presence.js";
+import { turnServiceView } from "../../domain/settings/selfhost-turn-status.js";
+import {
+	getConnectedMediaPath,
+	onConnectedMediaPath,
+	connectedMediaPathView,
+	hostFromIceUrl,
+	getConnectedCallPeer,
+	onConnectedCallPeer,
+	getActiveCallPeerConnection,
+	mediaPathFromStats,
+	recordConnectedMediaPath,
+} from "../../domain/calls/call-media-path.js";
+import { getPeerLastSeenAt, onPeerPresence } from "../../domain/messaging/peer-presence.js";
 import { isPresenceFresh } from "../../domain/messaging/session-presence.js";
 import { instancePushUrl } from "../../domain/push/selfhost-bridge.js";
 import { rebindPushToActiveBridge } from "../../domain/push/registration.js";
@@ -377,27 +388,30 @@ function ownTurnHosts(turnSnap) {
 }
 
 function SelfHostedTurnPanel({ status, turnSnap, peerRows, mediaPath }) {
-	const coturn = (status?.services || []).find((s) => String(s?.Service || "").toLowerCase() === "coturn");
-	const coturnState = coturn ? String(coturn.State || "") : "";
+	const hosts = ownTurnHosts(turnSnap);
+	const serviceView = turnServiceView({
+		services: status?.services,
+		turnSnap,
+		mediaPath,
+		ownHosts: hosts,
+	});
 	const uris = (turnSnap?.uris || []).join(", ");
 	let clientLine = t("profile.selfHosted.turnClientUnchecked");
 	if (turnSnap?.active && turnSnap.status === "ok" && uris) clientLine = t("profile.selfHosted.turnClientOk", { uris });
 	else if (turnSnap?.active && turnSnap.status === "unavailable") clientLine = t("profile.selfHosted.turnClientUnavailable");
 	const onServer = peerRows.filter((row) => row.onInstance);
 	const offServer = peerRows.filter((row) => !row.onInstance);
-	const mediaView = connectedMediaPathView(mediaPath, ownTurnHosts(turnSnap));
+	const mediaView = connectedMediaPathView(mediaPath, hosts);
 	const mediaBeforeCall = mediaView.key === "profile.selfHosted.turnMediaNote";
+	// После соединённого звонка плашка «звонок не пройдёт» врёт: разговор уже
+	// прошёл. Список без сессии остаётся, абсолютная фраза — нет.
 	return (
 		<div class="stack" style={{ "--gap": "var(--space-3xs)" }}>
 			<h4 class="t-title">{t("profile.selfHosted.turnHeading")}</h4>
-			{coturn ? (
-				<p>
-					{t("profile.selfHosted.turnService", { state: coturnState })}
-					{coturnState && coturnState !== "running" ? ` ${t("profile.selfHosted.turnServiceDown")}` : ""}
-				</p>
-			) : (
-				<p>{t("profile.selfHosted.turnServiceMissing")}</p>
-			)}
+			<p>
+				{t(serviceView.key, serviceView.vars)}
+				{serviceView.down ? ` ${t("profile.selfHosted.turnServiceDown")}` : ""}
+			</p>
 			<p>{clientLine}</p>
 			<p style={mediaBeforeCall ? { color: "var(--muted)", fontSize: "0.85em" } : undefined}>{t(mediaView.key, mediaView.vars)}</p>
 			<p>{t("profile.selfHosted.turnPeerRule")}</p>
@@ -415,7 +429,7 @@ function SelfHostedTurnPanel({ status, turnSnap, peerRows, mediaPath }) {
 						<p style={{ color: "var(--muted)" }}>{t("profile.selfHosted.turnPeersOffEmpty")}</p>
 					) : (
 						<>
-							<p>{t("profile.selfHosted.turnPeersOff")}</p>
+							{mediaBeforeCall && <p>{t("profile.selfHosted.turnPeersOff")}</p>}
 							{offServer.map((row) => <ContactIdentity key={row.pk} pubkey={row.pk} />)}
 						</>
 					)}
@@ -434,11 +448,7 @@ function SelfHostedSection({ ownerPubkey, privKey, dbKey, settings, onChanged })
 	const [turnSnap, setTurnSnap] = useState(null);
 	const [peerRows, setPeerRows] = useState([]);
 	const [mediaPath, setMediaPath] = useState(getConnectedMediaPath);
-
-	useEffect(() => {
-		setMediaPath(getConnectedMediaPath());
-		return onConnectedMediaPath(setMediaPath);
-	}, []);
+	const [statusReread, setStatusReread] = useState(false);
 	const contactIds = contacts.value;
 
 	async function loadTurnAndPeers(isCancelled = () => false) {
@@ -453,21 +463,59 @@ function SelfHostedSection({ ownerPubkey, privKey, dbKey, settings, onChanged })
 		if (isCancelled()) return;
 		setTurnSnap(getSelfHostedTurnSnapshot());
 		const now = Math.floor(Date.now() / 1000);
+		const callPeer = getConnectedCallPeer();
 		const rows = [];
 		for (const pk of contactIds) {
 			const seen = await getPeerLastSeenAt(ownerPubkey, pk);
 			if (isCancelled()) return;
-			rows.push({ pk, onInstance: isPresenceFresh(seen, now) });
+			const onInstance = isPresenceFresh(seen, now) || (!!callPeer && String(pk).toLowerCase() === callPeer);
+			rows.push({ pk, onInstance });
 		}
 		setPeerRows(rows);
+	}
+
+	async function readLiveCallPath() {
+		const current = getConnectedMediaPath();
+		if (current && current.kind !== "unread") return;
+		const live = getActiveCallPeerConnection();
+		if (!live || live.closed || typeof live.getStats !== "function") return;
+		try {
+			const path = mediaPathFromStats(await live.getStats());
+			if (path) recordConnectedMediaPath({ ...path, seq: (current?.seq ?? 0) + 1 });
+		} catch {
+			// кнопка всё равно перечитывает список сессий
+		}
 	}
 
 	useEffect(() => {
 		if (!settings?.selfHostedServer) return undefined;
 		let cancel = false;
-		void loadTurnAndPeers(() => cancel);
+		let generation = 0;
+		const reload = () => {
+			const ticket = ++generation;
+			void loadTurnAndPeers(() => cancel || ticket !== generation);
+		};
+		reload();
+		const stopPath = onConnectedMediaPath((path) => {
+			setMediaPath(path);
+			reload();
+		});
+		const stopPeer = onConnectedCallPeer(reload);
+		const stopPresence = onPeerPresence(reload);
+		const onVisible = () => {
+			if (document.visibilityState === "visible") {
+				setMediaPath(getConnectedMediaPath());
+				reload();
+			}
+		};
+		document.addEventListener("visibilitychange", onVisible);
+		setMediaPath(getConnectedMediaPath());
 		return () => {
 			cancel = true;
+			stopPath();
+			stopPeer();
+			stopPresence();
+			document.removeEventListener("visibilitychange", onVisible);
 		};
 	}, [settings?.selfHostedServer?.host, settings?.selfHostedServer?.port, ownerPubkey, contactIds.join("|")]);
 
@@ -563,10 +611,15 @@ function SelfHostedSection({ ownerPubkey, privKey, dbKey, settings, onChanged })
 		setBusy(true);
 		setError("");
 		try {
-			setStatus(await fetchAgentStatus(settings.selfHostedServer));
+			try {
+				setStatus(await fetchAgentStatus(settings.selfHostedServer));
+			} catch (err) {
+				setError(errorMessage(err));
+			}
 			await loadTurnAndPeers();
-		} catch (err) {
-			setError(errorMessage(err));
+			await readLiveCallPath();
+			setMediaPath(getConnectedMediaPath());
+			setStatusReread(true);
 		} finally {
 			setBusy(false);
 		}
@@ -623,10 +676,11 @@ function SelfHostedSection({ ownerPubkey, privKey, dbKey, settings, onChanged })
 						</ul>
 					)}
 					<SelfHostedTurnPanel status={status} turnSnap={turnSnap} peerRows={peerRows} mediaPath={mediaPath} />
-					<div style={{ display: "flex", gap: "var(--space-2xs)" }}>
+					<div style={{ display: "flex", gap: "var(--space-2xs)", flexWrap: "wrap", alignItems: "center" }}>
 						<button type="button" class="btn btn--secondary" disabled={busy} onClick={handleRefreshStatus}>
 							{t("profile.selfHosted.refreshStatusButton")}
 						</button>
+						{statusReread && <span role="status">{t("profile.selfHosted.turnStatusReread")}</span>}
 						<button type="button" class="btn btn--secondary" disabled={busy} onClick={handleUnpair}>
 							{t("profile.selfHosted.disconnectButton")}
 						</button>

@@ -1263,6 +1263,8 @@
 			"turnHeading": "自分の TURN",
 			"turnService": "coturn: {{state}}",
 			"turnServiceMissing": "状態に coturn がありません。サービスが動いているかは不明です。",
+			"turnServiceFromCreds": "状態に coturn はありませんが、サービスは応答しています。認証情報は発行済みです。",
+			"turnServiceFromCall": "状態に coturn はありませんが、音声はこの TURN を通りました。",
 			"turnServiceDown": "coturn は停止しています。この TURN では通話できません。",
 			"turnClientOk": "このクライアントは自分の TURN を使います: {{uris}}。資格情報は取得済みです。",
 			"turnClientUnavailable": "このクライアントは自分の TURN の資格情報を取れませんでした。この TURN では通話しません。",
@@ -1279,7 +1281,8 @@
 			"turnPeersOnEmpty": "だれもいません。セッションがなければ通話は届きません。",
 			"turnPeersOff": "このサーバーにセッションがないため、通話は成立しません",
 			"turnPeersOffEmpty": "上に挙げた人は全員、このサーバーにセッションがあります。",
-			"turnPeersNone": "比べる連絡先はまだありません。"
+			"turnPeersNone": "比べる連絡先はまだありません。",
+			"turnStatusReread": "状態を読み直しました。"
 		},
 		"blossomServersTitle": "Blossomサーバー（ファイル/添付）",
 		"copiedStatus": "コピーしました",
@@ -1641,6 +1644,7 @@
 		"welcomeForRetiredKey": "この招待は古い端末の鍵で作られています。この端末では開けません。会話をやり直してください。",
 		"noKeyPackage": "この人はメッセージ用の鍵を公開していません。アプリを開いてもらってから、もう一度試してください。",
 		"blobGone": "このファイルはサーバー上に存在しません（サーバーから容量が解放された可能性があります）。",
+		"fileOnAnotherServer": "ファイルは別のサーバーにあるため、開けません。",
 		"fileTooLargeForServer": "「{{name}}」は {{size}} ですが、サーバーが受け付けるのは {{max}} までです。",
 		"quotaExceeded": "「{{name}}」の空きが足りません。必要 {{need}}、空き {{free}}。",
 		"storageReadonly": "現在ストレージは読み取り専用です。新しいファイルはアップロードできませんが、アップロード済みのものは開けます。",

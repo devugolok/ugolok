@@ -1263,6 +1263,8 @@
 			"turnHeading": "Eigen TURN",
 			"turnService": "coturn: {{state}}",
 			"turnServiceMissing": "De status noemt coturn niet. Of de dienst draait, is onbekend.",
+			"turnServiceFromCreds": "De status noemt coturn niet, maar de dienst antwoordt: inloggegevens zijn uitgegeven.",
+			"turnServiceFromCall": "De status noemt coturn niet, maar het geluid ging al via deze TURN.",
 			"turnServiceDown": "coturn draait niet — een gesprek gaat niet via deze TURN.",
 			"turnClientOk": "Deze client vraagt zijn eigen TURN: {{uris}}. De gegevens zijn binnen.",
 			"turnClientUnavailable": "Deze client kreeg geen eigen TURN-gegevens. Het gesprek gebruikt deze TURN niet.",
@@ -1279,7 +1281,8 @@
 			"turnPeersOnEmpty": "Niemand. Zonder sessie hier komt het gesprek niet aan.",
 			"turnPeersOff": "Geen sessie op deze server — het gesprek werkt niet",
 			"turnPeersOffEmpty": "Iedereen hierboven heeft een sessie op deze server.",
-			"turnPeersNone": "Nog geen contacten om te vergelijken."
+			"turnPeersNone": "Nog geen contacten om te vergelijken.",
+			"turnStatusReread": "Status opnieuw gelezen."
 		},
 		"blossomServersTitle": "Blossom-servers (bestanden/bijlagen)",
 		"copiedStatus": "Gekopieerd",
@@ -1641,6 +1644,7 @@
 		"welcomeForRetiredKey": "Deze uitnodiging is gemaakt met een oude apparaatsleutel. Op dit apparaat is die niet te openen — begin het gesprek opnieuw.",
 		"noKeyPackage": "Deze persoon heeft geen sleutel voor berichten gepubliceerd. Vraag om de app te openen en probeer het opnieuw.",
 		"blobGone": "Het bestand is niet meer beschikbaar op de server (mogelijk is het van de server vrijgemaakt).",
+		"fileOnAnotherServer": "Het bestand staat op een andere server en is daarom niet beschikbaar.",
 		"fileTooLargeForServer": "“{{name}}” is {{size}}, maar de server accepteert bestanden tot {{max}}.",
 		"quotaExceeded": "Niet genoeg ruimte voor “{{name}}”: {{need}} nodig, {{free}} vrij.",
 		"storageReadonly": "De opslag is nu alleen-lezen: nieuwe bestanden uploaden kan niet. Alles wat al is geüpload blijft openen.",

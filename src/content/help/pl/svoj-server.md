@@ -8,7 +8,7 @@ Dwa teksty. Krótki mówi, co to jest. Długi mówi, jak stawia się serwer w te
 
 Ugoloka można używać przez oficjalne serwery albo postawić własny. Strona i aplikacja zostają te same. Na twojej maszynie działają usługi wiadomości, plików, połączeń i powiadomień.
 
-Kod parowania wypisuje instalator na twoim serwerze. Wklejasz go w wersji, w której ten «własny serwer» już jest. Zwykłej aplikacji na ugolok.tech do tego nie otwieraj, póki pakiet nie wejdzie do wydania: oficjalne wydanie to nadal 0.0.47 i tego pakietu w nim nie ma. Interfejs zostaje ten sam. W tej wersji po sparowaniu wiadomości, pliki, połączenia i powiadomienia idą przez twój serwer. Aplikacja sama wpisuje adresy relay i plików. Sparowanie zrobione starszą wersją samo się nie przenosi: wklej kod jeszcze raz, gdy aplikacja i serwer są już tą wersją.
+Kod parowania wypisuje instalator na twoim serwerze. Wklejasz go w wersji, w której ten «własny serwer» już jest. Zwykła aplikacja na ugolok.tech już się do tego nadaje: oficjalne wydanie 0.0.49 zawiera ten pakiet. Interfejs zostaje ten sam. W tej wersji po sparowaniu wiadomości, pliki, połączenia i powiadomienia idą przez twój serwer. Aplikacja sama wpisuje adresy relay i plików. Sparowanie zrobione starszą wersją samo się nie przenosi: wklej kod jeszcze raz, gdy aplikacja i serwer są już tą wersją.
 
 Pliki, które wyślesz po sparowaniu, leżą na dysku twojego serwera. Oficjalny magazyn Ugoloka zostaje: korzysta z niego oficjalny Ugolok.
 
@@ -85,7 +85,7 @@ Jeśli zapora VPS jest włączona, dla połączeń otwórz `3478/tcp`, `3478/udp
 
 ### 3. Podłącz aplikację
 
-Nie otwieraj zwykłej aplikacji na ugolok.tech, póki ten pakiet nie wejdzie do wydania: tam jest nadal wersja 0.0.47. Potrzebna jest wersja, w której «własny serwer» już jest. Adresu swojego serwera jako strony nie otwieraj.
+Otwórz zwykłą aplikację na ugolok.tech: wydanie 0.0.49 ma już «własny serwer». Adresu swojego serwera jako strony nie otwieraj.
 
 Ustawienia → Sieć → «Własny serwer». Wklej kod parowania i połącz.
 

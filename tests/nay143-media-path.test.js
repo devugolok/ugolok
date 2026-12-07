@@ -82,6 +82,8 @@ test("старое чтение и unread не затирают уже изве�
 	assert.equal(getConnectedMediaPath().kind, "direct");
 	recordConnectedMediaPath({ kind: "unread", seq: 2 });
 	assert.equal(getConnectedMediaPath().kind, "direct");
+	recordConnectedMediaPath({ kind: "unread", seq: 9 });
+	assert.equal(getConnectedMediaPath().kind, "direct");
 	recordConnectedMediaPath({ kind: "relay", label: "relay/udp → host/udp", relayHost: "turn.isle.example", seq: 3 });
 	assert.equal(getConnectedMediaPath().kind, "relay");
 });
@@ -189,4 +191,41 @@ test("пустая статистика повторяется, потом пу�
 	pc2.oniceconnectionstatechange();
 	await new Promise((resolve) => setTimeout(resolve, 30));
 	assert.equal(getConnectedMediaPath().kind, "unread");
+});
+
+test("connectionState connected пишет путь без события ICE", async () => {
+	const { created, events } = controller();
+	await created.execute({ type: "ACQUIRE_MIC" });
+	const pc = FakePc.instances[0];
+	pc.getStats = async () => relayReport();
+	pc.connectionState = "connected";
+	pc.iceConnectionState = "checking";
+	pc.onconnectionstatechange();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	assert.equal(events.some((event) => event.type === "ICE_CONNECTED"), false);
+	assert.equal(getConnectedMediaPath().kind, "relay");
+	assert.equal(getConnectedMediaPath().label, "relay/udp → host/udp");
+});
+
+test("зависший getStats сменяется на unread, поздний ответ всё же пишет путь", async () => {
+	const { created } = controller({ mediaPathStatsTimeoutMs: 15, mediaPathRetryMs: 0 });
+	await created.execute({ type: "ACQUIRE_MIC" });
+	const pc = FakePc.instances[0];
+	let resolveStats;
+	pc.getStats = () => new Promise((resolve) => {
+		resolveStats = resolve;
+	});
+	pc.iceConnectionState = "connected";
+	pc.oniceconnectionstatechange();
+	await new Promise((resolve) => setTimeout(resolve, 80));
+	assert.equal(getConnectedMediaPath().kind, "unread");
+	resolveStats(relayReport());
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	assert.equal(getConnectedMediaPath().kind, "relay");
+});
+
+test("статистика массивом, без Map, тоже читается", () => {
+	const report = relayReport();
+	const list = [...report.values()];
+	assert.equal(mediaPathFromStats(list).kind, "relay");
 });

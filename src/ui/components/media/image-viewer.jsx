@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { acquireMediaUrl } from "../../media-gone.js";
 import { t, errorMessage } from "../../signals/i18n.js";
 import { uploadTarget } from "../../../domain/files/servers.js";
+import { isFileOnAnotherServer } from "../../../domain/files/foreign-blob.js";
 import MediaProgress from "./media-progress.jsx";
 
 
@@ -28,12 +29,14 @@ export default function ImageViewer({ mediaRef, onMeta, imgRef }) {
 	const [state, setState] = useState(null); // { digest, url } | null
 	const [progress, setProgress] = useState({ phase: "loading", percent: null });
 	const [error, setError] = useState("");
+	const [foreign, setForeign] = useState(false);
 	const [retryTick, setRetryTick] = useState(0);
 	const url = state?.digest === mediaRef.digest ? state.url : null;
 
 	useEffect(() => {
 		let cancelled = false;
 		setError("");
+		setForeign(false);
 		setProgress({ phase: "loading", percent: null });
 		acquireMediaUrl(mediaRef, {
 			serverUrl: uploadTarget(),
@@ -52,7 +55,10 @@ export default function ImageViewer({ mediaRef, onMeta, imgRef }) {
 				if (!cancelled) setState({ digest: mediaRef.digest, url: handle.url });
 			})
 			.catch((err) => {
-				if (!cancelled) setError(errorMessage(err));
+				if (!cancelled) {
+					setForeign(isFileOnAnotherServer(err));
+					setError(errorMessage(err));
+				}
 			});
 		return () => {
 			cancelled = true;
@@ -63,9 +69,11 @@ export default function ImageViewer({ mediaRef, onMeta, imgRef }) {
 		return (
 			<p role="alert" class="stack" style={{ "--gap": "var(--space-2xs)", color: "#fff" }}>
 				<span>{t("attachment.imageLoadError", { error })}</span>
-				<button type="button" class="btn btn--secondary" onClick={() => setRetryTick((n) => n + 1)}>
-					{t("attachment.retry")}
-				</button>
+				{!foreign && (
+					<button type="button" class="btn btn--secondary" onClick={() => setRetryTick((n) => n + 1)}>
+						{t("attachment.retry")}
+					</button>
+				)}
 			</p>
 		);
 	}

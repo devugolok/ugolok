@@ -1263,6 +1263,8 @@
 			"turnHeading": "TURN propio",
 			"turnService": "coturn: {{state}}",
 			"turnServiceMissing": "El estado no menciona coturn. No se sabe si el servicio está en marcha.",
+			"turnServiceFromCreds": "El estado no menciona coturn, pero el servicio responde: se emitieron las credenciales.",
+			"turnServiceFromCall": "El estado no menciona coturn, pero la voz ya pasó por este TURN.",
 			"turnServiceDown": "coturn no está en marcha: la llamada no pasará por este TURN.",
 			"turnClientOk": "Este cliente pedirá su propio TURN: {{uris}}. Las credenciales ya están.",
 			"turnClientUnavailable": "Este cliente no obtuvo las credenciales de su TURN. La llamada no usará este TURN.",
@@ -1279,7 +1281,8 @@
 			"turnPeersOnEmpty": "Nadie. Sin sesión aquí, la llamada no llega.",
 			"turnPeersOff": "Sin sesión en este servidor — la llamada no funcionará",
 			"turnPeersOffEmpty": "Todos los de arriba tienen sesión en este servidor.",
-			"turnPeersNone": "Todavía no hay contactos para comparar."
+			"turnPeersNone": "Todavía no hay contactos para comparar.",
+			"turnStatusReread": "Estado releído."
 		},
 		"blossomServersTitle": "Servidores Blossom (archivos/adjuntos)",
 		"copiedStatus": "Copiado",
@@ -1641,6 +1644,7 @@
 		"welcomeForRetiredKey": "Esta invitación se creó con una clave antigua del dispositivo. Aquí no se puede abrir — empiece la conversación de nuevo.",
 		"noKeyPackage": "Esta persona no ha publicado una clave para mensajes. Pídele que abra la aplicación y vuelve a intentarlo.",
 		"blobGone": "El archivo ya no está disponible en el servidor (puede que se haya liberado del servidor).",
+		"fileOnAnotherServer": "El archivo está en otro servidor y por eso no está disponible.",
 		"fileTooLargeForServer": "«{{name}}» ocupa {{size}}, pero el servidor acepta archivos de hasta {{max}}.",
 		"quotaExceeded": "No hay espacio suficiente para «{{name}}»: se necesitan {{need}} y hay {{free}} libres.",
 		"storageReadonly": "El almacenamiento es ahora de solo lectura: no se pueden subir archivos nuevos. Todo lo ya subido se sigue abriendo.",

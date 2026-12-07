@@ -1,5 +1,5 @@
 {
 	"selector-max-specificity": 329,
-	"no-duplicate-selectors": 70,
+	"no-duplicate-selectors": 69,
 	"selector-max-compound-selectors": 16
 }

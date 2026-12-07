@@ -230,7 +230,6 @@
    крестика фильтра тоже круги — эти кнопки не остаются со срезанным углом. */
 .menu > summary.icon-btn,
 .shell-desk-top .icon-btn,
-.shell-head > .icon-btn,
 .screen-head__actions > .icon-btn,
 .icon-btn.rigid {
 	border-radius: 50%;

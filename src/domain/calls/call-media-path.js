@@ -5,7 +5,10 @@
 const TYPES = new Set(["host", "srflx", "prflx", "relay"]);
 
 let last = null;
+let lastPeer = "";
+let activePc = null;
 const listeners = new Set();
+const peerListeners = new Set();
 
 function notify() {
 	for (const fn of listeners) {
@@ -13,6 +16,16 @@ function notify() {
 			fn(last);
 		} catch {
 			// сбой экрана не должен ронять запись пути
+		}
+	}
+}
+
+function notifyPeer() {
+	for (const fn of peerListeners) {
+		try {
+			fn(lastPeer);
+		} catch {
+			// сбой экрана не должен ронять отметку собеседника
 		}
 	}
 }
@@ -46,14 +59,38 @@ function formatLeg(type, protocol) {
 	return proto ? `${leg}/${proto}` : leg;
 }
 
+// Мобильный WebView иногда отдаёт статистику массивом, без Map.get.
+function asReport(report) {
+	if (!report) return null;
+	if (typeof report.get === "function" && typeof report.forEach === "function") return report;
+	if (typeof report.forEach === "function") {
+		const map = new Map();
+		report.forEach((stat, id) => {
+			const key = stat?.id || id;
+			if (key) map.set(key, stat);
+		});
+		return map;
+	}
+	const list = Array.isArray(report) ? report : null;
+	if (!list) return null;
+	const map = new Map();
+	for (const stat of list) {
+		if (stat?.id) map.set(stat.id, stat);
+	}
+	return map;
+}
+
 function eachStat(report, fn) {
-	if (!report || typeof report.forEach !== "function") return;
-	report.forEach((stat) => fn(stat));
+	const map = asReport(report);
+	if (!map) return;
+	map.forEach((stat) => fn(stat));
 }
 
 function getStat(report, id) {
-	if (!id || typeof report.get !== "function") return null;
-	return report.get(id) ?? null;
+	if (!id) return null;
+	const map = asReport(report);
+	if (!map || typeof map.get !== "function") return null;
+	return map.get(id) ?? null;
 }
 
 // null — пары ещё нет, вызывающий может повторить чтение.
@@ -90,11 +127,12 @@ export function mediaPathFromStats(report) {
 }
 
 // seq — номер чтения. Более позднее чтение не затирается старым.
-// unread того же seq не затирает уже прочитанный путь.
+// unread не затирает уже прочитанный путь: на телефоне getStats часто
+// зависает и таймаут приходит уже после удачного чтения.
 export function recordConnectedMediaPath(path) {
 	if (!path || typeof path.kind !== "string") return last;
 	if (last && typeof path.seq === "number" && typeof last.seq === "number" && path.seq < last.seq) return last;
-	if (path.kind === "unread" && last && last.seq === path.seq && last.kind !== "unread") return last;
+	if (path.kind === "unread" && last && last.kind !== "unread") return last;
 	last = path;
 	notify();
 	return last;
@@ -111,7 +149,39 @@ export function onConnectedMediaPath(fn) {
 
 export function resetConnectedMediaPath() {
 	last = null;
+	lastPeer = "";
+	activePc = null;
 	notify();
+	notifyPeer();
+}
+
+// Собеседник соединённого звонка в этой вкладке. Звонок доказывает сессию
+// на реле, даже если эфемерное присутствие до телефона не дошло.
+export function noteConnectedCallPeer(pubkey) {
+	const next = typeof pubkey === "string" ? pubkey.trim().toLowerCase() : "";
+	if (!next || next === lastPeer) return lastPeer;
+	lastPeer = next;
+	notifyPeer();
+	return lastPeer;
+}
+
+export function getConnectedCallPeer() {
+	return lastPeer;
+}
+
+export function onConnectedCallPeer(fn) {
+	peerListeners.add(fn);
+	return () => peerListeners.delete(fn);
+}
+
+// Живой RTCPeerConnection, пока звонок не закрыт. Кнопка «Обновить статус»
+// читает его статистику, если событие ICE путь так и не записало.
+export function setActiveCallPeerConnection(pc) {
+	activePc = pc || null;
+}
+
+export function getActiveCallPeerConnection() {
+	return activePc;
 }
 
 // ownHosts — хосты своего TURN (хост сопряжения и URI кредов). Пустой relayHost
