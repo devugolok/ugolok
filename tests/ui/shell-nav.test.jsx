@@ -1,6 +1,10 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, waitFor } from "@testing-library/preact";
 import * as channels from "../../src/domain/content/channel.js";
+
+vi.mock("../../src/core/crypto/keystore.js", () => ({
+	getProfile: vi.fn(async () => ({ login: "naysy", bio: "про себя", avatar: "" })),
+}));
 import { BottomNav, DesktopNav, MobileChrome, ShellReel } from "../../src/ui/components/shell-nav.jsx";
 import { setLocale, t } from "../../src/ui/signals/i18n.js";
 import { place } from "../../src/ui/signals/place.js";
@@ -20,18 +24,26 @@ describe("shell nav", () => {
 		vi.restoreAllMocks();
 	});
 
-	test("нижняя панель: пять пунктов, заявки отдельно от контактов", () => {
+	test("нижняя панель: шесть пунктов, заявки отдельно от контактов, настройки справа", () => {
 		const { container } = render(<BottomNav />);
-		const text = container.textContent;
-		expect(text).toContain(t("shell.navChats"));
-		expect(text).toContain(t("nav.channels"));
-		expect(text).toContain(t("nav.contacts"));
-		expect(text).toContain(t("shell.navRequests"));
-		expect(text).toContain(t("nav.files"));
-		expect(text).not.toContain(t("shell.sectionMore"));
-		expect(text).not.toContain(t("nav.journal"));
-		expect(container.querySelectorAll(".bottom-nav__item").length).toBe(5);
+		const labels = [...container.querySelectorAll(".bottom-nav__label")].map((el) => el.textContent);
+		expect(labels).toEqual([
+			t("shell.navChats"),
+			t("nav.channels"),
+			t("nav.contacts"),
+			t("shell.navRequests"),
+			t("nav.files"),
+			t("nav.settings"),
+		]);
+		expect(container.textContent).not.toContain(t("shell.sectionMore"));
+		expect(container.textContent).not.toContain(t("nav.journal"));
+		expect(container.querySelectorAll(".bottom-nav__item").length).toBe(6);
 		expect(container.querySelector(".bottom-nav__badge")).toBeNull();
+		const settings = [...container.querySelectorAll(".bottom-nav__item")].at(-1);
+		expect(settings.querySelector("svg path").getAttribute("d").startsWith("M128,80a48")).toBe(true);
+		expect(settings.querySelector(".avatar")).toBeNull();
+		settings.click();
+		expect(place.value).toEqual({ kind: "account" });
 	});
 
 	test("пункт «Заявки» в нижней панели ведёт в section=requests и показывает счётчик", () => {
@@ -70,6 +82,8 @@ describe("shell nav", () => {
 		expect(withSubs.container.textContent).toContain(t("shell.subscriptionsGroupHeading"));
 		expect(withSubs.container.textContent).toContain(t("shell.discoverHeading"));
 		expect(withSubs.container.textContent).not.toContain(t("nav.journal"));
+		const subsItem = [...withSubs.container.querySelectorAll(".nav-item")].find((el) => el.textContent.includes(t("shell.subscriptionsGroupHeading")));
+		expect(subsItem.querySelector(".badge")).toBeNull();
 	});
 
 	test("десктопная колонка: «Заявки» — отдельный пункт, даже без входящих", () => {
@@ -83,7 +97,7 @@ describe("shell nav", () => {
 
 	test("профиль и полоса контактов не рисуются на чатах и файлах", () => {
 		currentUser.value = { id: "u1", login: "me" };
-		const props = { unreadJournalCount: 0, chromeHidden: false, searchOpen: false, setSearchOpen: () => {}, onOpenMenu: () => {} };
+		const props = { chromeHidden: false, searchOpen: false, setSearchOpen: () => {} };
 		place.value = { kind: "storage" };
 		const files = render(<MobileChrome {...props} />);
 		expect(files.container.querySelector(".shell-head")).toBeNull();
@@ -105,14 +119,23 @@ describe("shell nav", () => {
 		expect(contacts.getAttribute("aria-current")).toBeNull();
 	});
 
-	test("на контактах есть профиль и нет полосы внутри оболочки", () => {
+	test("на контактах и в списке каналов верхней плашки профиля нет", () => {
 		currentUser.value = { id: "u1", login: "me" };
+		const props = { chromeHidden: false, searchOpen: false, setSearchOpen: () => {} };
 		place.value = { kind: "people" };
-		const { container } = render(
-			<MobileChrome unreadJournalCount={0} chromeHidden={false} searchOpen={false} setSearchOpen={() => {}} onOpenMenu={() => {}} />,
-		);
-		expect(container.querySelector(".shell-head")).toBeTruthy();
-		expect(container.querySelector(".shell-reel")).toBeNull();
+		const people = render(<MobileChrome {...props} />);
+		expect(people.container.querySelector(".shell-head")).toBeNull();
+		expect(people.container.querySelector(".shell-mobile")).toBeNull();
+		expect(people.container.querySelector(".avatar")).toBeNull();
+		people.unmount();
+		place.value = { kind: "channels" };
+		const channels = render(<MobileChrome {...props} />);
+		expect(channels.container.querySelector(".shell-head")).toBeNull();
+		expect(channels.container.querySelector(".shell-head__name")).toBeNull();
+		channels.unmount();
+		place.value = { kind: "channel", id: "ch1" };
+		const detail = render(<MobileChrome {...props} />);
+		expect(detail.container.querySelector(".shell-head")).toBeNull();
 	});
 
 	test("полоса контактов: живые числа у подписок и «Кто здесь», у «Ещё» числа нет", async () => {

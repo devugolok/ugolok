@@ -51,6 +51,15 @@ export function deriveRange(messages, anchorId, size) {
 	return { start: idx, end: Math.min(n, idx + count) };
 }
 
+// Запас в пикселях, не в оценках высоты: оценка и живой кадр расходятся,
+// и окно начинает прыгать туда-сюда на каждом событии прокрутки.
+export function sliceCoversViewport({ firstTop, lastBottom, hostTop, hostBottom, atStart, atEnd, slackPx }) {
+	const slack = slackPx > 0 ? slackPx : 0;
+	const above = !!atStart || firstTop <= hostTop - slack;
+	const below = !!atEnd || lastBottom >= hostBottom + slack;
+	return above && below;
+}
+
 export function sliceRange(prefix, viewStart, viewEnd, overscan = SLICE_OVERSCAN) {
 	const n = prefix.length - 1;
 	if (n <= 0) return { start: 0, end: 0 };

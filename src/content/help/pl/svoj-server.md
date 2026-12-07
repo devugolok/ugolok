@@ -8,7 +8,7 @@ Dwa teksty. Krótki mówi, co to jest. Długi mówi, jak stawia się serwer w te
 
 Ugoloka można używać przez oficjalne serwery albo postawić własny. Strona i aplikacja zostają te same. Na twojej maszynie działają usługi wiadomości, plików, połączeń i powiadomień.
 
-Kod parowania wypisuje instalator na twoim serwerze. Wklejasz go w wersji, w której ten «własny serwer» już jest. Zwykła aplikacja na ugolok.tech już się do tego nadaje: oficjalne wydanie 0.0.48 zawiera ten pakiet. Interfejs zostaje ten sam. W tej wersji po sparowaniu wiadomości, pliki, połączenia i powiadomienia idą przez twój serwer. Aplikacja sama wpisuje adresy relay i plików. Sparowanie zrobione starszą wersją samo się nie przenosi: wklej kod jeszcze raz, gdy aplikacja i serwer są już tą wersją.
+Kod parowania wypisuje instalator na twoim serwerze. Wklejasz go w wersji, w której ten «własny serwer» już jest. Zwykła aplikacja na ugolok.tech już się do tego nadaje: oficjalne wydanie 0.0.49 zawiera ten pakiet. Interfejs zostaje ten sam. W tej wersji po sparowaniu wiadomości, pliki, połączenia i powiadomienia idą przez twój serwer. Aplikacja sama wpisuje adresy relay i plików. Sparowanie zrobione starszą wersją samo się nie przenosi: wklej kod jeszcze raz, gdy aplikacja i serwer są już tą wersją.
 
 Pliki, które wyślesz po sparowaniu, leżą na dysku twojego serwera. Oficjalny magazyn Ugoloka zostaje: korzysta z niego oficjalny Ugolok.
 
@@ -34,6 +34,10 @@ Jest jedno polecenie. Wstawiasz w nie swoją domenę i publiczne IP. Skrypt nie 
 - Trzy nazwy na to IP: sama domena, `relay.<domena>` i `files.<domena>`.
 
 Gołe IP nie zastępuje domeny. Certyfikat bezpiecznego połączenia jest wystawiany na nazwę. Goły adres dostaje certyfikat samopodpisany, a aplikacja, zwłaszcza na Androidzie, często odpowiada «Failed to fetch».
+
+Serwer tylko z IP nie jest zrobiony. Potrzebna jest własna domena, nie ze strefy `ugolok.tech`.
+
+Przed pakietami i przed obrazami instalator patrzy na maszynę. Jeśli MemTotal nie jest większy niż 512 MiB albo wolnego miejsca jest mniej niż 1859795 KiB, zatrzymuje się po rosyjsku i nic nie instaluje. 512 MiB to sufit jednego Blossom w próbie odbiorczej pliku 300 MiB, nie norma produktu i nie rozmiar wyspy. 1859795 KiB to suma z 05.12.2026: unikalne warstwy oficjalnych obrazów, Go 1.26.5, pakiety Dockera i kopia repozytorium. To rozmiar plików, nie obietnica, ile korespondencji się zmieści. Skrypt nie sprawdza liczby rdzeni.
 
 ### 1. Wpisz DNS
 
@@ -81,7 +85,7 @@ Jeśli zapora VPS jest włączona, dla połączeń otwórz `3478/tcp`, `3478/udp
 
 ### 3. Podłącz aplikację
 
-Otwórz zwykłą aplikację na ugolok.tech: wydanie 0.0.48 ma już «własny serwer». Adresu swojego serwera jako strony nie otwieraj.
+Otwórz zwykłą aplikację na ugolok.tech: wydanie 0.0.49 ma już «własny serwer». Adresu swojego serwera jako strony nie otwieraj.
 
 Ustawienia → Sieć → «Własny serwer». Wklej kod parowania i połącz.
 

@@ -4,6 +4,7 @@
 // Написан Claude напрямую (оркестрация, интеграция, порядок эффектов — §5 VOICE.md).
 
 import { reduce, RESTART_JITTER_RATIO, DEFAULT_RECOVERY_SAFETY_CAP_MS, RING_TIMEOUT, callEndStaysVisible } from "./call-fsm.js";
+import { noteConnectedCallPeer } from "./call-media-path.js";
 import { createMediaController as defaultCreateMediaController } from "./media-controller.js";
 import * as defaultSignalingAdapter from "./signaling-adapter.js";
 import { noteRelayReject } from "../transport/relay-clock.js";
@@ -259,6 +260,7 @@ export function createCallRuntime(options = {}) {
 
 		const result = reduce(state, event);
 		state = result.state;
+		if (state.name === "CONNECTED" && state.peerPubkey) noteConnectedCallPeer(state.peerPubkey);
 		if (state.sessionId && state.sessionId !== prevState.sessionId) {
 			outgoingSeq = 0;
 		}

@@ -13,9 +13,25 @@ export const LAST_SEEN_CLOCK_SKEW_SEC = 900;
 // (kind 20078 с этого релея). Текст с официального релея иначе выглядит
 // как живая сессия, хотя звонок туда не доходит (NAY-134).
 let requireSessionPresence = false;
+const presenceListeners = new Set();
 
 export function setRequireSessionPresence(on) {
 	requireSessionPresence = !!on;
+}
+
+export function onPeerPresence(fn) {
+	presenceListeners.add(fn);
+	return () => presenceListeners.delete(fn);
+}
+
+function notifyPresence() {
+	for (const fn of presenceListeners) {
+		try {
+			fn();
+		} catch {
+			// экран настроек не должен ронять запись присутствия
+		}
+	}
 }
 
 export async function notePeerActivity(ownerPubkey, contactPubkey, createdAtSec, nowSec = Math.floor(Date.now() / 1000), options = {}) {
@@ -27,6 +43,7 @@ export async function notePeerActivity(ownerPubkey, contactPubkey, createdAtSec,
 	const lastSeenAt = Math.max(existing?.lastSeenAt ?? 0, createdAtSec);
 	if (existing && lastSeenAt === existing.lastSeenAt) return;
 	await db.table("peerPresence").put({ ownerPubkey, contactPubkey, lastSeenAt, updatedAt: nowSec });
+	notifyPresence();
 }
 
 export async function getPeerLastSeenAt(ownerPubkey, contactPubkey) {

@@ -124,3 +124,8 @@
 	grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
 	gap: var(--space-3xs);
 }
+/* NAY-161: фраза «другой сервер» во вкладке «Видео» — на всю строку сетки,
+   не в клетку 6.5rem. */
+.mgrid > .foreign-file-note {
+	grid-column: 1 / -1;
+}

@@ -143,3 +143,50 @@ func TestComposeStatus_MalformedLineRejected(t *testing.T) {
 		t.Fatal("expected error for malformed JSON line")
 	}
 }
+
+const jsonArrayFixture = `[{"Service":"relay","State":"running","Health":""},{"Service":"blossom","State":"running","Health":"healthy"},{"Service":"coturn","State":"running","Health":""}]`
+
+func TestComposeStatus_ParsesJSONArray(t *testing.T) {
+	runner := func(dir string, args ...string) ([]byte, error) {
+		return []byte(jsonArrayFixture), nil
+	}
+	statuses, err := ComposeStatus(runner, "/dir")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(statuses) != 3 {
+		t.Fatalf("expected 3 services, got %d: %+v", len(statuses), statuses)
+	}
+	if statuses[2].Service != "coturn" || statuses[2].State != "running" {
+		t.Fatalf("unexpected coturn status: %+v", statuses[2])
+	}
+}
+
+func TestComposeStatus_ParsesPrettyJSONArray(t *testing.T) {
+	pretty := `[
+  {"Service":"relay","State":"running","Health":""},
+  {"Name":"ugolok-coturn-1","State":"running","Health":""}
+]`
+	runner := func(dir string, args ...string) ([]byte, error) {
+		return []byte(pretty), nil
+	}
+	statuses, err := ComposeStatus(runner, "/dir")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(statuses) != 2 {
+		t.Fatalf("expected 2 services, got %d: %+v", len(statuses), statuses)
+	}
+	if statuses[1].Service != "ugolok-coturn-1" {
+		t.Fatalf("empty Service should take Name, got %+v", statuses[1])
+	}
+}
+
+func TestComposeStatus_MalformedJSONArrayRejected(t *testing.T) {
+	runner := func(dir string, args ...string) ([]byte, error) {
+		return []byte("[{not-json}]"), nil
+	}
+	if _, err := ComposeStatus(runner, "/dir"); err == nil {
+		t.Fatal("expected error for malformed JSON array")
+	}
+}

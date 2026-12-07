@@ -66,24 +66,37 @@ export function filesContentSrc(digest) {
 	return `/files-content/${encodeURIComponent(digest)}?t=${filesContentToken()}`;
 }
 
-const registry = new Map(); // manifestDigest -> { manifest, session }
+const registry = new Map(); // manifestDigest -> { manifest, session, ticket }
+let playerTicketSeq = 0;
 
 // Плеер (4.4) ОБЯЗАН вызвать это ДО того, как установит src у <video>/<audio> —
 // иначе первый же запрос браузера придёт раньше регистрации (гонка закрыта
 // порядком вызовов, не таймером — см. CONTRACTS.md/DESIGN.md).
-export function registerPlayerFile(manifestDigest, { manifest, fileKey, serverUrl, fetchImpl }) {
+// options.ifAbsent — не подменять уже открытую регистрацию (миниатюра кадра
+// не должна закрывать сессию плеера, который только что открыл тот же файл).
+// Возвращает билет этой регистрации или null, если ifAbsent и слот занят.
+export function registerPlayerFile(manifestDigest, { manifest, fileKey, serverUrl, fetchImpl }, options) {
+	if (options?.ifAbsent && registry.has(manifestDigest)) return null;
 	registry.get(manifestDigest)?.session?.close?.(); // повторная регистрация того же файла
 	const session = createPlayerSession({ manifest, fileKey, serverUrl, cache: sharedCache, fetchImpl });
-	registry.set(manifestDigest, { manifest, session });
+	const ticket = ++playerTicketSeq;
+	registry.set(manifestDigest, { manifest, session, ticket });
 	sharedCache.setBudget(budgetFor(registry.size));
+	return ticket;
 }
 
 export function isPlayerFileRegistered(manifestDigest) {
 	return registry.has(manifestDigest);
 }
 
-export function unregisterPlayerFile(manifestDigest) {
-	registry.get(manifestDigest)?.session?.close?.();
+export function unregisterPlayerFile(manifestDigest, ticket) {
+	const entry = registry.get(manifestDigest);
+	if (!entry) return;
+	// Миниатюра досняла кадр уже после того, как плеер перерегистрировал
+	// тот же digest. Снимать его регистрацию нельзя: первое открытие ролика
+	// тогда получало 404 и играло только со второго раза.
+	if (ticket !== undefined && entry.ticket !== ticket) return;
+	entry.session?.close?.();
 	registry.delete(manifestDigest);
 	sharedCache.setBudget(budgetFor(registry.size));
 }

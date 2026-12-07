@@ -360,6 +360,11 @@ export function selfHostedTurnActive() {
 	return selfHostedTurnPairing !== null;
 }
 
+// Хост своего TURN для сверки с url выбранного relay-кандидата. Токен не отдаёт.
+export function selfHostedTurnHost() {
+	return selfHostedTurnPairing?.host ?? "";
+}
+
 // TZ-diag-trace.md §2.1 — чистый геттер поверх уже существующего кэша, НЕ
 // повторный запрос кредов. Возвращает null, если кредов ещё/уже нет в кэше.
 export function getCachedTurnCredsExpiry() {

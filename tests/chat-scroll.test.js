@@ -10,7 +10,7 @@ import {
 	scrollJumpBehavior,
 	unseenBelow,
 } from "../src/core/sync/chat-scroll-model.js";
-import { buildPrefix, deriveRange, sliceRange } from "../src/ui/screens/chat/message-slice-model.js";
+import { buildPrefix, deriveRange, sliceCoversViewport, sliceRange } from "../src/ui/screens/chat/message-slice-model.js";
 
 function m(lamportTs, msgId, extra = {}) {
 	return { lamportTs, msgId, id: msgId, senderPubkey: extra.senderPubkey ?? "a", text: extra.text ?? msgId, ...extra };
@@ -68,6 +68,13 @@ test("applyChatWindowUpdate: запоздавшие, правки и удале�
 test("scrollJumpBehavior: reduced-motion без плавной прокрутки", () => {
 	assert.equal(scrollJumpBehavior(true), "auto");
 	assert.equal(scrollJumpBehavior(false), "smooth");
+});
+
+test("срез не двигает окно, пока живые пузыри закрывают кадр с запасом", () => {
+	assert.equal(sliceCoversViewport({ firstTop: -400, lastBottom: 1100, hostTop: 100, hostBottom: 800, atStart: false, atEnd: false, slackPx: 200 }), true);
+	assert.equal(sliceCoversViewport({ firstTop: 40, lastBottom: 900, hostTop: 100, hostBottom: 800, atStart: false, atEnd: false, slackPx: 200 }), false);
+	assert.equal(sliceCoversViewport({ firstTop: 80, lastBottom: 700, hostTop: 100, hostBottom: 800, atStart: true, atEnd: false, slackPx: 200 }), false);
+	assert.equal(sliceCoversViewport({ firstTop: 80, lastBottom: 700, hostTop: 100, hostBottom: 800, atStart: true, atEnd: true, slackPx: 200 }), true);
 });
 
 test("срез: низ кадра — хвост, верх — начало, подгрузка держит якорь", () => {

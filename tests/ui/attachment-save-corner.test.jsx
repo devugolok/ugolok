@@ -25,7 +25,7 @@ vi.mock("../../src/domain/files/copy-attachment.js", () => ({
 }));
 vi.mock("../../src/ui/signals/toasts.js", () => ({ pushToast: (x) => calls.toasts.push(x.title) }));
 vi.mock("../../src/domain/media/image-preview.js", () => ({ resolveImagePreviewUrl: () => new Promise(() => {}) }));
-vi.mock("../../src/domain/media/plaintext-cache.js", () => ({ getPreviewUrl: () => "blob:fake" }));
+vi.mock("../../src/domain/media/plaintext-cache.js", () => ({ getPreviewUrl: () => "blob:fake", getPlaintextBytes: () => undefined }));
 
 const { default: AttachmentView } = await import("../../src/ui/components/attachment-view.jsx");
 const { t } = await import("../../src/ui/signals/i18n.js");

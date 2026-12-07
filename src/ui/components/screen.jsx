@@ -32,6 +32,7 @@ function titleIconFor(current) {
 		case "storage":
 			return IconFolder;
 		case "settings":
+		case "account":
 			return IconGear;
 		case "profile":
 			return IconPerson;

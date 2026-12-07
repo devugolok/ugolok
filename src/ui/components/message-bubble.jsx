@@ -7,7 +7,8 @@ import MarkdownView from "./markdown-view.jsx";
 import StickerView from "./sticker-view.jsx";
 import { parseStickerKey } from "../../domain/content/sticker.js";
 import { planBubbleAttachments } from "./bubble-attachment-plan.js";
-import BubbleAttachmentCluster, { BubbleFileChips } from "./bubble-attachment-cluster.jsx";
+import BubbleAttachmentCluster, { BubbleFileChips, ForeignNoteStack } from "./bubble-attachment-cluster.jsx";
+import { knownForeignAttachment } from "../../domain/files/foreign-blob.js";
 import IconPencil from "../icons/pencil.jsx";
 import IconTrash from "../icons/trash.jsx";
 import IconCheck from "../icons/check.jsx";
@@ -81,6 +82,8 @@ export function ReplyQuote({ replyTo, authorName, onJump }) {
 export default function MessageBubble({ message, isOwn, extraTools, formatTime = formatTimestamp, onDeleteForMe, onDeleteForBoth, onEdit, onReply, onReact, myPubkey, replyAuthorName, onJumpToMessage, maxLength, senderName, onOpenAttachment, originKind = "message", pendingAcceptance = false, deliveredUpTo = 0, readUpTo = 0 }) {
 	const [mode, setMode] = useState(null);
 	const [editText, setEditText] = useState(message.text);
+	const [noteProbe, setNoteProbe] = useState({ id: message.msgId, value: null });
+	const [beside, setBeside] = useState({ id: message.msgId, key: "", items: [] });
 	const toolsOpen = toolsOpenId.value === message.msgId;
 
 	useEffect(() => {
@@ -130,6 +133,18 @@ export default function MessageBubble({ message, isOwn, extraTools, formatTime =
 	const plan = planBubbleAttachments(message.attachments);
 	const open = (a) => onOpenAttachment?.(message, a);
 	const hasAttach = plan.visual.length + plan.files.length + plan.audios.length + plan.voices.length > 0;
+	// Все картинки и ролики — замечания, других вложений нет: пузырь информационный,
+	// не оранжевый альбом. До зонда ни картинку, ни ролик не считаем чужими:
+	// файл может отдать сервер из дескриптора или локальная копия.
+	const otherAttach = plan.files.length + plan.audios.length + plan.voices.length > 0;
+	const knownNoteOnly = !otherAttach && plan.visual.length > 0 && plan.visual.every((a) => knownForeignAttachment(a));
+	const probed = noteProbe.id === message.msgId ? noteProbe.value : null;
+	const infoNote = !otherAttach && (probed == null ? knownNoteOnly : probed);
+	const besideItems = beside.id === message.msgId ? beside.items : [];
+	// NAY-164. Корень с картинками и роликами не меняется, когда замечание
+	// становится вторым пузырём: иначе кластер размонтируется и зонд начинается заново.
+	const grouped = plan.visual.length > 0;
+	const showSplit = grouped && !infoNote && besideItems.length > 0;
 
 	if (mode === "editing") {
 		return (
@@ -160,8 +175,9 @@ export default function MessageBubble({ message, isOwn, extraTools, formatTime =
 		);
 	}
 
-	return (
-		<div class={bubbleClass + (toolsOpen ? " is-tools-open" : "")} style={bubbleStyle} onClick={handleBubbleTap} data-msg-id={message.msgId}>
+	const shellClass = bubbleClass + (infoNote ? " message-bubble--note" : "") + (toolsOpen ? " is-tools-open" : "") + (grouped ? " message-bubble--in-split" : "");
+	const shell = (
+		<div class={shellClass} style={bubbleStyle} onClick={handleBubbleTap} data-msg-id={grouped ? undefined : message.msgId}>
 			{/* Действия по наведению (на сенсорных — по тапу на текст пузыря): «Изменить» и «Удалить» —
 			    компактные круглые кнопки в верхнем углу пузыря вместо меню «⋯». Скачать и
 			    «сохранить к себе» вложения — в полноэкранном просмотре (media-overlay). */}
@@ -196,7 +212,16 @@ export default function MessageBubble({ message, isOwn, extraTools, formatTime =
 			)}
 			{senderName && <small class="message-bubble-sender">{senderName}</small>}
 			{message.replyTo && <ReplyQuote replyTo={message.replyTo} authorName={replyAuthorName?.(message.replyTo.senderPubkey) ?? ""} onJump={onJumpToMessage} />}
-			<BubbleAttachmentCluster plan={plan} onOpen={open} />
+			<BubbleAttachmentCluster
+				plan={plan}
+				onOpen={open}
+				besideNotes={!infoNote}
+				onBeside={(items) => {
+					const key = items.map((a) => a.manifestDigest || "").join("|");
+					setBeside((prev) => (prev.id === message.msgId && prev.key === key ? prev : { id: message.msgId, key, items }));
+				}}
+				onNoteOnly={(noteOnly) => setNoteProbe((prev) => (prev.id === message.msgId && prev.value === noteOnly ? prev : { id: message.msgId, value: noteOnly }))}
+			/>
 			<BubbleFileChips plan={plan} onOpen={open} />
 			{plan.voices.map((a, i) => (
 				<AttachmentView key={`voice-${i}`} attachment={a} />
@@ -266,6 +291,17 @@ export default function MessageBubble({ message, isOwn, extraTools, formatTime =
 					</>
 				)}
 			</footer>
+		</div>
+	);
+	if (!grouped) return shell;
+	return (
+		<div class={`message-split stack ${isOwn ? "self-end" : "self-start"}`} style={{ "--gap": "var(--space-3xs)", "--align": isOwn ? "end" : "start" }} data-msg-id={message.msgId}>
+			{shell}
+			{showSplit && (
+				<div class={`${bubbleClass} message-bubble--note message-bubble--in-split`} style={bubbleStyle}>
+					<ForeignNoteStack attachments={besideItems} />
+				</div>
+			)}
 		</div>
 	);
 }

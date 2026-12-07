@@ -1,7 +1,9 @@
-import { useEffect } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { useFitSteps } from "../../hooks/use-fit-steps.js";
 import MediaSlices from "./media-slices.jsx";
-import { CollectionTile, AttachmentRow } from "../attachment-view.jsx";
+import { CollectionTile, AttachmentRow, ForeignFileNote } from "../attachment-view.jsx";
+import { activeManifestIsForeign } from "../../../domain/files/active-manifest-probe.js";
+import { isRememberedForeignDigest, isRememberedLocalDigest } from "../../../domain/files/foreign-blob.js";
 import { currentUser } from "../../signals/auth.js";
 import { classOf } from "../../../domain/media/media-ref.js";
 import { t } from "../../signals/i18n.js";
@@ -22,6 +24,40 @@ const TYPE_MODE = {
 };
 
 export const MODE_BAR_STEPS = ["is-compact", "is-wrapped"];
+
+// NAY-161 / NAY-165. Вкладка и лента решают одинаково и для ролика, и для
+// картинки. Сервер из дескриптора или локальная копия — плитка. Нельзя
+// открыть — фраза, не кнопка. Пока зонд не ответил, плитка остаётся.
+function FilterCell({ item, layout, onOpenItem }) {
+	const attachment = item.attachment;
+	const visual = attachment.type === "video" || attachment.type === "image";
+	const digest = attachment.manifestDigest;
+	const [blocked, setBlocked] = useState(() => visual && isRememberedForeignDigest(digest) && !isRememberedLocalDigest(digest));
+
+	useEffect(() => {
+		if (!visual) return;
+		if (isRememberedLocalDigest(digest)) {
+			setBlocked(false);
+			return;
+		}
+		if (isRememberedForeignDigest(digest)) {
+			setBlocked(true);
+			return;
+		}
+		let cancelled = false;
+		activeManifestIsForeign(digest, attachment.servers).then((yes) => {
+			if (!cancelled) setBlocked(yes);
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [visual, digest, attachment.servers]);
+
+	if (visual && blocked) return <ForeignFileNote kind={attachment.type === "video" ? "video" : "image"} />;
+	const open = () => onOpenItem(item);
+	if (layout === "grid") return <CollectionTile attachment={attachment} onOpen={open} />;
+	return <AttachmentRow attachment={attachment} at={itemTime(item)} own={itemOwn(item)} onOpen={open} />;
+}
 
 // HEADERS (CONTRACTS.md §HEADERS), этап 1 — общий "браузер вложений",
 // переиспользуется chat.jsx/channel.jsx (вкладка "Посты")/channel-chat.jsx
@@ -121,13 +157,13 @@ export default function AttachmentSlices({ items, typeFilter, onSelectType, layo
 							{layout === "grid" ? (
 								<div class="mgrid">
 									{filtered.map((i, idx) => (
-										<CollectionTile key={`${i.attachment.manifestDigest}#${idx}`} attachment={i.attachment} onOpen={() => onOpenItem(i)} />
+										<FilterCell key={`${i.attachment.manifestDigest}#${idx}`} item={i} layout="grid" onOpenItem={onOpenItem} />
 									))}
 								</div>
 							) : (
 								<div class="att-list">
 									{filtered.map((i, idx) => (
-										<AttachmentRow key={`${i.attachment.manifestDigest}#${idx}`} attachment={i.attachment} at={itemTime(i)} own={itemOwn(i)} onOpen={() => onOpenItem(i)} />
+										<FilterCell key={`${i.attachment.manifestDigest}#${idx}`} item={i} layout="list" onOpenItem={onOpenItem} />
 									))}
 								</div>
 							)}

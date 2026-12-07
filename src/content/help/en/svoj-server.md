@@ -8,7 +8,7 @@ Two texts follow. The short one is for anyone who just wants to know what this i
 
 You can use Ugolok through the official servers, or you can run your own. The site and the app stay the same. Your machine runs the services that carry messages, files, calls, and notifications.
 
-The installer on your server prints a pairing code. Paste it in a build that already has this “Your own server”. The ordinary app at ugolok.tech is ready for pairing: the official release 0.0.48 includes this package. The interface stays the same. In this build, after pairing, messages, files, calls, and notifications go through your server. The app fills in the relay and file addresses itself. A pairing made by an older build does not move over by itself: paste the code again when both the app and the server are this build.
+The installer on your server prints a pairing code. Paste it in a build that already has this “Your own server”. The ordinary app at ugolok.tech is ready for pairing: the official release 0.0.49 includes this package. The interface stays the same. In this build, after pairing, messages, files, calls, and notifications go through your server. The app fills in the relay and file addresses itself. A pairing made by an older build does not move over by itself: paste the code again when both the app and the server are this build.
 
 Files you upload after pairing sit on your server’s disk. Ugolok’s official file store stays in place: the official Ugolok still uses it.
 
@@ -34,6 +34,10 @@ There is one command. You put your domain and public IP in it. The script cannot
 - Three names on that IP: the domain itself, `relay.<domain>`, and `files.<domain>`.
 
 A bare IP is not a stand-in for a domain. The certificate for a secure connection is issued to a name. A bare address gets a self-signed certificate, and the app, especially on Android, often answers “Failed to fetch”.
+
+A server that has only an IP is not implemented. You need your own domain, not in the `ugolok.tech` zone.
+
+Before packages and before images, the installer checks the machine. If MemTotal is not above 512 MiB, or if free disk is below 1859795 KiB, it stops in Russian and installs nothing. 512 MiB is the cap of one Blossom in the acceptance run of a 300 MiB file, not a product rule and not the size of the island. 1859795 KiB is the 05.12.2026 sum of the unique layers of the official images, Go 1.26.5, the Docker packages, and a copy of the repository. That is the size of the files, not a promise about how much conversation will fit. The script does not check the number of cores.
 
 ### 1. Set DNS
 
@@ -81,7 +85,7 @@ If the VPS firewall is on, open `3478/tcp`, `3478/udp`, and UDP `49152–65535` 
 
 ### 3. Connect the app
 
-Open the ordinary app at ugolok.tech: release 0.0.48 already includes “Your own server”. Do not open your server’s address as a website.
+Open the ordinary app at ugolok.tech: release 0.0.49 already includes “Your own server”. Do not open your server’s address as a website.
 
 Settings → Network → “Your own server”. Paste the pairing code and press Connect.
 

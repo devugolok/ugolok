@@ -102,6 +102,20 @@ test("unregisterPlayerFile: после снятия регистрации за�
 	assert.equal(res.error, "unknown-digest");
 });
 
+test("unregisterPlayerFile: чужой билет не снимает регистрацию плеера", async () => {
+	const { fetchImpl } = makeFakeBlossom();
+	const { manifest, manifestDigest, fileKey } = await setupFile(fetchImpl, 500);
+	const fields = { manifest, fileKey, serverUrl: "https://blossom.test", fetchImpl };
+	const thumb = registerPlayerFile(manifestDigest, fields);
+	const player = registerPlayerFile(manifestDigest, fields);
+	assert.notEqual(thumb, player);
+	unregisterPlayerFile(manifestDigest, thumb);
+	const res = await handleRangeRequest({ manifestDigest, start: 0, end: 10 });
+	assert.equal(res.ok, true, "миниатюра не должна гасить регистрацию, которую плеер уже сменил");
+	assert.equal(registerPlayerFile(manifestDigest, fields, { ifAbsent: true }), null);
+	unregisterPlayerFile(manifestDigest);
+});
+
 test("handleRangeRequest: границы диапазона — отрицательный start, start>end -> range-out-of-bounds", async () => {
 	const { fetchImpl } = makeFakeBlossom();
 	const { manifest, manifestDigest, fileKey } = await setupFile(fetchImpl, 1000);

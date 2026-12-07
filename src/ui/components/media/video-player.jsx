@@ -3,6 +3,7 @@ import { acquireMediaUrl, mediaElementSrc } from "../../../domain/media/adapters
 import { mediaErrorReasonKey, isTransientMediaError } from "../../../domain/media/media-error.js";
 import { t, errorMessage } from "../../signals/i18n.js";
 import { uploadTarget } from "../../../domain/files/servers.js";
+import { isFileOnAnotherServer } from "../../../domain/files/foreign-blob.js";
 import MediaProgress from "./media-progress.jsx";
 
 
@@ -44,6 +45,7 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 	const videoRef = useRef(null);
 	const [src, setSrc] = useState(null);
 	const [error, setError] = useState("");
+	const [foreign, setForeign] = useState(false);
 	// MEDIA-PERF-TZ.md §6.3 — фолбэк без SW-controller качает файл целиком;
 	// percent !== null ТОЛЬКО в этой ветке (bridge-путь onProgress не зовёт
 	// вовсе — там src готов почти сразу, качает уже сам <video> по Range).
@@ -52,6 +54,11 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 	// pause от смены src / буфера / перемотки — не пауза пользователя.
 	// Иначе листание слайдов и открытие ролика сами жали «пауза».
 	const suppressPauseToggleRef = useRef(false);
+	// play() до первых кадров (403 моста, пустой буфер) шлёт pause.
+	// Пока ролик ни разу не играл, это не пауза человека: иначе сессия
+	// становилась paused и canplay уже не запускал воспроизведение.
+	// Повторное открытие играло, потому что байты уже были в кэше.
+	const startedRef = useRef(false);
 	// Живой тест 2026-10-21: после «network error — failed to fetch data» «Play»
 	// не отзывался — play() на элементе с el.error молча отклоняется, а заново
 	// <video> ничего не грузил. retryNonce перезапускает acquireMediaUrl, если
@@ -81,8 +88,10 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 	useEffect(() => {
 		let cancelled = false;
 		suppressPauseToggleRef.current = true;
+		startedRef.current = false;
 		setSrc(null);
 		setError("");
+		setForeign(false);
 		setProgress(null);
 		acquireMediaUrl(mediaRef, {
 			serverUrl: uploadTarget(),
@@ -94,7 +103,10 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 				if (!cancelled) setSrc(mediaElementSrc(handle));
 			})
 			.catch((err) => {
-				if (!cancelled) setError(errorMessage(err));
+				if (!cancelled) {
+					setForeign(isFileOnAnotherServer(err));
+					setError(errorMessage(err));
+				}
 			});
 		return () => {
 			cancelled = true;
@@ -117,8 +129,10 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 					suppressPauseToggleRef.current = false;
 				})
 				.catch(() => {
-					// буфер/автоплей — не пауза пользователя; canplay попробует снова
-					suppressPauseToggleRef.current = false;
+					// буфер/автоплей — не пауза пользователя; canplay попробует снова.
+					// До первого кадра подавление не снимаем: поздний pause не
+					// должен переключить сессию в paused.
+					if (startedRef.current) suppressPauseToggleRef.current = false;
 				});
 		} else {
 			el.pause();
@@ -131,9 +145,11 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 			{error && !compact && (
 				<p role="alert" style={{ color: "#fff" }}>
 					{t("attachment.videoLoadError", { error })}{" "}
-					<button type="button" class="btn btn--secondary" onClick={retryLoad}>
-						{t("attachment.retry")}
-					</button>
+					{!foreign && (
+						<button type="button" class="btn btn--secondary" onClick={retryLoad}>
+							{t("attachment.retry")}
+						</button>
+					)}
 				</p>
 			)}
 			{!error && !src && !compact && (
@@ -192,6 +208,7 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 					onPlaying={() => {
 						clearNetworkErrorTimer();
 						setError("");
+						startedRef.current = true;
 						suppressPauseToggleRef.current = false;
 					}}
 					onWaiting={() => {
@@ -214,6 +231,7 @@ export default function VideoPlayer({ mediaRef, playing, onToggle, onEnded, comp
 					}}
 					onPause={() => {
 						const el = videoRef.current;
+						if (!startedRef.current) return;
 						if (suppressPauseToggleRef.current) return;
 						if (!playing || !el || el.ended) return;
 						if (el.seeking) return;

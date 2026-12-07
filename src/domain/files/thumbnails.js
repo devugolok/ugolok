@@ -23,7 +23,16 @@ export function isThumbnailable(mime) {
 // избегаем). Возвращает Uint8Array маленького JPEG.
 export async function createThumbnailBlob(bytes, mime, maxDimension = THUMBNAIL_MAX_DIMENSION) {
 	const sourceBlob = new Blob([bytes], { type: mime });
-	const bitmap = await createImageBitmap(sourceBlob);
+	// Полный кадр с телефона (несколько мегапикселей) на главном потоке
+	// держит интерфейс, пока папка только открылась. resizeWidth просит
+	// уменьшить при декодировании. Движок без этих опций бросает — тогда
+	// декодируем целиком и масштабируем сами, как раньше.
+	let bitmap;
+	try {
+		bitmap = await createImageBitmap(sourceBlob, { resizeWidth: maxDimension, resizeQuality: "low" });
+	} catch {
+		bitmap = await createImageBitmap(sourceBlob);
+	}
 	try {
 		const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
 		const width = Math.max(1, Math.round(bitmap.width * scale));

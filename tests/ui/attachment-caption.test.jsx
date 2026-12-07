@@ -5,7 +5,7 @@ import { render, screen, fireEvent, cleanup } from "@testing-library/preact";
 vi.mock("../../src/domain/files/content-cache.js", () => ({ getOrDownloadMessageAttachment: () => new Promise(() => {}) }));
 vi.mock("../../src/domain/media/image-preview.js", () => ({ resolveImagePreviewUrl: () => new Promise(() => {}) }));
 vi.mock("../../src/domain/media/attachment-preview-resolver.js", () => ({ resolveAttachmentPreviewUrl: () => Promise.resolve(null) }));
-vi.mock("../../src/domain/media/plaintext-cache.js", () => ({ getPreviewUrl: () => null }));
+vi.mock("../../src/domain/media/plaintext-cache.js", () => ({ getPreviewUrl: () => null, getPlaintextBytes: () => undefined }));
 
 const { default: AttachmentTray } = await import("../../src/ui/components/media/attachment-tray.jsx");
 const { default: MessageBubble } = await import("../../src/ui/components/message-bubble.jsx");

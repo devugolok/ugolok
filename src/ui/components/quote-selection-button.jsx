@@ -3,7 +3,7 @@ import IconFormatQuote from "../icons/format-quote.jsx";
 import { t } from "../signals/i18n.js";
 
 // Кнопка «Цитировать» рядом с выделенным в пузыре текстом. Появляется, когда выделение целиком внутри ОДНОГО
-// пузыря ленты (.message-bubble[data-msg-id] в личном чате и чате канала, .cmt__body[data-msg-id] в комментариях); по нажатию отдаёт (msgId, выделенный текст) наверх —
+// пузыря ленты (.message-bubble[data-msg-id] в личном чате и чате канала, .message-split[data-msg-id] у смешанной группы, .cmt__body[data-msg-id] в комментариях); по нажатию отдаёт (msgId, выделенный текст) наверх —
 // композер начинает ответ с этой цитатой. Положение — по прямоугольнику выделения; mousedown/pointerdown не отнимают
 // выделение (preventDefault), иначе оно сбросилось бы до клика.
 const SHOW_DELAY_MS = 120;
@@ -20,7 +20,7 @@ export default function QuoteSelectionButton({ onQuote }) {
 			if (!text) return setState(null);
 			const range = sel.getRangeAt(0);
 			const toEl = (node) => (node?.nodeType === 1 ? node : node?.parentElement);
-			const bubble = toEl(range.commonAncestorContainer)?.closest?.(".message-bubble[data-msg-id], .cmt__body[data-msg-id]");
+			const bubble = toEl(range.commonAncestorContainer)?.closest?.(".message-bubble[data-msg-id], .message-split[data-msg-id], .cmt__body[data-msg-id]");
 			if (!bubble) return setState(null);
 			const rect = range.getBoundingClientRect();
 			if (!rect || (rect.width === 0 && rect.height === 0)) return setState(null);

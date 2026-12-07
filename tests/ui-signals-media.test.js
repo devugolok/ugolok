@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mediaSession, openMedia, mediaNext, mediaPrev, mediaGoTo, mediaToggle, mediaMinimize, mediaRestore, mediaEnded, closeMedia, setRepeat, setAutoplay } from "../src/ui/signals/media.js";
+import { mediaSession, openMedia, extendMediaPlaylist, mediaNext, mediaPrev, mediaGoTo, mediaToggle, mediaMinimize, mediaRestore, mediaEnded, closeMedia, setRepeat, setAutoplay } from "../src/ui/signals/media.js";
 import { callState } from "../src/ui/signals/call.js";
 
 function ref(digest, mime = "image/jpeg") {
@@ -21,6 +21,21 @@ test("openMedia: заполняет mediaSession по transition('open', ...)", 
 	assert.equal(mediaSession.value.play, "playing");
 	assert.ok(mediaSession.value.playlist);
 	closeMedia();
+});
+
+test("extendMediaPlaylist: соседи доезжают, play и текущий кадр не сбрасываются", () => {
+	resetCallState();
+	closeMedia();
+	openMedia({ refs: [ref("video-1", "video/mp4")], position: 0 });
+	assert.equal(mediaSession.value.play, "playing");
+	assert.equal(extendMediaPlaylist([ref("img", "image/jpeg"), ref("video-1", "video/mp4"), ref("video-2", "video/mp4")]), true);
+	assert.equal(mediaSession.value.play, "playing");
+	assert.equal(mediaSession.value.playlist.items[mediaSession.value.position].digest, "video-1");
+	assert.equal(mediaSession.value.playlist.items.length, 3);
+	assert.equal(extendMediaPlaylist([ref("other", "video/mp4")]), false);
+	assert.equal(mediaSession.value.playlist.items[mediaSession.value.position].digest, "video-1");
+	closeMedia();
+	assert.equal(extendMediaPlaylist([ref("a")]), false);
 });
 
 test("mediaNext/mediaPrev: перемещают позицию в пределах класса (та же семантика, что media-machine.test.js)", () => {

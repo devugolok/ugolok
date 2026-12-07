@@ -8,6 +8,7 @@
 // просто источник ключа/адресации — content-addressed чанкованное хранилище
 // files, а не отдельное whole-file шифрование attachments).
 import { putStream, getManifest, getRange } from "../files/content.js";
+import { foreignBlobError } from "../files/foreign-blob.js";
 import { resolveReadServers, sanitizeServerHint } from "../files/servers.js";
 import { recordUploads, newGroupId } from "../uploads/journal.js";
 import { putFileStreaming } from "../files/stream-upload.js";
@@ -173,6 +174,10 @@ export function referenceStoredFile(manifestDigest, fileKeyBytes, manifest) {
 // file-player.jsx для картинок, И7 довесок).
 export async function downloadMessageAttachment({ manifestDigest, fileKey, servers }, options = {}) {
 	const opts = { ...options, serverUrl: resolveReadServers(servers, options.serverUrl) };
-	const manifest = await getManifest(manifestDigest, opts);
-	return getRange(manifest, base64ToBytes(fileKey), 0, manifest.size, opts);
+	try {
+		const manifest = await getManifest(manifestDigest, opts);
+		return await getRange(manifest, base64ToBytes(fileKey), 0, manifest.size, opts);
+	} catch (err) {
+		throw foreignBlobError(err, servers);
+	}
 }

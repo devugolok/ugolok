@@ -1,7 +1,7 @@
 // Режет ленту на кадр. Вызывать сразу после useChatFollow: его useLayoutEffect
 // первым ставит scrollTop, и этот хук уже видит низ, а не нулевой кадр.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { buildPrefix, deriveRange, sliceRange } from "./message-slice-model.js";
+import { buildPrefix, deriveRange, sliceRange, sliceCoversViewport, SLICE_MIN, SLICE_OVERSCAN } from "./message-slice-model.js";
 
 function scrollerOf(node) {
 	return node?.closest?.(".content-wrapper") ?? null;
@@ -66,24 +66,70 @@ export function useMessageSlice(messages, bottomRef, stickIfFollowing, restorePi
 		}
 		const listNode = el.querySelector(".message-list");
 		if (!listNode) return;
+		const host = el.getBoundingClientRect();
+		const held = deriveRange(list, anchorRef.current?.id ?? null, anchorRef.current?.count ?? 0);
+		// Покрытие смотрим по живым пузырям, не по оценке. Оценка выше или
+		// ниже реальной высоты заставляла окно прыгать на каждом шаге
+		// лёгкой прокрутки, а проставки двигали ленту вверх-вниз.
+		if (nodes.length > 0) {
+			const first = nodes[0].getBoundingClientRect();
+			const last = nodes[nodes.length - 1].getBoundingClientRect();
+			const slackPx = Math.min(480, Math.max(160, el.clientHeight * 0.45));
+			const covered = sliceCoversViewport({
+				firstTop: first.top,
+				lastBottom: last.bottom,
+				hostTop: host.top,
+				hostBottom: host.bottom,
+				atStart: held.start === 0,
+				atEnd: held.end >= list.length,
+				slackPx,
+			});
+			if (covered) {
+				if (!dirty) return;
+				setAnchor((prev) => {
+					if (!prev || (prev.rev ?? 0) >= 2) return prev;
+					return { ...prev, rev: (prev.rev ?? 0) + 1 };
+				});
+				return;
+			}
+			const edge = host.top + 1;
+			let visible = -1;
+			for (let i = 0; i < nodes.length; i++) {
+				if (nodes[i].getBoundingClientRect().bottom > edge) {
+					const id = nodes[i].getAttribute("data-msg-id");
+					visible = list.findIndex((message) => message.msgId === id);
+					break;
+				}
+			}
+			const atEnd = held.end >= list.length;
+			let from;
+			let count;
+			if (atEnd) {
+				// Хвост не отпускаем: иначе низ переписки сменится проставкой.
+				from = Math.max(0, held.start - SLICE_OVERSCAN);
+				count = list.length - from;
+			} else {
+				const size = Math.max(SLICE_MIN, held.end - held.start);
+				from = visible >= 0 ? Math.max(0, visible - SLICE_OVERSCAN) : Math.max(0, held.start - SLICE_OVERSCAN);
+				count = Math.min(list.length - from, size);
+			}
+			const id = list[from]?.msgId ?? null;
+			setAnchor((prev) => {
+				if (prev && prev.id === id && prev.count === count) {
+					if (!dirty || (prev.rev ?? 0) >= 2) return prev;
+					return { id, count, rev: (prev.rev ?? 0) + 1 };
+				}
+				return { id, count, rev: 0 };
+			});
+			return;
+		}
 		// Ноль ленты — верх содержимого, после padding списка. Первая
 		// проставка для этого не годится: у головы списка её нет, и тогда
 		// в замер попала бы нижняя проставка.
-		const host = el.getBoundingClientRect();
 		const padTop = parseFloat(getComputedStyle(listNode).paddingTop) || 0;
 		const viewStart = host.top - (listNode.getBoundingClientRect().top + padTop);
 		const viewEnd = viewStart + el.clientHeight;
 		const nextPrefix = buildPrefix(list, knownRef.current, gapRef.current);
-		const held = deriveRange(list, anchorRef.current?.id ?? null, anchorRef.current?.count ?? 0);
-		const covered = held.end > held.start && nextPrefix[held.start] <= Math.max(0, viewStart) + 1 && nextPrefix[held.end] >= viewEnd - 1;
-		if (covered) {
-			if (!dirty) return;
-			setAnchor((prev) => {
-				if (!prev || (prev.rev ?? 0) >= 2) return prev;
-				return { ...prev, rev: (prev.rev ?? 0) + 1 };
-			});
-			return;
-		}
 		const range = sliceRange(nextPrefix, viewStart, viewEnd);
 		const id = list[range.start]?.msgId ?? null;
 		const count = range.end - range.start;

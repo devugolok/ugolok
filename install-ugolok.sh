@@ -28,6 +28,10 @@ ugolok_usage() {
 	cat << 'EOF'
 Если спросит пароль — это sudo на сервере, не пароль Уголка.
 
+Нужен свой домен, не из зоны ugolok.tech. Сценарий «только IP» не сделан: голый адрес не принимается, сертификат выпускается на имя.
+
+До пакетов и до образов скрипт смотрит память и свободный диск. Если машина меньше замера этого стека, он останавливается и ничего не ставит. Число ядер не проверяет.
+
 Одна команда. Подставь свой домен и публичный IP, затем Enter:
 
 echo 'Если спросит пароль — это sudo на сервере, не пароль Уголка.' && curl -fsSL https://raw.githubusercontent.com/devugolok/ugolok/dev/install-ugolok.sh | sudo bash -s -- --domain example.com --ip 203.0.113.10
@@ -375,7 +379,7 @@ ${code_block}
 
 Что это. Код связывает с этим сервером сборку Уголка, в которой уже есть «Свой сервер». Это не пароль.
 
-Куда вставлять. Открой обычное приложение на ugolok.tech: официальный релиз 0.0.48 уже включает это сопряжение. Настройки, раздел «Свой сервер». Вставь код и подключись.
+Куда вставлять. Открой обычное приложение на ugolok.tech: официальный релиз 0.0.49 уже включает это сопряжение. Настройки, раздел «Свой сервер». Вставь код и подключись.
 
 Если открыть в браузере https://${AGENT_DOMAIN} и увидеть 404, так и задумано. Сайт Уголка на этот сервер не ставился.
 
@@ -417,6 +421,122 @@ ugolok_find_source() {
 		log "Код служб уже лежит в ${dir}."
 	fi
 	printf '%s\n' "$dir"
+}
+
+# NAY-147. Порог до apt и до образов. Это не норма продукта.
+# Память: остановиться, если MemTotal не больше 524288 КиБ (512 МиБ).
+# 512 МиБ — потолок одного Blossom в scripts/blossom-s3-acceptance.sh
+# (контейнер -m 512m, файл 300 МБ, проверка «пик < 512»). Вся машина
+# такого размера не вмещает остальной стек. 4 ГБ острова сюда не подставлены.
+# Остров не измерялся.
+#
+# Диск, КиБ: 1859795. Сумма замера 05.12.2026, округление вверх до КиБ.
+# Уникальные слои linux/amd64, сжатый блоб и распакованный tar (gzip -l):
+# relay 1.0.1, blossom 1.2.1, alpine 3.20, coturn 4.6.3, ntfy v2.28.0,
+# caddy:latest sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424,
+# golang:1.26-alpine sha256:f496f8c537ed506626ee1a6913afb32c45068a48697163c088f604cc775a0c38.
+# Одинаковый блоб один раз. Сжатые 300893925 байт, распакованные 831088128.
+# Go 1.26.5 linux-amd64: архив 66879095 и каталог 244699648, оба есть в момент распаковки.
+# Docker, самый большой из свежих наборов jammy/noble/bookworm/trixie (jammy):
+# установленные пакеты 343570 КиБ и deb 83367040 байт, вместе 435182720.
+# Пакеты: containerd.io, docker-ce, docker-ce-cli, docker-buildx-plugin, docker-compose-plugin.
+# Репозиторий depth 1 ветки dev: du 25084 КиБ.
+# Нет в сумме: apt curl, ca-certificates, python3, dnsutils, openssl, git
+# и слой готового моста. Образ моста не опубликован, при сборке берётся уже посчитанный golang.
+# Число ядер не проверяется: образы на VPS не собираются, замера «одного ядра мало» нет.
+ugolok_min_mem_kib() { printf '%s\n' 524288; }
+ugolok_min_disk_kib() { printf '%s\n' 1859795; }
+
+ugolok_mem_total_kb() {
+	local kb
+	if [ -n "${UGOLK_MEM_TOTAL_KB:-}" ]; then
+		printf '%s\n' "$UGOLK_MEM_TOTAL_KB"
+		return 0
+	fi
+	if [ ! -r /proc/meminfo ]; then
+		return 1
+	fi
+	kb="$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo)"
+	if [ -z "$kb" ]; then
+		return 1
+	fi
+	printf '%s\n' "$kb"
+}
+
+# Самый тесный из каталогов, куда установка пишет. В тесте — UGOLK_DISK_FREE_KB.
+ugolok_disk_free_kb() {
+	local path paths="" line min=""
+	if [ -n "${UGOLK_DISK_FREE_KB:-}" ]; then
+		printf '%s\n' "$UGOLK_DISK_FREE_KB"
+		return 0
+	fi
+	for path in / /var /usr /tmp /opt; do
+		if [ -d "$path" ]; then
+			paths="${paths} ${path}"
+		fi
+	done
+	if [ -z "$paths" ]; then
+		return 1
+	fi
+	while IFS= read -r line; do
+		case "$line" in
+			''|*[!0-9]*) continue ;;
+		esac
+		if [ -z "$min" ] || [ "$line" -lt "$min" ]; then
+			min="$line"
+		fi
+	done << EOF
+$(df -Pk $paths 2>/dev/null | awk 'NR>1 {print $4}')
+EOF
+	if [ -z "$min" ]; then
+		return 1
+	fi
+	printf '%s\n' "$min"
+}
+
+# Пусто, если памяти больше 512 МиБ и диск вмещает замер. Иначе текст и стоп.
+ugolok_host_problem() {
+	local mem="" disk="" min_mem min_disk bad=""
+	min_mem="$(ugolok_min_mem_kib)"
+	min_disk="$(ugolok_min_disk_kib)"
+	if ! mem="$(ugolok_mem_total_kb)"; then
+		printf '%s\n' "Не прочитал память (MemTotal в /proc/meminfo). Установку не начинаю."
+		return 0
+	fi
+	if ! disk="$(ugolok_disk_free_kb)"; then
+		printf '%s\n' "Не прочитал свободное место на диске. Установку не начинаю."
+		return 0
+	fi
+	case "$mem" in
+		''|*[!0-9]*)
+			printf '%s\n' "Не понял объём памяти «${mem}». Установку не начинаю."
+			return 0
+			;;
+	esac
+	case "$disk" in
+		''|*[!0-9]*)
+			printf '%s\n' "Не понял свободное место «${disk}». Установку не начинаю."
+			return 0
+			;;
+	esac
+	if [ "$mem" -le "$min_mem" ]; then
+		bad=1
+	fi
+	if [ "$disk" -lt "$min_disk" ]; then
+		bad=1
+	fi
+	if [ -z "$bad" ]; then
+		return 0
+	fi
+	cat << EOF
+Установку остановил до пакетов и до скачивания образов.
+
+Память MemTotal: ${mem} КиБ. Нужно больше ${min_mem} КиБ (512 МиБ). Это потолок одного Blossom в приёмочном прогоне файла 300 МБ, не норма продукта и не размер острова. Машина не больше этого не вмещает relay, coturn, Caddy, ntfy, мост, агент и Docker.
+
+Свободно на самом тесном диске: ${disk} КиБ. Нужно не меньше ${min_disk} КиБ. Цифра — сумма замера 05.12.2026: уникальные слои образов, Go 1.26.5, пакеты Docker и копия репозитория. Это размер файлов, не обещание, сколько переписки влезет.
+
+Число ядер не проверяю: готовые образы на этой машине не собираются.
+EOF
 }
 
 ugolok_require_os() {
@@ -678,6 +798,7 @@ ugolok_main() {
 	# Подсказка в самом скрипте — для тех, кто запустил файл и пароль спросит sudo.
 	# В одной команде та же фраза стоит ещё и до sudo.
 	log "Если система спросит пароль — это пароль sudo на этой машине, не пароль Уголка."
+	log "Нужен свой домен, не из зоны ugolok.tech. Сценарий «только IP» не сделан."
 	ugolok_parse_args "$@"
 	ugolok_collect_inputs
 	ugolok_apply_names "$DOMAIN"
@@ -697,6 +818,10 @@ ugolok_main() {
 		die "Нужны права администратора этой машины. Запусти ту же команду через sudo. Пароль — от сервера, не от Уголка."
 	fi
 	ugolok_require_os
+	problem="$(ugolok_host_problem)"
+	if [ -n "$problem" ]; then
+		die "$problem"
+	fi
 	ugolok_install_packages
 	if ! ugolok_check_dns "$PUBLIC_IP"; then
 		exit 1

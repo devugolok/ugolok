@@ -19,6 +19,7 @@
 // acquire того же digest); кросс-сессионное кэширование манифеста -
 // не в скоупе этого этапа, при необходимости — отдельное решение.
 import { getManifest, getRange } from "../../files/content.js";
+import { foreignBlobError } from "../../files/foreign-blob.js";
 import { resolveReadServers } from "../../files/servers.js";
 import { registerPlayerFile, unregisterPlayerFile, filesContentSrc } from "../../files/player-bridge.js";
 import { resolveImageOverlayUrl } from "../image-preview.js";
@@ -126,53 +127,57 @@ export async function acquireMediaUrl(ref, { serverUrl, fetchImpl, rasterAdapter
 
 	serverUrl = resolveReadServers(ref.servers, serverUrl);
 	const promise = (async () => {
-		if (ref.mime.startsWith("image/")) {
-			// Оверлей (MEDIA-PERF-TZ.md §4.1) — единственный вызывающий этой ветки
-			// сейчас ImageViewer (media-overlay.jsx). Бабл (attachment-view.jsx,
-			// feed-item.jsx) идёт СВОИМ путём напрямую через resolveImagePreviewUrl,
-			// не через acquireMediaUrl.
-			const raster = await resolveImageOverlayUrl(
-				ref.digest,
-				ref.mime,
-				async (trace, onDownload) => {
-					// Раньше здесь стояла фаза "decrypting" — человек читал «Расшифровка…», хотя шло
-					// ожидание ответа сервера за манифестом. Честное имя — "connecting".
-					onProgress?.({ phase: "connecting", percent: null });
-					// MEDIA-PERF-TZ-5.md §2 — оверлей: пользователь смотрит ПРЯМО
-					// СЕЙЧАС, приоритет выше фоновых превью, но ниже активного
-					// плеера видео/аудио.
-					const manifest = await getManifest(ref.digest, { serverUrl, fetchImpl, priority: PRIORITY.OVERLAY });
-					return getRange(manifest, ref.key, 0, manifest.size, { serverUrl, fetchImpl, trace, priority: PRIORITY.OVERLAY, onProgress: onDownload });
-				},
-				rasterAdapters,
-				onProgress,
-			);
-			return { kind: "cached-url", url: raster.url, src: raster.url, rasterized: raster.rasterized };
+		try {
+			if (ref.mime.startsWith("image/")) {
+				// Оверлей (MEDIA-PERF-TZ.md §4.1) — единственный вызывающий этой ветки
+				// сейчас ImageViewer (media-overlay.jsx). Бабл (attachment-view.jsx,
+				// feed-item.jsx) идёт СВОИМ путём напрямую через resolveImagePreviewUrl,
+				// не через acquireMediaUrl.
+				const raster = await resolveImageOverlayUrl(
+					ref.digest,
+					ref.mime,
+					async (trace, onDownload) => {
+						// Раньше здесь стояла фаза "decrypting" — человек читал «Расшифровка…», хотя шло
+						// ожидание ответа сервера за манифестом. Честное имя — "connecting".
+						onProgress?.({ phase: "connecting", percent: null });
+						// MEDIA-PERF-TZ-5.md §2 — оверлей: пользователь смотрит ПРЯМО
+						// СЕЙЧАС, приоритет выше фоновых превью, но ниже активного
+						// плеера видео/аудио.
+						const manifest = await getManifest(ref.digest, { serverUrl, fetchImpl, priority: PRIORITY.OVERLAY });
+						return getRange(manifest, ref.key, 0, manifest.size, { serverUrl, fetchImpl, trace, priority: PRIORITY.OVERLAY, onProgress: onDownload });
+					},
+					rasterAdapters,
+					onProgress,
+				);
+				return { kind: "cached-url", url: raster.url, src: raster.url, rasterized: raster.rasterized };
+			}
+			// Э2.1 ТЗ-NATIVE-APPS — нативные оболочки (Capacitor/Tauri) вообще не
+			// регистрируют service-worker.js (§4.2), а canUseFilesContentBridge()
+			// ниже опирается на navigator.serviceWorker.ready — на платформе, где
+			// САМ API есть, но ни один SW никогда не зарегистрируется, это завис
+			// бы навсегда, а не корректно отдало false. Проверяем платформу ДО
+			// canUseFilesContentBridge(), а не полагаемся на автоопределение.
+			// useFilesContentBridge !== undefined — явный вызов (этот же файл ниже,
+			// тесты) сохраняет старое поведение без обращения к platform вовсе.
+			if (useFilesContentBridge === undefined && getPlatform().shell !== "web") {
+				const result = await getPlatform().media.getPlayableSource(ref, { mime: ref.mime, size: ref.size, onProgress, serverUrl, fetchImpl });
+				return { kind: "platform-media", url: result.url, src: result.url, release: result.release };
+			}
+			// MEDIA-PERF-TZ-5.md §2 — маленький, но блокирует всё дальнейшее (и
+			// мостовой путь, и фолбэк-скачивание целиком) — PRIORITY.OVERLAY, не
+			// PREVIEW, независимо от того, куда пойдёт дальше.
+			const manifest = await getManifest(ref.digest, { serverUrl, fetchImpl, priority: PRIORITY.OVERLAY });
+			const useBridge = useFilesContentBridge !== undefined ? useFilesContentBridge : await canUseFilesContentBridge();
+			if (!useBridge) {
+				const url = await decryptWholeFileToBlobUrl(ref, { serverUrl, fetchImpl, onProgress, manifest });
+				return { kind: "object-url", url, src: url };
+			}
+			registerPlayerFile(ref.digest, { manifest, fileKey: ref.key, serverUrl, fetchImpl });
+			const src = filesContentSrc(ref.digest);
+			return { kind: "bridge", src, url: src, manifest, fileKey: ref.key, serverUrl, fetchImpl };
+		} catch (err) {
+			throw foreignBlobError(err, ref.servers);
 		}
-		// Э2.1 ТЗ-NATIVE-APPS — нативные оболочки (Capacitor/Tauri) вообще не
-		// регистрируют service-worker.js (§4.2), а canUseFilesContentBridge()
-		// ниже опирается на navigator.serviceWorker.ready — на платформе, где
-		// САМ API есть, но ни один SW никогда не зарегистрируется, это завис
-		// бы навсегда, а не корректно отдало false. Проверяем платформу ДО
-		// canUseFilesContentBridge(), а не полагаемся на автоопределение.
-		// useFilesContentBridge !== undefined — явный вызов (этот же файл ниже,
-		// тесты) сохраняет старое поведение без обращения к platform вовсе.
-		if (useFilesContentBridge === undefined && getPlatform().shell !== "web") {
-			const result = await getPlatform().media.getPlayableSource(ref, { mime: ref.mime, size: ref.size, onProgress, serverUrl, fetchImpl });
-			return { kind: "platform-media", url: result.url, src: result.url, release: result.release };
-		}
-		// MEDIA-PERF-TZ-5.md §2 — маленький, но блокирует всё дальнейшее (и
-		// мостовой путь, и фолбэк-скачивание целиком) — PRIORITY.OVERLAY, не
-		// PREVIEW, независимо от того, куда пойдёт дальше.
-		const manifest = await getManifest(ref.digest, { serverUrl, fetchImpl, priority: PRIORITY.OVERLAY });
-		const useBridge = useFilesContentBridge !== undefined ? useFilesContentBridge : await canUseFilesContentBridge();
-		if (!useBridge) {
-			const url = await decryptWholeFileToBlobUrl(ref, { serverUrl, fetchImpl, onProgress, manifest });
-			return { kind: "object-url", url, src: url };
-		}
-		registerPlayerFile(ref.digest, { manifest, fileKey: ref.key, serverUrl, fetchImpl });
-		const src = filesContentSrc(ref.digest);
-		return { kind: "bridge", src, url: src, manifest, fileKey: ref.key, serverUrl, fetchImpl };
 	})();
 
 	handles.set(ref.digest, promise);

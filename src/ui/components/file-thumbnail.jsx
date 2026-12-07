@@ -4,7 +4,7 @@ import { getManifest, getRange } from "../../domain/files/content.js";
 import { getCachedManifest, putCachedManifest } from "../../domain/files/store.js";
 import { getFileKeyFor, backfillMime } from "../signals/files.js";
 import { isThumbnailable, createThumbnailBlob } from "../../domain/files/thumbnails.js";
-import { registerPlayerFile, unregisterPlayerFile, isPlayerFileRegistered, filesContentSrc } from "../../domain/files/player-bridge.js";
+import { registerPlayerFile, unregisterPlayerFile, filesContentSrc } from "../../domain/files/player-bridge.js";
 import { extractVideoFrameFromSrc } from "../media/extract-video-poster.js";
 import { createThumbnailQueue } from "../../domain/files/thumbnail-queue.js";
 import { getMemoryCachedUrl, putMemoryCachedAttachment } from "../attachment-memory-cache.js";
@@ -18,6 +18,18 @@ import FileKindIcon from "./file-kind-icon.jsx";
 // параллелизм, и общее число одновременных задач росло бы с числом видимых
 // строк, а не оставалось 2-4 (ALGO.MD §15).
 const thumbnailQueue = createThumbnailQueue(3);
+// Кадр видео декодируется по одному. Три <video> сразу на телефоне
+// замораживали открытие расшаренной папки, пока человек не «отошёл».
+let videoThumbChain = Promise.resolve();
+
+function afterVideoThumb(task) {
+	const run = videoThumbChain.then(task, task);
+	videoThumbChain = run.then(
+		() => {},
+		() => {},
+	);
+	return run;
+}
 
 // Миниатюра по видимости (IntersectionObserver) — задача 3.8 TASK.md.
 // Манифест (mime/size) неизвестен из самого узла дерева (Node.blob — только
@@ -43,12 +55,14 @@ const THUMB_CACHE_PREFIX = "thumb:";
 // (нет моста) и при любой неудаче остаётся иконка.
 async function videoFrameThumbnail(digest, manifest, fileKey, serverUrl) {
 	if (typeof navigator === "undefined" || !navigator.serviceWorker?.controller) return null;
-	const alreadyRegistered = isPlayerFileRegistered(digest); // плеер открыт на этом файле — не трогаем его регистрацию
-	if (!alreadyRegistered) registerPlayerFile(digest, { manifest, fileKey, serverUrl });
+	// ifAbsent: плеер уже держит этот файл — второй <video> и снятая
+	// регистрация ломали первое открытие ролика (404, играло со второго раза).
+	const ticket = registerPlayerFile(digest, { manifest, fileKey, serverUrl }, { ifAbsent: true });
+	if (ticket == null) return null;
 	try {
 		return await extractVideoFrameFromSrc(filesContentSrc(digest), manifest.mime);
 	} finally {
-		if (!alreadyRegistered) unregisterPlayerFile(digest);
+		unregisterPlayerFile(digest, ticket);
 	}
 }
 
@@ -111,7 +125,7 @@ export default function FileThumbnail({ entry, ownerPubkey, imgClass = "file-row
 			const fileKey = await (resolveKey ? resolveKey() : getFileKeyFor(entry.blob));
 			if (!fileKey) return null; // ключ ещё не персистирован/не наш файл
 			let thumb;
-			if (isVideo) thumb = await videoFrameThumbnail(entry.blob, manifest, fileKey, readUrl);
+			if (isVideo) thumb = await afterVideoThumb(() => videoFrameThumbnail(entry.blob, manifest, fileKey, readUrl));
 			else if (isAudio) {
 				// Обложка из тега mp3: читается только начало файла.
 				const tags = await getAudioTags({ digest: entry.blob, key: fileKey, mime, servers: manifest.servers }, { serverUrl: readUrl });
@@ -152,15 +166,28 @@ export default function FileThumbnail({ entry, ownerPubkey, imgClass = "file-row
 		});
 
 		// Сначала диск: готовая миниатюра с прошлого запуска — без очереди и сети.
+		// Нет кэша — не стартуем сеть и декод в том же кадре, что открытие папки:
+		// на телефоне это и было зависание, пока очередь миниатюр не кончалась.
+		let idleId = 0;
+		let idleTimer = 0;
+		function observeWhenIdle() {
+			const start = () => {
+				if (!cancelled && elRef.current) observer.observe(elRef.current);
+			};
+			if (typeof requestIdleCallback === "function") idleId = requestIdleCallback(start, { timeout: 700 });
+			else idleTimer = setTimeout(start, 250);
+		}
 		getCachedThumb(ownerPubkey, dbKey, diskKey).then((hit) => {
 			if (cancelled) return;
 			if (hit) keep(hit.bytes, hit.mime);
-			else if (elRef.current) observer.observe(elRef.current);
+			else observeWhenIdle();
 		});
 
 		return () => {
 			cancelled = true;
 			clearTimeout(retryTimer);
+			clearTimeout(idleTimer);
+			if (typeof cancelIdleCallback === "function" && idleId) cancelIdleCallback(idleId);
 			observer.disconnect();
 			handle?.cancel();
 		};

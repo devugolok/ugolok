@@ -8,7 +8,7 @@ Aşağıda iki metin var. Kısa olan, bunun ne olduğunu merak eden içindir. Ad
 
 Ugolok resmi sunucular üzerinden kullanılabilir ya da kendinizinkini kurabilirsiniz. Site ve uygulama aynı kalır. Makinenizde iletilerin, dosyaların, aramaların ve bildirimlerin geçtiği hizmetler çalışır.
 
-Eşleştirme kodunu sunucunuzdaki kurucu basar. Bu «kendi sunucun» zaten olan bir sürüme yapıştırırsınız. ugolok.tech’teki her zamanki uygulama bunun için artık uygun: resmi sürüm 0.0.48 bu paketi içeriyor. Arayüz aynı kalır. Bu sürümde eşleştirmeden sonra iletiler, dosyalar, aramalar ve bildirimler kendi sunucunuzdan gider. Relay ve dosya adreslerini uygulama kendisi yazar. Eski bir sürümün yaptığı eşleştirme kendiliğinden taşınmaz: uygulama da sunucu da bu sürüm olduktan sonra kodu yeniden yapıştırın.
+Eşleştirme kodunu sunucunuzdaki kurucu basar. Bu «kendi sunucun» zaten olan bir sürüme yapıştırırsınız. ugolok.tech’teki her zamanki uygulama bunun için artık uygun: resmi sürüm 0.0.49 bu paketi içeriyor. Arayüz aynı kalır. Bu sürümde eşleştirmeden sonra iletiler, dosyalar, aramalar ve bildirimler kendi sunucunuzdan gider. Relay ve dosya adreslerini uygulama kendisi yazar. Eski bir sürümün yaptığı eşleştirme kendiliğinden taşınmaz: uygulama da sunucu da bu sürüm olduktan sonra kodu yeniden yapıştırın.
 
 Eşleştirmeden sonra yüklediğiniz dosyalar sunucunuzun diskindedir. Ugolok’un resmi dosya deposu durur: resmi Ugolok onu kullanmaya devam eder.
 
@@ -34,6 +34,10 @@ Tek bir komut. İçine kendi alan adınızı ve genel IP’nizi yazarsınız. Be
 - Bu IP’ye bakan üç ad: alan adının kendisi, `relay.<alan adı>` ve `files.<alan adı>`.
 
 Çıplak bir IP, alan adının yerine geçmez. Güvenli bağlantı sertifikası bir ada verilir. Çıplak adreste sertifika kendinden imzalıdır ve uygulama, özellikle Android’de, çoğu zaman «Failed to fetch» der.
+
+Yalnızca IP ile sunucu yapılmış değil. `ugolok.tech` bölgesinden olmayan kendi alan adınız gerekir.
+
+Paketlerden ve kalıplardan önce kurucu makineye bakar. MemTotal 512 MiB’den büyük değilse ya da boş yer 1859795 KiB’den azsa, Rusça durur ve hiçbir şey kurmaz. 512 MiB, 300 MiB’lik dosyanın kabul denemesinde tek bir Blossom’un tavanıdır; ürün kuralı değildir ve adanın boyutu değildir. 1859795 KiB, 05.12.2026 ölçüsünün toplamıdır: resmi kalıpların benzersiz katmanları, Go 1.26.5, Docker paketleri ve deponun kopyası. Bu, dosyaların boyutudur; ne kadar yazışma sığacağının sözü değildir. Betik çekirdek sayısına bakmaz.
 
 ### 1. DNS’i yazın
 
@@ -81,7 +85,7 @@ VPS’te güvenlik duvarı açıksa aramalar için `3478/tcp`, `3478/udp` ve UDP
 
 ### 3. Uygulamayı bağlayın
 
-ugolok.tech’teki her zamanki uygulamayı açın: 0.0.48 sürümünde bu «kendi sunucun» zaten var. Kendi sunucunuzun adresini site gibi açmayın.
+ugolok.tech’teki her zamanki uygulamayı açın: 0.0.49 sürümünde bu «kendi sunucun» zaten var. Kendi sunucunuzun adresini site gibi açmayın.
 
 Ayarlar → Ağ → «Kendi sunucunuz». Eşleştirme kodunu yapıştırın ve bağlanın.
 

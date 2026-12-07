@@ -3,7 +3,7 @@ import { getOrDownloadMessageAttachment } from "../../domain/files/content-cache
 import { getMemoryCachedUrl, putMemoryCachedAttachment } from "../attachment-memory-cache.js";
 import { resolveImagePreviewUrl } from "../../domain/media/image-preview.js";
 import { resolveAttachmentPreviewUrl } from "../../domain/media/attachment-preview-resolver.js";
-import { getPreviewUrl } from "../../domain/media/plaintext-cache.js";
+import { getPlaintextBytes, getPreviewUrl } from "../../domain/media/plaintext-cache.js";
 import { currentUser, dbKeySig, privKeySig } from "../signals/auth.js";
 import { publish } from "../signals/transport.js";
 import { initFiles, createFileEntry, treeState, getFileKeyFor } from "../signals/files.js";
@@ -25,6 +25,8 @@ import { formatInLocalZone } from "../format-clock.js";
 import { truncateFileName } from "./bubble-attachment-plan.js";
 import { reservedBoxStyle } from "./attachment-box.js";
 import { uploadTarget } from "../../domain/files/servers.js";
+import { isFileOnAnotherServer, isRememberedForeignDigest, isRememberedLocalDigest, rememberForeignDigest } from "../../domain/files/foreign-blob.js";
+import { activeManifestIsForeign } from "../../domain/files/active-manifest-probe.js";
 import MediaProgress from "./media/media-progress.jsx";
 import { getAudioTags } from "../../domain/media/audio-tags.js";
 import { isDarkImageUrl } from "../media/extract-video-poster.js";
@@ -58,6 +60,25 @@ function attachmentDisplayName(attachment) {
 
 const FILE_TYPE_ICONS = { image: IconImage, video: IconVideoCamera, audio: IconMusicNote, file: IconFileText };
 
+const LOAD_ERROR_KEYS = {
+	image: "attachment.imageLoadError",
+	video: "attachment.videoLoadError",
+	audio: "attachment.audioLoadError",
+};
+
+// Файл с другого сервера — обычная строка ленты: иконка типа и честная фраза.
+// Не рамка вложения, не плеер и не «Повторить»: повторная попытка его не принесёт.
+export function ForeignFileNote({ kind = "file" }) {
+	const Icon = FILE_TYPE_ICONS[kind] || IconFileText;
+	const labelKey = LOAD_ERROR_KEYS[kind] || "attachment.imageLoadError";
+	return (
+		<p class="foreign-file-note" role="status">
+			<Icon aria-hidden="true" />
+			<span>{t(labelKey, { error: t("errors.fileOnAnotherServer") })}</span>
+		</p>
+	);
+}
+
 // MEDIA-OVERLAY-UI.md, этап 3.3 — точка клика (rect на момент СИНХРОННОГО
 // вызова обработчика, до открытия сессии) кладётся в media-origin.js, чтобы
 // media-overlay.jsx мог анимировать "разлёт из миниатюры". Общий helper —
@@ -84,13 +105,45 @@ export function openWithOrigin(e, attachment, onOpen) {
 // фиксированный aspect-ratio из CSS раскладки, им резерв не нужен (reserve=false);
 // одиночная картинка вне кластера (пост, канал, «Файлы») до этого схлопывалась
 // в строку с волчком и потом прыгала до размера картинки.
-export function ImageAttachment({ attachment, onOpen, reserve = true }) {
-	const [url, setUrl] = useState(() => getPreviewUrl(attachment.manifestDigest) ?? null);
+// NAY-165. Список servers сам по себе картинку не прячет: то же правило, что
+// у ролика. Локальная копия или манифест с сервера из дескриптора — показать.
+// Фраза про другой сервер — только если открыть нельзя. На свой blossom не переносим.
+function imageReadyLocally(digest) {
+	return Boolean(getPreviewUrl(digest) || getPlaintextBytes(digest) || isRememberedLocalDigest(digest));
+}
+
+export function ImageAttachment({ attachment, onOpen, reserve = true, onForeign }) {
+	const digest = attachment.manifestDigest;
+	const [url, setUrl] = useState(() => getPreviewUrl(digest) ?? null);
 	const [progress, setProgress] = useState({ phase: "loading", percent: null });
 	const [error, setError] = useState("");
+	const [foreign, setForeign] = useState(() => !imageReadyLocally(digest) && isRememberedForeignDigest(digest));
+	const [reachable, setReachable] = useState(() => imageReadyLocally(digest));
 	const [retryTick, setRetryTick] = useState(0);
 
 	useEffect(() => {
+		if (foreign) onForeign?.();
+	}, [foreign]);
+
+	useEffect(() => {
+		if (foreign) return;
+		if (imageReadyLocally(digest)) {
+			setReachable(true);
+			return;
+		}
+		let cancelled = false;
+		activeManifestIsForeign(digest, attachment.servers).then((yes) => {
+			if (cancelled) return;
+			if (yes) setForeign(true);
+			else setReachable(true);
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [digest, attachment.servers, foreign]);
+
+	useEffect(() => {
+		if (foreign || !reachable) return;
 		const cached = getPreviewUrl(attachment.manifestDigest);
 		if (cached) {
 			setUrl(cached);
@@ -137,7 +190,13 @@ export function ImageAttachment({ attachment, onOpen, reserve = true }) {
 				);
 				if (!cancelled) setUrl(raster.url);
 			} catch (err) {
-				if (!cancelled) setError(errorMessage(err));
+				if (cancelled) return;
+				if (isFileOnAnotherServer(err)) {
+					rememberForeignDigest(attachment.manifestDigest);
+					setForeign(true);
+					return;
+				}
+				setError(errorMessage(err));
 			}
 		}
 		load();
@@ -145,7 +204,11 @@ export function ImageAttachment({ attachment, onOpen, reserve = true }) {
 		return () => {
 			cancelled = true;
 		};
-	}, [attachment, retryTick]);
+	}, [attachment, retryTick, foreign, reachable]);
+
+	// В плитке альбома замечание не рисуем: кластер выносит его из сетки.
+	// Без onForeign (пост, файл) строка остаётся на месте картинки.
+	if (foreign) return onForeign ? null : <ForeignFileNote kind="image" />;
 
 	if (error) {
 		return (

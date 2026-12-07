@@ -7,6 +7,7 @@
 // DI-паттерн — тот же, что src/domain/attachments/voice.js (getUserMediaImpl
 // инъецируется, а не жёстко привязан к navigator.mediaDevices) — тестируется без
 // реального микрофона/RTCPeerConnection.
+import { mediaPathFromStats, recordConnectedMediaPath, setActiveCallPeerConnection } from "./call-media-path.js";
 
 // Причина, по которой микрофон не достался: разные советы пользователю.
 // "denied" — запрет в браузере/ОС; "no_device" — микрофона нет вовсе;
@@ -119,6 +120,89 @@ export function createMediaController(options = {}) {
 	let pcPromise = null;
 	let localStream = null;
 	let statsIntervalId = null;
+	let mediaPathTimer = null;
+	let mediaPathSeq = 0;
+	const mediaPathRetryMs = options.mediaPathRetryMs ?? 1000;
+	const mediaPathStatsTimeoutMs = options.mediaPathStatsTimeoutMs ?? 1500;
+
+	function clearMediaPathTimer() {
+		if (mediaPathTimer !== null) {
+			clearTimeout(mediaPathTimer);
+			mediaPathTimer = null;
+		}
+	}
+
+	// getStats внутри oniceconnectionstatechange на телефоне часто не
+	// завершается. Читаем следующим микротаском и с таймаутом, иначе карточка
+	// навсегда остаётся на тексте «до звонка».
+	function statsOrNull(peerConnection, seq) {
+		return new Promise((resolve) => {
+			let settled = false;
+			const finish = (value) => {
+				if (settled) return;
+				settled = true;
+				clearTimeout(timer);
+				resolve(value);
+			};
+			const timer = setTimeout(() => finish(null), mediaPathStatsTimeoutMs);
+			// Сам getStats — в микротаске вызывающего, не внутри обработчика ICE:
+			// на телефоне вызов прямо из oniceconnectionstatechange зависает.
+			let pending;
+			try {
+				pending = peerConnection.getStats();
+			} catch {
+				finish(null);
+				return;
+			}
+			Promise.resolve(pending)
+				.then((report) => {
+					// Ответ позже таймаута всё равно полезен: unread не должен
+					// остаться, если пара уже прочитана.
+					const path = mediaPathFromStats(report);
+					if (path) recordConnectedMediaPath({ ...path, seq });
+					finish(report);
+				})
+				.catch(() => finish(null));
+		});
+	}
+
+	// Один проход на connected/completed и на connectionState connected.
+	// Повтор — только если пары ещё нет. Успешный путь пишется и после close:
+	// человек смотрит карточку, когда звонок уже завершён. Более старое чтение
+	// новое не затирает. unread не затирает уже известный путь.
+	function captureConnectedMediaPath(peerConnection) {
+		if (!peerConnection || typeof peerConnection.getStats !== "function") return;
+		const seq = ++mediaPathSeq;
+		clearMediaPathTimer();
+		const read = async (isRetry) => {
+			const path = mediaPathFromStats(await statsOrNull(peerConnection, seq));
+			if (seq !== mediaPathSeq && path) {
+				recordConnectedMediaPath({ ...path, seq });
+				return;
+			}
+			if (seq !== mediaPathSeq) return;
+			if (path) {
+				clearMediaPathTimer();
+				recordConnectedMediaPath({ ...path, seq });
+				return;
+			}
+			// close() уже обнулил pc, но звонок был connected: пустая статистика
+			// тоже факт, плейсхолдер «до соединения» оставлять нельзя.
+			const closed = peerConnection !== pc || peerConnection.closed || peerConnection.connectionState === "closed";
+			if (closed || isRetry) {
+				recordConnectedMediaPath({ kind: "unread", seq });
+				return;
+			}
+			clearMediaPathTimer();
+			mediaPathTimer = setTimeout(() => {
+				mediaPathTimer = null;
+				void read(true);
+			}, mediaPathRetryMs);
+		};
+		queueMicrotask(() => {
+			void read(false);
+		});
+	}
 	// Буфер ICE-кандидатов, пришедших ДО setRemoteDescription (§1.4 VOICE.md:
 	// "ADD_ICE безопасен всегда: буферизацию инкапсулирует MediaController").
 	let pendingRemoteIce = [];
@@ -143,6 +227,7 @@ export function createMediaController(options = {}) {
 				const config = { iceServers };
 				if (overrides?.iceTransportPolicy) config.iceTransportPolicy = overrides.iceTransportPolicy;
 				pc = new RTCPeerConnectionImpl(config);
+				setActiveCallPeerConnection(pc);
 				localCandidateCount = 0;
 				const tracing = traceActive();
 				if (tracing) pcId = Math.random().toString(36).slice(2, 8);
@@ -164,23 +249,27 @@ export function createMediaController(options = {}) {
 				pc.oniceconnectionstatechange = () => {
 					const iceState = pc.iceConnectionState;
 					trace("statechange", { iceConnectionState: iceState, connectionState: pc.connectionState, signalingState: pc.signalingState, iceGatheringState: pc.iceGatheringState });
-					if (iceState === "connected" || iceState === "completed") onEvent({ type: "ICE_CONNECTED" });
+					if (iceState === "connected" || iceState === "completed") {
+						onEvent({ type: "ICE_CONNECTED" });
+						captureConnectedMediaPath(pc);
+					}
 					else if (iceState === "disconnected") onEvent({ type: "ICE_DISCONNECTED" });
 					else if (iceState === "failed") onEvent({ type: "ICE_FAILED" });
 				};
-				// TZ §2.1 — существующие подписки (onicecandidate/oniceconnectionstatechange/
-				// ontrack) не тронуты выше ни строкой логики, добавлена только трассировка.
-				// Эти четыре — НОВЫЕ подписки: их не было в коде до TZ-diag-trace.md, домен
-				// (call-fsm.js/call-runtime.js) их не потребляет, они существуют только ради
-				// записи (05-tests-media-lifecycle.md, раздел B — этих обработчиков не было
-				// нигде, "связь формально жива, звука нет" нечем было поймать). TZ §0.4 —
-				// "нулевая стоимость при выключенном флаге" читается буквально: раз эти
-				// подписки не нужны никому, кроме трассировки, при onTrace=undefined их
-				// не должно существовать вообще, не просто "существуют, но no-op".
-				if (tracing) {
-					pc.onconnectionstatechange = () => {
+				// На части телефонов голос уже идёт, а iceConnectionState так и
+				// остаётся checking. connectionState connected — тот же момент,
+				// когда статистика пары уже бывает заполнена. Это не опрос.
+				pc.onconnectionstatechange = () => {
+					if (tracing) {
 						trace("statechange", { iceConnectionState: pc.iceConnectionState, connectionState: pc.connectionState, signalingState: pc.signalingState, iceGatheringState: pc.iceGatheringState });
-					};
+					}
+					if (pc.connectionState === "connected") captureConnectedMediaPath(pc);
+				};
+				// TZ §2.1 — onicecandidate / oniceconnectionstatechange / ontrack
+				// не тронуты ни строкой логики звонка. onconnectionstatechange выше
+				// пишет путь медиа (NAY-153), не только трассу. Остальные три
+				// подписки — только диагностика: без onTrace их нет.
+				if (tracing) {
 					pc.onsignalingstatechange = () => {
 						trace("statechange", { iceConnectionState: pc.iceConnectionState, connectionState: pc.connectionState, signalingState: pc.signalingState, iceGatheringState: pc.iceGatheringState });
 					};
@@ -313,13 +402,16 @@ export function createMediaController(options = {}) {
 			clearIntervalImpl(statsIntervalId);
 			statsIntervalId = null;
 		}
+		clearMediaPathTimer();
 		if (pc) {
 			// Старый обработчик держит тот же счётчик. Иначе поздний кандидат
 			// мёртвого pc прибавит его уже новому соединению.
 			pc.onicecandidate = null;
 			pc.oniceconnectionstatechange = null;
+			pc.onconnectionstatechange = null;
 			pc.close();
 		}
+		setActiveCallPeerConnection(null);
 		pc = null;
 		pcPromise = null;
 		pendingRemoteIce = [];
@@ -385,11 +477,17 @@ export function createMediaController(options = {}) {
 		}
 
 		trace("pc-recreate", { forceRelay, hadPreviousPc: !!pc });
-		if (pc) pc.close(); // §2.3 — явно освободить TURN-аллокации ДО пересоздания
+		if (pc) {
+			pc.oniceconnectionstatechange = null;
+			pc.onconnectionstatechange = null;
+			pc.close(); // §2.3 — явно освободить TURN-аллокации ДО пересоздания
+		}
 		if (statsIntervalId !== null) {
 			clearIntervalImpl(statsIntervalId);
 			statsIntervalId = null;
 		}
+		clearMediaPathTimer();
+		setActiveCallPeerConnection(null);
 		pc = null;
 		pcPromise = null;
 		pendingRemoteIce = [];
@@ -444,6 +542,7 @@ export function createMediaController(options = {}) {
 			clearIntervalImpl(statsIntervalId);
 			statsIntervalId = null;
 		}
+		clearMediaPathTimer();
 		if (localStream) {
 			if (ownsLocalStream) {
 				for (const track of localStream.getTracks()) track.stop();
@@ -454,6 +553,7 @@ export function createMediaController(options = {}) {
 			pc.close();
 			pc = null;
 		}
+		setActiveCallPeerConnection(null);
 		pcPromise = null;
 		pendingRemoteIce = [];
 	}

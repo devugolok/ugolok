@@ -8,7 +8,7 @@ Deux textes. Le court dit ce que c’est. Le long dit comment installer le serve
 
 On peut utiliser Ugolok par les serveurs officiels, ou poser le sien. Le site et l’application restent les mêmes. Ta machine fait tourner les services des messages, des fichiers, des appels et des notifications.
 
-Le code d’appairage s’affiche sur l’installateur de ton serveur. Tu le colles dans une version qui a déjà ce « serveur à toi ». L’application habituelle sur ugolok.tech convient déjà pour t’appairer : la version officielle 0.0.48 contient ce paquet. L’interface reste la même. Dans cette version, après l’appairage, les messages, les fichiers, les appels et les notifications passent par ton serveur. L’application remplit elle-même les adresses du relais et des fichiers. Un appairage fait avec une ancienne version ne se déplace pas tout seul : colle le code encore une fois quand l’application et le serveur sont cette version.
+Le code d’appairage s’affiche sur l’installateur de ton serveur. Tu le colles dans une version qui a déjà ce « serveur à toi ». L’application habituelle sur ugolok.tech convient déjà pour t’appairer : la version officielle 0.0.49 contient ce paquet. L’interface reste la même. Dans cette version, après l’appairage, les messages, les fichiers, les appels et les notifications passent par ton serveur. L’application remplit elle-même les adresses du relais et des fichiers. Un appairage fait avec une ancienne version ne se déplace pas tout seul : colle le code encore une fois quand l’application et le serveur sont cette version.
 
 Les fichiers que tu envoies après l’appairage sont sur le disque de ton serveur. Le stockage officiel d’Ugolok reste : l’Ugolok officiel s’en sert encore.
 
@@ -34,6 +34,10 @@ Une seule commande. Tu y mets ton domaine et l’IP publique. Le script n’ouvr
 - Trois noms sur cette IP : le domaine lui-même, `relay.<domaine>` et `files.<domaine>`.
 
 Une IP nue ne remplace pas un domaine. Le certificat de la connexion sûre est délivré pour un nom. Une adresse nue reçoit un certificat auto-signé, et l’application, surtout sur Android, répond souvent « Failed to fetch ».
+
+Un serveur avec seulement une IP n’est pas fait. Il faut ton domaine, pas dans la zone `ugolok.tech`.
+
+Avant les paquets et avant les images, l’installateur regarde la machine. Si MemTotal ne dépasse pas 512 Mio ou s’il reste moins de 1859795 Kio libres, il s’arrête en russe et n’installe rien. 512 Mio, c’est le plafond d’un seul Blossom dans l’essai d’acceptation avec un fichier de 300 Mio, pas une norme du produit et pas la taille de l’île. 1859795 Kio est la somme du 05.12.2026 : couches uniques des images officielles, Go 1.26.5, paquets Docker et une copie du dépôt. C’est la taille des fichiers, pas une promesse sur le volume de conversation. Le script ne vérifie pas le nombre de cœurs.
 
 ### 1. Écris le DNS
 
@@ -81,7 +85,7 @@ Si le pare-feu du VPS est actif, ouvre pour les appels `3478/tcp`, `3478/udp` et
 
 ### 3. Relie l’application
 
-Ouvre l’application habituelle sur ugolok.tech : la version 0.0.48 a déjà ce « serveur à toi ». N’ouvre pas l’adresse de ton serveur comme un site.
+Ouvre l’application habituelle sur ugolok.tech : la version 0.0.49 a déjà ce « serveur à toi ». N’ouvre pas l’adresse de ton serveur comme un site.
 
 Réglages → Réseau → « Ton serveur ». Colle le code d’appairage et connecte.
 

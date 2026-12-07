@@ -90,6 +90,20 @@ export function updateObservedSpeed(prevBytesPerSec, bytesTransferred, elapsedMs
 // что уже есть в tests/relay-auth.test.js и соседних.
 export const STALL_TIMEOUT_MS = 12000;
 
+// Первый Range <video> часто обгоняет postMessage files-content:arm.
+// Пока секрет вкладки не записан, SW отвечал 403, элемент запоминал ошибку,
+// и ролик играл только после закрытия и повторного открытия (секрет уже был).
+// Ждём арм коротко и только для токена правильной формы. Число продублировано
+// в service-worker.js — тот файл не импортирует src.
+export const FILES_CONTENT_ARM_WAIT_MS = 500;
+
+export function contentTokenArmDecision(token, armed, elapsedMs) {
+	if (typeof token !== "string" || !/^[0-9a-f]{32}$/.test(token)) return "deny";
+	if (armed) return "allow";
+	if (elapsedMs >= FILES_CONTENT_ARM_WAIT_MS) return "deny";
+	return "wait";
+}
+
 // Тот же фильтр продублирован в service-worker.js (файл не импортирует src).
 // Медиа остаётся медиа. HTML, SVG и скрипт, которые отправитель записал
 // в mime манифеста, с этого адреса не исполняются.

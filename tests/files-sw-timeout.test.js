@@ -11,7 +11,18 @@ import {
 	PLAYER_MAX_WINDOW_BYTES,
 	WINDOW_TARGET_SECONDS,
 	STALL_TIMEOUT_MS,
+	FILES_CONTENT_ARM_WAIT_MS,
+	contentTokenArmDecision,
 } from "../src/domain/files/sw-timeout.js";
+
+test("contentTokenArmDecision: ждёт арм только у токена правильной формы и не дольше бюджета", () => {
+	const token = "a".repeat(32);
+	assert.equal(contentTokenArmDecision(token, false, 0), "wait");
+	assert.equal(contentTokenArmDecision(token, true, 0), "allow");
+	assert.equal(contentTokenArmDecision(token, false, FILES_CONTENT_ARM_WAIT_MS), "deny");
+	assert.equal(contentTokenArmDecision("nope", false, 0), "deny");
+	assert.equal(contentTokenArmDecision("", false, 0), "deny");
+});
 
 test("resolveFilesContentTimeoutMs: нулевой ожидаемый объём -> ровно пол (15с)", () => {
 	assert.equal(resolveFilesContentTimeoutMs(0), FILES_CONTENT_TIMEOUT_FLOOR_MS);

@@ -9,6 +9,7 @@ import Discovery from "./ui/screens/discovery.jsx";
 import Chat from "./ui/screens/chat/index.jsx";
 import Channels from "./ui/screens/channels.jsx";
 import Settings from "./ui/screens/settings.jsx";
+import AccountHome from "./ui/screens/account-home.jsx";
 import Security from "./ui/screens/security.jsx";
 import Journal from "./ui/screens/journal.jsx";
 import Today from "./ui/screens/today.jsx";
@@ -49,7 +50,6 @@ import { acquireServiceHealth } from "./ui/signals/service-health.js";
 import RoomsOverlay from "./ui/components/rooms-overlay.jsx";
 import { roomsScreenActive, roomsMinimized } from "./ui/signals/rooms.js";
 import { desktopShell, startShellLayoutWatch, isListPlace, isNestedConversation, hidesBottomNav, nextChromeHidden, keyboardInsetPx, prefersReducedMotion } from "./ui/signals/shell-layout.js";
-import { accountMenuRequest } from "./ui/signals/account-menu.js";
 import Problems from "./ui/screens/problems.jsx";
 import Subscriptions from "./ui/screens/subscriptions.jsx";
 import "./ui/signals/uploads.js";
@@ -281,14 +281,6 @@ function MainShell() {
 
 	useEffect(() => place.subscribe(() => setMenuOpen(false)), []);
 
-	useEffect(
-		() =>
-			accountMenuRequest.subscribe((n) => {
-				if (n > 0) setMenuOpen(true);
-			}),
-		[],
-	);
-
 	useEffect(() => {
 		const root = mainRef.current;
 		if (!root) return undefined;
@@ -342,7 +334,7 @@ function MainShell() {
 			    300) — звонок приоритетнее (И2 и так приостанавливает воспроизведение,
 			    но чтобы вплывающий чат-звонок не оказался ПОД просмотрщиком). */}
 			<MediaOverlay />
-			<AccountMenu open={menuOpen} onClose={() => setMenuOpen(false)} themeMode={themeMode} onToggleTheme={handleToggleTheme} />
+			{desktopShell.value && <AccountMenu open={menuOpen} onClose={() => setMenuOpen(false)} themeMode={themeMode} onToggleTheme={handleToggleTheme} />}
 			<div class="app-shell-inner stack grow">
 			<div class={`app-layout grow${isNestedConversation(place.value) ? " app-layout--nested" : ""}`}>
 			{desktopShell.value && <DesktopNav subscribed={subscribed} />}
@@ -351,11 +343,9 @@ function MainShell() {
 				<DesktopTopbar unreadJournalCount={unreadJournalCount} onOpenMenu={() => setMenuOpen(true)} />
 			) : (
 				<MobileChrome
-					unreadJournalCount={unreadJournalCount}
 					chromeHidden={chromeHidden}
 					searchOpen={searchOpen}
 					setSearchOpen={setSearchOpen}
-					onOpenMenu={() => setMenuOpen(true)}
 				/>
 			)}
 			<div class="main-content grow" ref={mainRef}>
@@ -367,6 +357,7 @@ function MainShell() {
 				{place.value.kind === "chat" && <Chat />}
 				{(place.value.kind === "channels" || place.value.kind === "channel") && <Channels />}
 				{place.value.kind === "settings" && <Settings />}
+				{place.value.kind === "account" && <AccountHome themeMode={themeMode} onToggleTheme={handleToggleTheme} />}
 				{place.value.kind === "security" && <Security />}
 				{place.value.kind === "journal" && <Journal />}
 				{place.value.kind === "today" && <Today onBack={() => goTo({ kind: "journal" })} />}
@@ -376,7 +367,7 @@ function MainShell() {
 				{place.value.kind === "problems" && <Problems />}
 				{place.value.kind === "subscriptions" && <Subscriptions />}
 				{(() => {
-					const KNOWN_KINDS = ["diagnostics", "profile", "help", "people", "discovery", "chat", "channels", "channel", "settings", "security", "journal", "today", "storage", "plans", "search", "problems", "subscriptions"];
+					const KNOWN_KINDS = ["diagnostics", "profile", "help", "people", "discovery", "chat", "channels", "channel", "settings", "account", "security", "journal", "today", "storage", "plans", "search", "problems", "subscriptions"];
 					if (KNOWN_KINDS.includes(place.value.kind)) return null;
 					return <Placeholder title={place.value.kind} />;
 				})()}

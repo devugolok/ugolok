@@ -57,11 +57,15 @@ export function useChatFollow(messages) {
 	}
 
 	// Срез меняет проставки после первой привязки к низу. Пока человек и так
-	// у низа — догоняем новую высоту. Жест и чтение истории сюда не попадают.
+	// у низа и сам ленту не ведёт — догоняем новую высоту. Жест сюда не
+	// попадает: иначе лёгкая прокрутка у низа и догоняющий scrollTop
+	// тянут ленту в разные стороны несколько раз в секунду.
 	function stickIfFollowing() {
-		if (!wasNearBottomRef.current) return;
+		if (nextScrollAction({ wasNearBottom: wasNearBottomRef.current, userGesture: userGestureRef.current }) !== "stick") return;
 		const el = scrollerOf(bottomRef.current);
 		if (!el) return;
+		const max = el.scrollHeight - el.clientHeight;
+		if (max - el.scrollTop < 1) return;
 		assignScroll(el, el.scrollHeight);
 	}
 
@@ -100,12 +104,22 @@ export function useChatFollow(messages) {
 	useEffect(() => {
 		const el = scrollerOf(bottomRef.current);
 		if (!el) return undefined;
+		function markGesture() {
+			userGestureRef.current = true;
+			clearTimeout(wheelTimer);
+			// Дольше одного кадра инерции: палец уже отпущен, а лента ещё едет.
+			// Короткий таймер снова включал «держать низ» посреди жеста.
+			wheelTimer = setTimeout(() => {
+				userGestureRef.current = false;
+			}, 480);
+		}
 		function onScroll() {
 			if (programmaticRef.current) return;
 			// Палец сам по себе — не уход с низа. Жест начинается, когда лента
 			// реально сдвинулась: иначе тап по пузырю замораживает низ и
-			// чужое сообщение прячется за краем.
-			if (pointerDownRef.current) userGestureRef.current = true;
+			// чужое сообщение прячется за краем. Инерция после отрыва пальца
+			// тоже жест: она шлёт scroll уже без pointerdown.
+			if (pointerDownRef.current || userGestureRef.current) markGesture();
 			const near = isNearBottom(el.scrollHeight, el.scrollTop, el.clientHeight);
 			wasNearBottomRef.current = near;
 			pinRef.current = readPin(el);
@@ -124,18 +138,11 @@ export function useChatFollow(messages) {
 		}
 		function gestureOff() {
 			pointerDownRef.current = false;
-			clearTimeout(wheelTimer);
-			wheelTimer = setTimeout(() => {
-				userGestureRef.current = false;
-			}, 280);
+			if (userGestureRef.current) markGesture();
 		}
 		let wheelTimer = 0;
 		function onWheel() {
-			userGestureRef.current = true;
-			clearTimeout(wheelTimer);
-			wheelTimer = setTimeout(() => {
-				userGestureRef.current = false;
-			}, 280);
+			markGesture();
 		}
 		el.addEventListener("scroll", onScroll, { passive: true });
 		el.addEventListener("pointerdown", gestureOn);
