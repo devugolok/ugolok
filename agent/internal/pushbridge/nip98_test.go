@@ -125,6 +125,28 @@ func TestVerifyNIP98_TamperedSignature(t *testing.T) {
 	}
 }
 
+func TestSignNIP98_RoundTripPayload(t *testing.T) {
+	sk := nostr.GeneratePrivateKey()
+	pub, err := nostr.GetPublicKey(sk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`[{"id":"abc"}]`)
+	auth, err := SignNIP98(sk, http.MethodPost, testURL, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, testURL, nil)
+	req.Header.Set("Authorization", auth)
+	got, err := VerifyNIP98Body(req, testURL, body, true)
+	if err != nil || got != pub {
+		t.Fatalf("got %s err %v", got, err)
+	}
+	if _, err := VerifyNIP98Body(req, testURL, []byte(`[{"id":"nope"}]`), true); err == nil {
+		t.Fatal("чужое тело должно отвергаться")
+	}
+}
+
 func TestHashPubkey_Deterministic(t *testing.T) {
 	a := HashPubkey("abcDEF123")
 	b := HashPubkey("abcdef123")

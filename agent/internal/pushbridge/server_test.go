@@ -330,6 +330,64 @@ func TestProcessEvent_NoMatchNoPublish(t *testing.T) {
 	}
 }
 
+func TestFederationGroups_OnlyHAndBearer(t *testing.T) {
+	srv, _, token := newTestServer(t)
+	ctx := context.Background()
+	now := time.Now()
+	secretHash := HashPubkey("secret-pubkey-must-not-leak")
+	if err := srv.store.Upsert(ctx, Registration{
+		PubkeyHash: secretHash, Topic: "topic-fed", Groups: []string{"g1", "g2"},
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.store.Upsert(ctx, Registration{
+		PubkeyHash: HashPubkey("old"), Topic: "topic-old", Groups: []string{"gone"},
+		CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(-time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ws := srv.store.Webhooks(mustSealer(t))
+	putHook(t, ws, "ph", "https://hook.example/x", func(w *Webhook) { w.Groups = []string{"g2", "g3"} })
+	srv.EnableWebhooks(NewWebhookService(ws, WebhookOptions{}), nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/internal/federation/groups", nil)
+	rec := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("без токена %d", rec.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/internal/federation/groups", nil)
+	req.Header.Set("Authorization", "Bearer "+hex.EncodeToString(token))
+	rec = httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), secretHash) || strings.Contains(rec.Body.String(), "secret-pubkey") || strings.Contains(rec.Body.String(), "hook.example") {
+		t.Fatalf("в ответе лишнее: %s", rec.Body.String())
+	}
+	var body struct {
+		Groups []string `json:"groups"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(body.Groups, ",") != "g1,g2,g3" {
+		t.Fatalf("groups %v", body.Groups)
+	}
+}
+
+func mustSealer(t *testing.T) *Sealer {
+	t.Helper()
+	s, err := NewSealer(testWebhookKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
 func TestHandleInternalEvent_RequiresToken(t *testing.T) {
 	srv, _, _ := newTestServer(t)
 	body, _ := json.Marshal(RelayEvent{Kind: KindGiftWrap, Tags: [][]string{{"p", "x"}}})

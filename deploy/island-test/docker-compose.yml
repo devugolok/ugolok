@@ -14,6 +14,14 @@ services:
     image: ugolok-strfry:local
     container_name: ugolok-test-relay
     restart: unless-stopped
+    depends_on:
+      federation-perms:
+        condition: service_completed_successfully
+    environment:
+      FEDERATION_INGRESS_IP: "198.18.0.1"
+      FEDERATION_LOCAL_GROUPS: /app/fed-spool/local-groups.jsonl
+      FEDERATION_OWN_GROUPS: /app/fed-spool/own-groups.json
+      FEDERATION_GIFT_SPOOL: /app/fed-spool/gift-1059.jsonl
     env_file:
       - path: ./push-bridge-plugin.env
         required: false
@@ -23,6 +31,7 @@ services:
       # политика записи, как на проде (deploy-env.sh ставит код, policy-conf — правки оператора)
       - ./policy:/app/policy:ro
       - ./policy-conf:/app/policy-conf:ro
+      - /var/lib/ugolok/test/fed-spool:/app/fed-spool
     ports:
       - "127.0.0.1:7778:7777"
     mem_limit: 256m
@@ -95,3 +104,54 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
+  federation-perms:
+    image: alpine:3.20
+    user: "0:0"
+    entrypoint: ["sh", "-c", "mkdir -p /spool && chown -R 1000:1000 /spool"]
+    volumes:
+      - /var/lib/ugolok/test/fed-spool:/spool
+    restart: "no"
+
+  # Без пира с полем relay простаивает. На test этот файл не выкладывался.
+  federation-server:
+    build:
+      context: ./agent-src
+      dockerfile: federation-server.Dockerfile
+      args:
+        RELAY_IMAGE: ugolok-strfry:local
+    image: ugolok-federation-server:test
+    container_name: ugolok-test-federation
+    restart: unless-stopped
+    mem_limit: 64m
+    depends_on:
+      federation-perms:
+        condition: service_completed_successfully
+      relay:
+        condition: service_started
+    environment:
+      FEDERATION_PEERS: /app/policy-conf/peers.json
+      FEDERATION_ENV: /app/federation/federation.env
+      FEDERATION_DB: /app/federation/state.db
+      FEDERATION_RELAY_URL: ws://relay:7777
+      FEDERATION_INGRESS_IP: "198.18.0.1"
+      FEDERATION_PUSH_GROUPS_URL: http://push-bridge-server:8091/internal/federation/groups
+      FEDERATION_JOURNAL: /app/fed-spool/local-groups.jsonl
+      FEDERATION_OWN_GROUPS: /app/fed-spool/own-groups.json
+      FEDERATION_STRFRY_BIN: /app/strfry
+      FEDERATION_STRFRY_DB: /strfry-db/
+      FEDERATION_STRFRY_CONFIG: /app/federation/strfry-delete.conf
+      FEDERATION_GIFT_SPOOL: /app/fed-spool/gift-1059.jsonl
+      FEDERATION_INBOX_ADDR: ":8092"
+      FEDERATION_PUBLIC_RELAY: wss://relay.test.ugolok.tech
+    ports:
+      # 8092 на хосте занят lila-demo. Внутри контейнера inbox остаётся на 8092.
+      - "127.0.0.1:8095:8092"
+    env_file:
+      - path: ./push-bridge.env
+        required: false
+    volumes:
+      - ./policy-conf:/app/policy-conf:ro
+      - /var/lib/ugolok/test/federation:/app/federation
+      - /var/lib/ugolok/test/fed-spool:/app/fed-spool
+      - /var/lib/ugolok/test/relay:/strfry-db

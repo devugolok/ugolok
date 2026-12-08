@@ -134,6 +134,13 @@ func IsForbiddenIP(ip netip.Addr) bool {
 	return false
 }
 
+// SafeDialControl — та же проверка, что у доставки вебхуков: уже разрешённый
+// IP не должен быть внутренним. Федерация вызывает её на исходящем inbox,
+// без URLPolicy и без запрета домена ugolok.tech.
+func SafeDialControl(network, address string, c syscall.RawConn) error {
+	return safeDialControl(network, address, c)
+}
+
 func safeDialControl(network, address string, _ syscall.RawConn) error {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {

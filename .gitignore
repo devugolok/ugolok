@@ -29,6 +29,10 @@ deploy/island-test/push-bridge-plugin.env
 # Ключи Blossom (R2/S3) — только на VPS. rsync --delete их не стирает.
 deploy/island/blossom.env
 deploy/island-test/blossom.env
+# Ключ острова (secp256k1) и флаг плагина. Секрет только в federation.env, режим 0600.
+agent/compose/federation/
+agent/compose/federation-plugin.env
+deploy/island-test/federation/
 # ntfy auth.db/cache.db создаются в volume /var/lib/ugolok/ntfy на VPS, не в git —
 # перечислено здесь на случай локального docker compose up с bind-mount вместо volume.
 deploy/island/ntfy-data/

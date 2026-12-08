@@ -33,7 +33,9 @@ relay {
     bind = "0.0.0.0"
     port = 7777
     nofiles = 524288
-    realIpHeader = ""
+    # Иначе все клиенты видны как IP Caddy, и лимит ключей на адрес не работает.
+    # Федерация кладёт свой вход отдельным X-Forwarded-For (198.18.0.1).
+    realIpHeader = "x-forwarded-for"
 
     auth {
         enabled = true
@@ -44,7 +46,7 @@ relay {
         name = "{{.RelayName}}"
         description = "Self-hosted relay проекта Уголок."
         pubkey = ""
-        self = ""
+        self = "{{.IslandPubkey}}"
         contact = ""
         icon = ""
         banner = ""

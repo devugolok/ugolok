@@ -4,7 +4,9 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { decide, isMirrorSource, NEVER_MIRROR_KINDS } from "../server/strfry/write-policy.mjs";
+import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { decide, isMirrorSource, NEVER_MIRROR_KINDS, localGroupLines, FEDERATION_PUBLIC_KINDS, shouldSpoolGift, shouldPush } from "../server/strfry/write-policy.mjs";
 
 // GATEWAY-TZ-1.md §2: политика записи различает своего и зеркало.
 // Решение — чистая функция, strfry не нужен.
@@ -91,6 +93,65 @@ test("источники без sourceType (старый протокол) и Im
 	assert.equal(decide({ type: "new", event: ev(OWN, 1) }, ctx()).action, "accept");
 });
 
+const INGRESS = "198.18.0.1";
+const ingress = (event) => ({ type: "new", event, sourceType: "IP4", sourceInfo: INGRESS });
+const fed = (own) => ctx({ federation: { ingressIP: INGRESS, ownGroups: new Set(own ?? []) } });
+
+test("без FEDERATION_INGRESS_IP чужой ключ с любого IP отвергается как раньше", () => {
+	const req = { ...client(ev(FOREIGN, 0)), sourceInfo: INGRESS };
+	assert.equal(decide(req, ctx()).action, "reject");
+});
+
+test("федеративный вход принимает публичные kind и не зовёт лимитер", () => {
+	let limited = false;
+	const limiter = { check() { limited = true; return { reason: "too many new keys from this address" }; } };
+	for (const kind of FEDERATION_PUBLIC_KINDS) {
+		const res = decide(ingress(ev(FOREIGN, kind)), { ...fed([]), limiter });
+		assert.equal(res.action, "accept", `kind ${kind}`);
+	}
+	assert.equal(limited, false);
+	assert.equal(decide(ingress(ev(FOREIGN, 1)), { ...fed([]), limiter }).action, "reject");
+	assert.equal(limited, false);
+});
+
+test("федеративный 445 только со своим h; зеркало 445 по-прежнему закрыто", () => {
+	const group = { ...ev(FOREIGN, 445), tags: [["h", "g1"]] };
+	assert.equal(decide(ingress(group), fed(["g1"])).action, "accept");
+	assert.equal(decide(ingress(group), fed([])).action, "reject");
+	assert.equal(decide(ingress({ ...ev(FOREIGN, 445), tags: [["h", "g2"]] }), fed(["g1"])).action, "reject");
+	assert.equal(decide(mirror(group), fed(["g1"])).action, "reject");
+});
+
+test("readonly закрывает и федеративный вход", () => {
+	const res = decide(ingress(ev(FOREIGN, 0)), { ...fed([]), policy: { mode: "readonly" } });
+	assert.equal(res.action, "reject");
+	assert.match(res.msg, /read-only/);
+});
+
+test("федеративный вход принимает 1059 и не зовёт лимитер", () => {
+	let limited = false;
+	const limiter = { check() { limited = true; return { reason: "too many new keys from this address" }; } };
+	const res = decide(ingress(ev(FOREIGN, 1059)), { ...fed([]), limiter });
+	assert.equal(res.action, "accept");
+	assert.equal(limited, false);
+	assert.equal(shouldPush(1059, true), true);
+	assert.equal(shouldPush(445, true), false);
+	assert.equal(shouldPush(1, false), true);
+});
+
+test("spool 1059 только с путём и не для федеративного входа", () => {
+	const event = ev(OWN, 1059);
+	assert.equal(shouldSpoolGift(event, "", false), false);
+	assert.equal(shouldSpoolGift(event, "/tmp/gift.jsonl", true), false);
+	assert.equal(shouldSpoolGift(ev(OWN, 1), "/tmp/gift.jsonl", false), false);
+	assert.equal(shouldSpoolGift(event, "/tmp/gift.jsonl", false), true);
+});
+
+test("журнал местных групп — только h и время", () => {
+	const lines = localGroupLines({ tags: [["h", "g1"], ["p", "f".repeat(64)]] }, 10);
+	assert.deepEqual(lines, ['{"h":"g1","t":10}']);
+});
+
 // Сам плагин, реальным протоколом: в репозитории peers.json пуст, значит
 // Sync-поток отвергается, а клиентский — как раньше (whitelist.json = ["*"]).
 test("плагин целиком: пустой peers.json → Sync отвергнут, клиентский сокет принят", async () => {
@@ -112,6 +173,49 @@ test("плагин целиком: пустой peers.json → Sync отверг
 		assert.equal(viaClient.action, "accept");
 	} finally {
 		proc.kill();
+	}
+});
+
+function askPlugin(env, req) {
+	const HERE = dirname(fileURLToPath(import.meta.url));
+	const proc = spawn("node", [join(HERE, "../server/strfry/whitelist-plugin.mjs")], {
+		stdio: ["pipe", "pipe", "inherit"],
+		env: { ...process.env, ...env },
+	});
+	const rl = createInterface({ input: proc.stdout, terminal: false });
+	return new Promise((resolve, reject) => {
+		rl.on("line", (l) => {
+			proc.kill();
+			try {
+				resolve(JSON.parse(l));
+			} catch (e) {
+				reject(e);
+			}
+		});
+		proc.on("error", reject);
+		proc.stdin.write(JSON.stringify(req) + "\n");
+	});
+}
+
+test("плагин: без FEDERATION_GIFT_SPOOL файл не появляется, с путём пишется только местный 1059", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "gift-spool-"));
+	const spool = join(dir, "gift.jsonl");
+	try {
+		const silent = await askPlugin({}, client(ev(FOREIGN, 1059)));
+		assert.equal(silent.action, "accept");
+		assert.equal(existsSync(spool), false);
+		const written = await askPlugin({ FEDERATION_GIFT_SPOOL: spool }, client(ev(FOREIGN, 1059)));
+		assert.equal(written.action, "accept");
+		assert.equal(JSON.parse(readFileSync(spool, "utf8")).kind, 1059);
+		const before = readFileSync(spool, "utf8");
+		const viaIngress = await askPlugin(
+			{ FEDERATION_GIFT_SPOOL: spool, FEDERATION_INGRESS_IP: INGRESS },
+			ingress(ev(FOREIGN, 1059)),
+		);
+		assert.equal(viaIngress.action, "accept");
+		assert.equal(readFileSync(spool, "utf8"), before);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
 	}
 });
 

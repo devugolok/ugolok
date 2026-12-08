@@ -21,8 +21,12 @@
 	handle /push/register {
 		reverse_proxy push-bridge-server:8091
 	}
+	# /internal/federation/groups и /internal/event наружу не проксируются.
 	handle /push/webhook* {
 		reverse_proxy push-bridge-server:8091
+	}
+	handle /.well-known/ugolok-federation/v1/inbox {
+		reverse_proxy federation-server:8092
 	}
 	handle_path /push/* {
 		reverse_proxy ntfy:80

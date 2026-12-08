@@ -4,11 +4,11 @@
 // server/strfry/strfry-src/docs/plugins.md (построчный JSON, stdin/stdout).
 // Само решение — write-policy.mjs (чистая функция, GATEWAY-TZ-1.md §2); здесь
 // только чтение файлов и ввод/вывод.
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { decide } from "./write-policy.mjs";
+import { decide, isFederationIngress, localGroupLines, shouldPush, shouldSpoolGift } from "./write-policy.mjs";
 import { createLimiter } from "./rate-limit.mjs";
 import { forward as forwardToPushBridge } from "./push-forward.mjs";
 
@@ -31,6 +31,53 @@ const STOPWORDS_PATH = join(HERE, "../../src/domain/discovery/stopwords.json");
 // умолчанию выключен») — forward() сама по себе ничего не делает без них.
 const PUSH_BRIDGE_URL = process.env.PUSH_BRIDGE_INTERNAL_URL || "";
 const PUSH_BRIDGE_TOKEN = process.env.PUSH_BRIDGE_INTERNAL_TOKEN || "";
+
+// Пустые переменные — остров без федерации: decide() идёт прежним путём.
+const FEDERATION_INGRESS_IP = process.env.FEDERATION_INGRESS_IP || "";
+const FEDERATION_LOCAL_GROUPS = process.env.FEDERATION_LOCAL_GROUPS || "";
+const FEDERATION_OWN_GROUPS = process.env.FEDERATION_OWN_GROUPS || "";
+const FEDERATION_GIFT_SPOOL = process.env.FEDERATION_GIFT_SPOOL || "";
+
+function loadOwnGroups() {
+	if (!FEDERATION_OWN_GROUPS) return new Set();
+	try {
+		const raw = JSON.parse(readFileSync(FEDERATION_OWN_GROUPS, "utf8"));
+		const list = Array.isArray(raw) ? raw : raw?.groups;
+		return new Set((list ?? []).map((h) => String(h)));
+	} catch {
+		return new Set();
+	}
+}
+
+const seenLocalH = new Set();
+
+function noteGift(event) {
+	if (!shouldSpoolGift(event, FEDERATION_GIFT_SPOOL, false)) return;
+	try {
+		appendFileSync(FEDERATION_GIFT_SPOOL, JSON.stringify(event) + "\n");
+	} catch (e) {
+		process.stderr.write(`[policy] spool 1059: ${e?.message}\n`);
+	}
+}
+
+function noteLocalGroups(event) {
+	if (!FEDERATION_LOCAL_GROUPS) return;
+	for (const line of localGroupLines(event, Math.floor(Date.now() / 1000))) {
+		let h;
+		try {
+			h = JSON.parse(line).h;
+		} catch {
+			continue;
+		}
+		if (!h || seenLocalH.has(h)) continue;
+		try {
+			appendFileSync(FEDERATION_LOCAL_GROUPS, line + "\n");
+			seenLocalH.add(h);
+		} catch (e) {
+			process.stderr.write(`[policy] журнал местных групп: ${e?.message}\n`);
+		}
+	}
+}
 
 function loadWhitelist() {
 	try {
@@ -118,10 +165,10 @@ rl.on("line", (line) => {
 	// запись всего relay: лимиты — защитный слой, а не источник истины.
 	let res;
 	try {
-		res = decide(req, { whitelist: loadWhitelist(), peers: loadPeers(), stopwords: loadStopwords, policy: loadPolicy(), limiter });
+		res = decide(req, { whitelist: loadWhitelist(), peers: loadPeers(), stopwords: loadStopwords, policy: loadPolicy(), limiter, federation: { ingressIP: FEDERATION_INGRESS_IP, ownGroups: loadOwnGroups() } });
 	} catch (e) {
 		process.stderr.write(`[policy] ошибка политики, событие ${req.event?.id} пропущено без лимитов: ${e?.message}\n`);
-		res = decide(req, { whitelist: loadWhitelist(), peers: loadPeers(), stopwords: loadStopwords });
+		res = decide(req, { whitelist: loadWhitelist(), peers: loadPeers(), stopwords: loadStopwords, federation: { ingressIP: FEDERATION_INGRESS_IP, ownGroups: loadOwnGroups() } });
 	}
 
 	// Э-PUSH П0.3(Б)/П1.2 — пересылка мосту СТРОГО после того, как res уже
@@ -131,8 +178,18 @@ rl.on("line", (line) => {
 	// поток (isMirrorSource) тоже проходит сюда естественным образом: gift
 	// wrap/MLS/звонки в NEVER_MIRROR_KINDS и с зеркала не приходят вовсе, так
 	// что двойной push из двух islands на одно и то же событие не возникает.
+	// Догон 445 не будит push: иначе 30 дней чужих сообщений станут пачкой уведомлений.
+	// Свежий 1059 с федеративного входа будит push один раз: повтор того же id плагин не вызывает.
+	// Местный 445 дописывает h в журнал (источник b). Местный 1059 — в spool, если задан путь.
 	if (res.action === "accept") {
-		forwardToPushBridge(req.event, { url: PUSH_BRIDGE_URL, token: PUSH_BRIDGE_TOKEN });
+		const ingress = isFederationIngress(req, FEDERATION_INGRESS_IP);
+		if (shouldPush(req.event?.kind, ingress)) {
+			forwardToPushBridge(req.event, { url: PUSH_BRIDGE_URL, token: PUSH_BRIDGE_TOKEN });
+		}
+		if (!ingress && (req.sourceType === "IP4" || req.sourceType === "IP6")) {
+			if (req.event?.kind === 445) noteLocalGroups(req.event);
+			if (req.event?.kind === 1059) noteGift(req.event);
+		}
 	}
 
 	process.stdout.write(JSON.stringify(res) + "\n");

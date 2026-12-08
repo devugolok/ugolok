@@ -13,6 +13,16 @@ services:
     image: ugolok-strfry:local
     container_name: ugolok-relay
     restart: unless-stopped
+    depends_on:
+      federation-perms:
+        condition: service_completed_successfully
+    # Тот же вход, что на test. Без пира с relay federation-server простаивает
+    # и ключ не создаёт. Хостовый порт inbox — 8094. 8092 занят lila-demo, тест — 8095.
+    environment:
+      FEDERATION_INGRESS_IP: "198.18.0.1"
+      FEDERATION_LOCAL_GROUPS: /app/fed-spool/local-groups.jsonl
+      FEDERATION_OWN_GROUPS: /app/fed-spool/own-groups.json
+      FEDERATION_GIFT_SPOOL: /app/fed-spool/gift-1059.jsonl
     # Э-PUSH П0.3(Б)/П1.2 — whitelist-plugin.mjs (server/strfry/push-forward.mjs)
     # читает эти две переменные, чтобы переслать событие push-bridge-server.
     # push-bridge-plugin.env в .gitignore (тот же секрет — PUSH_INTERNAL_TOKEN —
@@ -28,6 +38,7 @@ services:
       # policy-conf — файлы оператора (whitelist/peers/policy.json), править на хосте.
       - ./policy:/app/policy:ro
       - ./policy-conf:/app/policy-conf:ro
+      - /var/lib/ugolok/fed-spool:/app/fed-spool
     ports:
       - "127.0.0.1:7777:7777"
     mem_limit: 512m
@@ -162,3 +173,57 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
+  # Каталог spool до старта relay. Пользователь strfry в образе — uid 1000.
+  federation-perms:
+    image: alpine:3.20
+    user: "0:0"
+    entrypoint: ["sh", "-c", "mkdir -p /spool && chown -R 1000:1000 /spool"]
+    volumes:
+      - /var/lib/ugolok/fed-spool:/spool
+    restart: "no"
+    logging: *logging
+
+  # Без пира с полем relay простаивает и ключ не создаёт.
+  # Хостовый 8094. 8092 занят lila-demo, тестовый inbox — 8095.
+  federation-server:
+    build:
+      context: ./agent-src
+      dockerfile: federation-server.Dockerfile
+      args:
+        RELAY_IMAGE: ugolok-strfry:local
+    image: ugolok-federation-server:local
+    container_name: ugolok-federation
+    restart: unless-stopped
+    mem_limit: 64m
+    logging: *logging
+    depends_on:
+      federation-perms:
+        condition: service_completed_successfully
+      relay:
+        condition: service_started
+    environment:
+      FEDERATION_PEERS: /app/policy-conf/peers.json
+      FEDERATION_ENV: /app/federation/federation.env
+      FEDERATION_DB: /app/federation/state.db
+      FEDERATION_RELAY_URL: ws://relay:7777
+      FEDERATION_INGRESS_IP: "198.18.0.1"
+      FEDERATION_PUSH_GROUPS_URL: http://push-bridge-server:8091/internal/federation/groups
+      FEDERATION_JOURNAL: /app/fed-spool/local-groups.jsonl
+      FEDERATION_OWN_GROUPS: /app/fed-spool/own-groups.json
+      FEDERATION_STRFRY_BIN: /app/strfry
+      FEDERATION_STRFRY_DB: /strfry-db/
+      FEDERATION_STRFRY_CONFIG: /app/federation/strfry-delete.conf
+      FEDERATION_GIFT_SPOOL: /app/fed-spool/gift-1059.jsonl
+      FEDERATION_INBOX_ADDR: ":8092"
+      FEDERATION_PUBLIC_RELAY: wss://relay.ugolok.tech
+    ports:
+      - "127.0.0.1:8094:8092"
+    env_file:
+      - path: ./push-bridge.env
+        required: false
+    volumes:
+      - ./policy-conf:/app/policy-conf:ro
+      - /var/lib/ugolok/federation:/app/federation
+      - /var/lib/ugolok/fed-spool:/app/fed-spool
+      - /var/lib/ugolok/relay:/strfry-db

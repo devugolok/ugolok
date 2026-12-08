@@ -96,6 +96,10 @@ relay.ugolok.tech {
 	handle_path /push/* {
 		reverse_proxy 127.0.0.1:2586
 	}
+	# Inbox федерации. 8094 на хосте: 8092 занят тестовым островом.
+	handle /.well-known/ugolok-federation/v1/inbox {
+		reverse_proxy 127.0.0.1:8094
+	}
 	handle {
 		reverse_proxy 127.0.0.1:7777 {
 			header_up X-Forwarded-For {remote_host}

@@ -11,14 +11,22 @@ name: ugolok
 services:
   relay:
     image: ghcr.io/devugolok/ugolok-relay:1.0.1
+    depends_on:
+      federation-perms:
+        condition: service_completed_successfully
     env_file:
-      - ./push-bridge-plugin.env
+      - path: ./push-bridge-plugin.env
+        required: true
+      # Нет файла или он пуст — плагин федерации выключен, приём как раньше.
+      - path: ./federation-plugin.env
+        required: false
     volumes:
       - ./rendered/strfry.conf:/app/strfry.conf:ro
       - relay-data:/app/strfry-db
       # Хост: каталоги 0755, файлы 0644. Иначе strfry (не root) не читает плагин.
       - ./policy:/app/policy:ro
       - ./policy-conf:/app/policy-conf:ro
+      - fed-spool:/app/fed-spool
     ports:
       - "127.0.0.1:7777:7777"
     restart: unless-stopped
@@ -86,6 +94,7 @@ services:
       - blossom
       - ntfy
       - push-bridge-server
+      - federation-server
     restart: unless-stopped
 
   # Именованные тома создаются root. ntfy и мост пишут базу от uid 1000.
@@ -139,6 +148,55 @@ services:
       timeout: 5s
       retries: 3
 
+  # Том журнала групп должен быть записываемым для uid strfry до старта relay.
+  federation-perms:
+    image: alpine:3.20
+    user: "0:0"
+    entrypoint: ["chown", "-R", "1000:1000", "/spool"]
+    volumes:
+      - fed-spool:/spool
+    restart: "no"
+
+  # Без пира с полем relay процесс простаивает и ключ не создаёт.
+  # mem_limit 64m — потолок RSS. Образ strfry не пересобираем.
+  federation-server:
+    build:
+      context: ..
+      dockerfile: federation-server.Dockerfile
+      args:
+        RELAY_IMAGE: ghcr.io/devugolok/ugolok-relay:1.0.1
+    image: ugolok-federation-server:local
+    mem_limit: 64m
+    depends_on:
+      federation-perms:
+        condition: service_completed_successfully
+      relay:
+        condition: service_started
+    environment:
+      FEDERATION_PEERS: /app/policy-conf/peers.json
+      FEDERATION_ENV: /app/federation/federation.env
+      FEDERATION_DB: /app/federation/state.db
+      FEDERATION_RELAY_URL: ws://relay:7777
+      FEDERATION_INGRESS_IP: "198.18.0.1"
+      FEDERATION_PUSH_GROUPS_URL: http://push-bridge-server:8091/internal/federation/groups
+      FEDERATION_JOURNAL: /app/fed-spool/local-groups.jsonl
+      FEDERATION_OWN_GROUPS: /app/fed-spool/own-groups.json
+      FEDERATION_STRFRY_BIN: /app/strfry
+      FEDERATION_STRFRY_DB: /strfry-db/
+      FEDERATION_STRFRY_CONFIG: /app/federation/strfry-delete.conf
+      FEDERATION_GIFT_SPOOL: /app/fed-spool/gift-1059.jsonl
+      FEDERATION_INBOX_ADDR: ":8092"
+      FEDERATION_PUBLIC_RELAY: wss://${RELAY_DOMAIN}
+    env_file:
+      - path: ./push-bridge.env
+        required: false
+    volumes:
+      - ./policy-conf:/app/policy-conf:ro
+      - ./federation:/app/federation
+      - fed-spool:/app/fed-spool
+      - relay-data:/strfry-db
+    restart: unless-stopped
+
 volumes:
   relay-data:
   blossom-data:
@@ -146,3 +204,4 @@ volumes:
   caddy-config:
   ntfy-data:
   push-data:
+  fed-spool:

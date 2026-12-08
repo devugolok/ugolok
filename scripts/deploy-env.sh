@@ -129,6 +129,64 @@ restart_if_changed() {
 	fi
 }
 
+# Публичный ключ острова лежит в federation.env на хосте, не в git.
+# В strfry.conf подставляем только FEDERATION_ISLAND_PUBKEY. Секрет не печатаем.
+# rsync выше затирает info.self пустой строкой из репозитория — возвращаем ключ хоста.
+apply_federation_self() {
+	local envfile conf pubkey cur tmp
+	if [[ "$ENV" == "test" ]]; then
+		envfile="/var/lib/ugolok/test/federation/federation.env"
+	else
+		envfile="/var/lib/ugolok/federation/federation.env"
+	fi
+	conf="$ISLAND_DST/strfry.conf"
+	[[ -f "$conf" ]] || return 0
+	local i
+	for i in 1 2 3 4 5 6 7 8 9 10; do
+		[[ -f "$envfile" ]] && break
+		# Ключ появляется, только если в peers уже есть relay и сервер стартовал.
+		if [[ -f "$ISLAND_DST/policy-conf/peers.json" ]] && grep -q '"relay"' "$ISLAND_DST/policy-conf/peers.json"; then
+			sleep 2
+		else
+			break
+		fi
+	done
+	[[ -f "$envfile" ]] || return 0
+	pubkey="$(awk -F= '$1=="FEDERATION_ISLAND_PUBKEY"{print $2; exit}' "$envfile" 2>/dev/null || true)"
+	pubkey="$(printf '%s' "$pubkey" | tr -d '\"[:space:]' | tr 'A-F' 'a-f')"
+	if [[ ! "$pubkey" =~ ^[0-9a-f]{64}$ ]]; then
+		echo "deploy-env: публичный ключ федерации не прочитан, info.self не меняю" >&2
+		return 0
+	fi
+	cur="$(awk -F= '/^[[:space:]]*self[[:space:]]*=/{gsub(/["[:space:]]/,"",$2); print $2; exit}' "$conf")"
+	if [[ "$cur" == "$pubkey" ]]; then
+		return 0
+	fi
+	tmp="$(mktemp)"
+	awk -v pk="$pubkey" '
+		/^[[:space:]]*self[[:space:]]*=/ && !done {
+			match($0, /^[[:space:]]*/)
+			print substr($0, 1, RLENGTH) "self = \"" pk "\""
+			done=1
+			next
+		}
+		{ print }
+	' "$conf" >"$tmp"
+	if ! grep -q "self = \"$pubkey\"" "$tmp"; then
+		rm -f "$tmp"
+		echo "deploy-env: в strfry.conf нет строки self, info.self не меняю" >&2
+		return 0
+	fi
+	cat "$tmp" >"$conf"
+	rm -f "$tmp"
+	echo "deploy-env: info.self обновлён, перезапускаю relay"
+	if [[ "$ENV" == "test" ]]; then
+		docker restart "${RELAY_CONTAINER:-ugolok-test-relay}" >/dev/null
+	else
+		docker restart "${RELAY_CONTAINER:-ugolok-relay}" >/dev/null
+	fi
+}
+
 rollback_deploy() {
 	echo "deploy-env: ОТКАТ кода к предыдущей версии" >&2
 	if [[ -d "$WWW_PREV" ]]; then
@@ -406,6 +464,7 @@ if [[ -d "$ISLAND_SRC" ]]; then
 		fi
 		restart_if_changed "$RELAY_RESTART_C" "$STAMP_DIR/relay" "${RELAY_FILES[@]}"
 		restart_if_changed "$BLOSSOM_RESTART_C" "$STAMP_DIR/blossom" "$ISLAND_SRC/blossom-config.yml"
+		apply_federation_self
 	fi
 	# AUDIT-EGOROD H1: «поднялось» != «работает». Провал проверки на prod откатывает
 	# код (см. rollback_deploy); на test — только красный прогон.

@@ -15,6 +15,8 @@ type Config struct {
 	TurnSecret     string
 	TurnRealm      string
 	TurnExternalIP string
+	// IslandPubkey — публичный ключ острова для NIP-11 info.self. Пусто, пока федерация выключена.
+	IslandPubkey string
 }
 
 func RenderAll(templatesDir, outputDir string, cfg Config) error {

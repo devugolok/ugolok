@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"ugolok.tech/agent/internal/auth"
+	"ugolok.tech/agent/internal/federation"
 	"ugolok.tech/agent/internal/httpapi"
 	"ugolok.tech/agent/internal/orchestrator"
 	"ugolok.tech/agent/internal/pairing"
@@ -127,6 +128,10 @@ func main() {
 		// HMAC по сырым байтам coturn отвергает: check_stun_auth не находит креды.
 		staticSecret := selfHostTurnSecret(turnSecret)
 
+		islandPub, err := federation.PrepareHost(*composeDir)
+		if err != nil {
+			log.Fatalf("не удалось подготовить ключ федерации: %v", err)
+		}
 		renderedDir := filepath.Join(*composeDir, "rendered")
 		cfg := render.Config{
 			RelayDomain:    *relayDomain,
@@ -135,6 +140,7 @@ func main() {
 			TurnSecret:     staticSecret,
 			TurnRealm:      *turnRealm,
 			TurnExternalIP: *turnExternalIP,
+			IslandPubkey:   islandPub,
 		}
 		if err := render.RenderAll(*composeDir, renderedDir, cfg); err != nil {
 			log.Fatalf("не удалось отрендерить конфиги compose-бандла: %v", err)

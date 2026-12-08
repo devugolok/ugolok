@@ -83,6 +83,29 @@ func VerifyNIP98(r *http.Request, fullURL string) (pubkey string, err error) {
 	return pubkey, err
 }
 
+// SignNIP98 собирает заголовок Authorization для POST с телом.
+// Тег payload — hex sha256 тела, как ждёт VerifyNIP98Body.
+func SignNIP98(privKey, method, fullURL string, body []byte) (string, error) {
+	sum := sha256.Sum256(body)
+	evt := nostr.Event{
+		Kind:      nip98Kind,
+		CreatedAt: nostr.Now(),
+		Tags: nostr.Tags{
+			{"u", fullURL},
+			{"method", method},
+			{"payload", hex.EncodeToString(sum[:])},
+		},
+	}
+	if err := evt.Sign(privKey); err != nil {
+		return "", err
+	}
+	raw, err := json.Marshal(evt)
+	if err != nil {
+		return "", err
+	}
+	return "Nostr " + base64.StdEncoding.EncodeToString(raw), nil
+}
+
 // VerifyNIP98Body — VerifyNIP98 плюс проверка тега "payload" (NIP-98:
 // hex sha256 тела). requirePayload=true — тег обязателен при непустом теле
 // (вебхук: без него перехваченный заголовок можно повторить с другим URL

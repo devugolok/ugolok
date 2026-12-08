@@ -17,6 +17,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -70,6 +71,8 @@ func (s *Server) Routes() http.Handler {
 	}
 	mux.HandleFunc("/health", s.handleHealth)
 	mux.Handle("/internal/event", auth.RequireBearerToken(s.internalAuth, http.HandlerFunc(s.handleInternalEvent)))
+	// Тот же bearer, что у /internal/event. Caddy этот путь наружу не отдаёт.
+	mux.Handle("/internal/federation/groups", auth.RequireBearerToken(s.internalAuth, http.HandlerFunc(s.handleFederationGroups)))
 	return mux
 }
 
@@ -214,6 +217,56 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(resp)
 	}
+}
+
+// handleFederationGroups отдаёт только объединение h. Pubkey и хеши не входят в ответ.
+func (s *Server) handleFederationGroups(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	groups, err := s.federationGroupIDs(r.Context(), time.Now())
+	if err != nil {
+		log.Printf("pushbridge: группы федерации: %v", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(struct {
+		Groups []string `json:"groups"`
+	}{Groups: groups})
+}
+
+func (s *Server) federationGroupIDs(ctx context.Context, now time.Time) ([]string, error) {
+	ids, err := s.store.ActiveGroupIDs(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	if s.webhookSvc != nil && s.webhookSvc.Store != nil {
+		more, err := s.webhookSvc.Store.ActiveGroupIDs(ctx, now)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, more...)
+	}
+	return uniqueSorted(ids), nil
+}
+
+func uniqueSorted(in []string) []string {
+	seen := map[string]struct{}{}
+	out := []string{}
+	for _, g := range in {
+		if g == "" {
+			continue
+		}
+		if _, ok := seen[g]; ok {
+			continue
+		}
+		seen[g] = struct{}{}
+		out = append(out, g)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // handleInternalEvent — П0.3 (Б): плагин на пути записи relay пересылает сюда

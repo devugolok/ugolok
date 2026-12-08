@@ -46,6 +46,58 @@ export function isMirrorSource(req) {
 // 30080 — надгробия удалённых чатов, тоже зашифрованы себе.
 export const NEVER_MIRROR_KINDS = new Set([4, 13, 14, 1059, 443, 444, 445, 446, 10050, 10051, 20075, 20078, 22242, 24242, 29001, 30078, 30080]);
 
+// Федеративный вход — не зеркало (Sync/Stream) и не обычный клиент.
+// Событие пришло по внутреннему websocket с X-Forwarded-For = FEDERATION_INGRESS_IP
+// (NAY-169: снаружи через Caddy этот адрес не подделать). Лимит новых ключей
+// на IP его не режет. NEVER_MIRROR_KINDS здесь не участвует: это другой путь.
+export const FEDERATION_PUBLIC_KINDS = new Set([0, 443, 10002, 10050, 10051]);
+export const FEDERATION_GROUP_KIND = 445;
+
+export function isFederationIngress(req, ingressIP) {
+	if (!ingressIP) return false;
+	if (req?.sourceType !== "IP4" && req?.sourceType !== "IP6") return false;
+	return String(req.sourceInfo ?? "") === String(ingressIP);
+}
+
+export function hTags(event) {
+	const tags = Array.isArray(event?.tags) ? event.tags : [];
+	const out = [];
+	for (const tag of tags) {
+		if (Array.isArray(tag) && tag[0] === "h" && tag[1]) out.push(String(tag[1]));
+	}
+	return out;
+}
+
+// ownGroups — Set или список h. Чужой 445 без h из набора не принимается.
+// 1059 с этого входа — конверт, который federation-server уже проверил.
+export function federationDecision(event, ownGroups) {
+	if (FEDERATION_PUBLIC_KINDS.has(event?.kind)) return { action: "accept" };
+	if (event?.kind === 1059) return { action: "accept" };
+	if (event?.kind === FEDERATION_GROUP_KIND) {
+		const hs = hTags(event);
+		const allowed = ownGroups instanceof Set ? ownGroups : new Set(ownGroups ?? []);
+		if (hs.length > 0 && hs.every((h) => allowed.has(h))) return { action: "accept" };
+		return { action: "reject", msg: "blocked: federation group is not local" };
+	}
+	return { action: "reject", msg: "blocked: kind not allowed from federation" };
+}
+
+// Пустой путь — плагин молчит. Федеративный вход в spool не пишем: это чужой конверт.
+export function shouldSpoolGift(event, spoolPath, ingress) {
+	return Boolean(spoolPath) && !ingress && event?.kind === 1059;
+}
+
+// Догон 445 в push не идёт. Свежий 1059 с федеративного входа — одно уведомление.
+export function shouldPush(kind, ingress) {
+	if (!ingress) return true;
+	return kind === 1059;
+}
+
+// Строка журнала местных групп: только h и время, без ключей.
+export function localGroupLines(event, nowSec) {
+	return hTags(event).map((h) => JSON.stringify({ h, t: nowSec }));
+}
+
 function normalizeUrl(url) {
 	return String(url ?? "")
 		.trim()
@@ -144,7 +196,7 @@ export function chatTombstoneShapeOK(event) {
 //            событие (рубильник без перезапуска, как whitelist.json);
 //   limiter — createLimiter() из rate-limit.mjs (без него лимитов нет, как раньше);
 //   now — часы для тестов.
-export function decide(req, { whitelist, peers, stopwords, policy, limiter, now }) {
+export function decide(req, { whitelist, peers, stopwords, policy, limiter, now, federation }) {
 	const res = { id: req.event.id };
 	const event = req.event;
 
@@ -174,7 +226,13 @@ export function decide(req, { whitelist, peers, stopwords, policy, limiter, now 
 			res.msg = "blocked: relay is temporarily read-only";
 			return res;
 		}
-		if (whitelist.has("*") || whitelist.has(pubkey) || openKindsOf(policy).includes(event.kind)) {
+		if (isFederationIngress(req, federation?.ingressIP)) {
+			// Чужие ключи с федеративного входа не проходят whitelist и не
+			// съедают лимит «60 новых ключей в час» — иначе 445/1059 режутся.
+			const decision = federationDecision(event, federation?.ownGroups);
+			res.action = decision.action;
+			if (decision.msg) res.msg = decision.msg;
+		} else if (whitelist.has("*") || whitelist.has(pubkey) || openKindsOf(policy).includes(event.kind)) {
 			res.action = "accept";
 		} else {
 			res.action = "reject";
@@ -182,7 +240,8 @@ export function decide(req, { whitelist, peers, stopwords, policy, limiter, now 
 		}
 		// AUDIT-EGOROD G1: лимиты только для тех, кого whitelist уже пустил, и
 		// только для клиентских сокетов (Import/Stored — операции оператора).
-		if (res.action === "accept" && limiter && (req.sourceType === "IP4" || req.sourceType === "IP6")) {
+		// Федеративный вход сюда не попадает: решение уже принято выше.
+		if (res.action === "accept" && !isFederationIngress(req, federation?.ingressIP) && limiter && (req.sourceType === "IP4" || req.sourceType === "IP6")) {
 			const limited = limiter.check({ ip: req.sourceInfo, pubkey, kind: event.kind, now: now ?? Date.now(), limits: mergeLimits(policy?.limits) });
 			if (limited) {
 				res.action = "reject";

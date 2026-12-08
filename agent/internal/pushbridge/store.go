@@ -163,6 +163,39 @@ func (s *Store) AllForGroup(ctx context.Context, groupHex string, now time.Time)
 	return out, rows.Err()
 }
 
+// ActiveGroupIDs — объединение h действующих регистраций. Хешей и pubkey нет.
+func (s *Store) ActiveGroupIDs(ctx context.Context, now time.Time) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT groups_json FROM registrations WHERE expires_at >= ?`, now.Unix())
+	if err != nil {
+		return nil, fmt.Errorf("pushbridge: группы: %w", err)
+	}
+	defer rows.Close()
+	seen := map[string]struct{}{}
+	var out []string
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var groups []string
+		if json.Unmarshal([]byte(raw), &groups) != nil {
+			continue
+		}
+		for _, g := range groups {
+			if g == "" {
+				continue
+			}
+			if _, ok := seen[g]; ok {
+				continue
+			}
+			seen[g] = struct{}{}
+			out = append(out, g)
+		}
+	}
+	return out, rows.Err()
+}
+
 type rowScanner interface {
 	Scan(dest ...any) error
 }

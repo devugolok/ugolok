@@ -291,6 +291,39 @@ func (w *WebhookStore) DeleteExpired(ctx context.Context, now time.Time) (int64,
 	return n, nil
 }
 
+// ActiveGroupIDs — объединение h активных вебхуков. URL и секреты не читаются.
+func (w *WebhookStore) ActiveGroupIDs(ctx context.Context, now time.Time) ([]string, error) {
+	rows, err := w.db.QueryContext(ctx, `SELECT groups_json FROM webhooks WHERE status = ? AND expires_at >= ?`,
+		WebhookActive, now.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	seen := map[string]struct{}{}
+	var out []string
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var groups []string
+		if json.Unmarshal([]byte(raw), &groups) != nil {
+			continue
+		}
+		for _, g := range groups {
+			if g == "" {
+				continue
+			}
+			if _, ok := seen[g]; ok {
+				continue
+			}
+			seen[g] = struct{}{}
+			out = append(out, g)
+		}
+	}
+	return out, rows.Err()
+}
+
 // ActiveForGroup — активные, не истёкшие вебхуки, в чьём списке групп есть h.
 // Линейный проход, как AllForGroup у ntfy (остров — десятки/сотни аккаунтов).
 // Сначала фильтр по groups_json без расшифровки — расшифровываем только совпавшие.
